@@ -136,14 +136,15 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 
 - **Wiadomo z etapu 1 (z prawdziwych startów):**
   - `initrd_build` ustawia `GENERATOR=dracut` w `/etc/default/geninitrd` i ogląda wynik przez `lsinitrd`. Zmienna `INSIDE_INSTALLER` musi być wtedy nieustawiona, bo `setup.01.mkinitrd` wraca z nią do `mkinitrd`.
-  - `btrfs`, `dm-crypt`, `virtio`, NVMe, AHCI, `vfat` i `efivarfs` są w jądrze 7.3.11 na stałe. initrd `--hostonly` ma ok. 17 MB z `zstd` (21 MB z `gzip`); jego moduły jądra to głównie kryptografia.
+  - `btrfs`, `dm-crypt`, `virtio`, NVMe, AHCI, `vfat` i `efivarfs` są w jądrze 7.3.11 na stałe. initrd `--hostonly` ma ok. 17 MB z `zstd` (21 MB z `gzip`) i powstaje w chroocie na jądrze live ISO (Void 6.x), nie na jądrze Slackware.
   - `dracut` wybiera `zstd`, a gdy go nie ma, `gzip -9` (ok. 40 s). Program `strings` z `binutils` jest potrzebny `geninitrd` do odczytu wersji jądra.
-  - `hostonly_cmdline=yes` (ustawienie Slackware) zapisuje w initrd `root=UUID=…` i `rootflags=…,subvolid=256,subvol=/@`. Przy LUKS trzeba sprawdzić, co trafi tam obok `rd.luks.*` z GRUB-a, a **etap 3** musi to nadpisać, inaczej start z migawki zamontuje `@`.
-  - Klawiatura w initrd: `dracut` sam bierze mapę z `/etc/rc.d/rc.keymap` (`etc/vconsole.conf` w initrd ma `KEYMAP="pl"`), więc hasło do LUKS w initrd da się wpisać na wybranym układzie. GRUB pyta wcześniej i zawsze na układzie US.
+  - `hostonly_cmdline=yes` (ustawienie Slackware) zapisuje w initrd `root=UUID=…` i `rootflags=…,subvolid=256,subvol=/@`. Przy LUKS trzeba sprawdzić, co trafi tam obok `rd.luks.*` z GRUB-a, a **etap 3** ma sprawdzić, czy przy starcie z migawki te wartości nie wygrają z `rootflags` z menu (niesprawdzone).
+  - Klawiatura w initrd: `dracut` sam bierze mapę z `/etc/rc.d/rc.keymap` (`etc/vconsole.conf` w initrd ma `KEYMAP="pl"`), więc hasło do LUKS w initrd powinno iść na wybranym układzie. Układ przy pytaniu GRUB-a jest niesprawdzony (zwykle US), a hasło ustawia się na układzie live ISO.
   - `geninitrd` na końcu sam woła `update-grub`, jeszcze przed fazą `bootloader`, i kasuje osierocone initrd oraz moduły.
   - GRUB czyta jądro z btrfs ze skompresowanego `@` (`/@/boot/…`) i sam dodaje `rootflags=subvol=@`. W menu są dwa wpisy tego samego jądra: dowiązanie `vmlinuz-generic` i plik z wersją.
   - Po `grub-install` sprawdzaj wpis EFI po identyfikatorze partycji, nie po nazwie (lista usterek wyżej).
   - Bramka przepuści LUKS, gdy powstanie `resume_open_luks` (część `luks` w `PLANNED_FUNCTIONS`), czyli `--resume` dla zamkniętego kontenera.
+  - `instalacja.sh zimny` i `wznow` montują `/dev/vda2` wprost. Dla LUKS muszą najpierw otworzyć kontener, a hasło przy starcie wpisać przez `vm.sh qmp type`.
 
 - **Wiadomo z etapu 0:**
   - `/etc/default/geninitrd` ma domyślnie `GENERATOR=mkinitrd`, a dla dracuta `--hostonly` i `KERNEL=/boot/vmlinuz-generic`. Wynik to `/boot/initrd-<wersja>.img`.
