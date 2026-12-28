@@ -12,6 +12,8 @@
 #   instalacja.sh sprawdz              po-starcie.sh w zainstalowanym systemie
 #   instalacja.sh logowanie            root i użytkownik na konsoli, klawiaturą
 #   instalacja.sh przebuduj <dysk>     geninitrd w gotowym systemie (jak po aktualizacji jądra) i zimny start
+#   instalacja.sh kdf <dysk> <opcje cryptsetup luksConvertKey>   inne parametry hasła i zimny start
+#   instalacja.sh pomylka <dysk>       złe hasło w GRUB-ie, potem dobre
 #   instalacja.sh calosc <dysk> [ZMIENNA=w...]   wszystko po kolei na czystym dysku
 #   instalacja.sh awaria <dysk> [ile]  start instalacji i odcięcie zasilania po tylu pakietach
 #   instalacja.sh wznow <dysk>         live ISO od nowa i --resume; dysk nie może być formatowany
@@ -56,23 +58,39 @@ start() {
     w_gosciu "uruchom ${HASLO_PLIK:-/root/.haslo} $*" "> /dev/null 2>&1 < /dev/null &"
 }
 
-# otworz — czekaj na pytanie GRUB-a o hasło i wpisz je klawiszami maszyny
+# otworz [hasło] — czekaj na pytanie GRUB-a i wpisz hasło klawiszami maszyny
 otworz() {
-    local log="${VM_DIR}/serial.log" i t0 t1
+    local log="${VM_DIR}/serial.log" i t0 t1 od wynik='Slot [^ ]* opened|Invalid passphrase|out of memory|error: [^\r]*'
     for i in $(seq 1 120); do
-        if grep -aq 'Enter passphrase' "${log}" 2>/dev/null; then break; fi
+        if tail -c 300 "${log}" 2>/dev/null | grep -a 'Enter passphrase' >/dev/null; then break; fi
         [[ ${i} -lt 120 ]] || { vm shot "${VM_DIR}/grub.png"; die "GRUB nie zapytał o hasło (zrzut: grub.png)"; }
         sleep 0.5
     done
     # QEMU kolejkuje klawisze: przerwa, żeby zmierzyć otwieranie, a nie pisanie
-    vm qmp type "${1:-${HASLO_LUKS}}"; sleep 3; t0=$(date +%s%N); vm qmp key ret
+    vm qmp type "${1:-${HASLO_LUKS}}"; sleep 3
+    od=$(wc -c < "${log}"); t0=$(date +%s%N); vm qmp key ret
     for i in $(seq 1 600); do
-        if grep -aqE 'Slot .* opened|Invalid passphrase|out of memory|error:' "${log}"; then break; fi
+        if tail -c "+${od}" "${log}" | grep -aE "${wynik}" >/dev/null; then break; fi
         sleep 0.1
     done
     t1=$(date +%s%N)
-    grep -aoE 'Slot [^ ]* opened|Invalid passphrase|out of memory|error:[^\r]*' "${log}" | tail -1 | tr -d '\r' | \
-        sed "s/\$/ - po $(( (t1 - t0) / 1000000 )) ms/; s/^/GRUB: /"
+    echo "GRUB: $(tail -c "+${od}" "${log}" | grep -aoE "${wynik}" | head -2 | tr -d '\r' | paste -sd'|' -) - po $(( (t1 - t0) / 1000000 )) ms"
+}
+
+# kdf <dysk> <opcje luksConvertKey> — inne parametry hasła na gotowym systemie i zimny start
+kdf() {
+    local dysk="$1"; shift
+    printf '%s' "${HASLO_LUKS}" | vm ssh "cryptsetup luksConvertKey --batch-mode --key-slot 0 --key-file - $* /dev/sda2 &&
+        cryptsetup luksDump /dev/sda2 | sed -n '/^  0: luks2/,/^  1: /p' | grep -E 'PBKDF|Time|Memory|Threads|Iter' | tr -s ' \t' ' ' | paste -sd';' - && sync"
+    vm stop; start_z_dysku "${dysk}"
+}
+
+# pomylka <dysk> — złe hasło w GRUB-ie, potem dobre
+pomylka() {
+    vm stop; vm disk "$1"
+    otworz zle-haslo-1; sleep 1
+    tail -c 300 "${VM_DIR}/serial.log" | tr -d '\r' | tail -4
+    otworz; czekaj_na_ssh 60 || die "po pomyłce system nie wstał"
 }
 
 # start_z_dysku <dysk> — zimny start; hasło tylko raz, w GRUB-ie
@@ -188,9 +206,9 @@ most() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    live|czysc|konf|start|czekaj|w_gosciu|zimny|otworz|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
+    live|czysc|konf|start|czekaj|w_gosciu|zimny|otworz|kdf|pomylka|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
     calosc) dysk="$1"; shift; live "${dysk}"; konf "$@"; start; czekaj
             if szyfrowany; then w_gosciu tajemnice; fi
             zimny "${dysk}"; sprawdz; logowanie ;;
-    *) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

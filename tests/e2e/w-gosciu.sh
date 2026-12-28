@@ -47,7 +47,8 @@ tajemnice() {
     _zle() { echo "ŹLE: $*"; zle=1; }
     if [[ -s /root/przeciek.log ]]; then _zle "hasło w argumentach procesu"; fi
     if [[ -b /dev/mapper/cryptroot ]]; then _zle "instalator nie zamknął kontenera"; fi
-    p=$(grep -rlaF -f "${HASLO}" /tmp /var/tmp /var/log /run /root/wynik.log 2>/dev/null)
+    # /run/overlayfs to te same pliki live ISO drugi raz, razem z /root/.haslo i testami
+    p=$(grep -rlaF --exclude-dir=overlayfs -f "${HASLO}" /tmp /var/tmp /var/log /run /root/wynik.log 2>/dev/null)
     if [[ -n "${p}" ]]; then _zle "hasło na live ISO: ${p}"; fi
     cel ro
     p=$(grep -rlaF -f "${HASLO}" /mnt/@/{etc,var,root,tmp,boot,home} /mnt/@var-log /mnt/@home 2>/dev/null)

@@ -30,7 +30,7 @@ HTTPS_PORT="${HTTPS_PORT:-8443}"
 CPUS=4
 # Po tym numerze gosc.sh poznaje dysk, który wolno mu skasować
 DISK_SERIAL="SLACKWARE-TEST"
-GUEST_MEM="5G"
+GUEST_MEM="${GUEST_MEM:-5G}"         # mniej: czy GRUB ma dość pamięci na Argon2id
 LIMITS=(-p MemoryMax=6G -p MemorySwapMax=0 -p "CPUQuota=$(( CPUS * 100 ))%" -p CPUWeight=20)
 
 LIVE_URL="https://repo-default.voidlinux.org/live/current"
