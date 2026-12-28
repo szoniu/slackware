@@ -71,4 +71,11 @@ checkpoint_clear 2>/dev/null
 assert_eq "dysk wyczyszczony" "brak" "$(_has "${TARGET}" users)"
 assert_false "kopia robocza też" checkpoint_reached users
 
+echo "=== Dane trafiają na dysk przed punktem kontrolnym ==="
+# Punkt, który przeżył odcięcie zasilania bez swoich danych, każe pominąć fazę z pustymi plikami
+out=$( CHECKPOINT_DIR="${T}/sync"
+       sync() { echo "sync $1 $([[ -e "${CHECKPOINT_DIR}/users" ]] && echo po || echo przed)"; }
+       checkpoint_set users 2>/dev/null )
+assert_eq "najpierw sync tego systemu plików" "sync -f przed" "${out}"
+
 finish
