@@ -8,13 +8,17 @@ Hasło wpisują klawisze maszyny, a czas liczy się od Enter do odpowiedzi GRUB-
 
 | Wariant (`LUKS_VARIANT`) | GRUB otwiera dysk | Czas | System wstaje | Pytań o hasło |
 |---|---|---|---|---|
-| `luks2-argon2id` | tak | 6,0-7,0 s (635 MB pamięci) | tak | 1 |
-| `luks2-pbkdf2` | WYNIK_PBKDF2 |
-| `luks1` | WYNIK_LUKS1 |
+| `luks2-argon2id` | tak | 6,0-7,0 s (635 MB pamięci, dobrane przez `cryptsetup`) | tak | 1 |
+| `luks2-pbkdf2` | tak | 8,3 s (3,3 mln iteracji) | tak | 1 |
+| `luks1` | tak | 8,8 s (3,0 mln iteracji) | tak | 1 |
+
+Każdy przeszedł pełną instalację i wszystkie kontrole z `po-starcie.sh`, w tym zgodność `luksDump` z wyborem. Hasła ani klucza nie było w argumentach procesów, w logach ani w `/tmp`. **Domyślny jest pierwszy**, zgodnie z planem. Pozostałe ustawia się w pliku konfiguracji (`LUKS_VARIANT='luks1'`), kreator o nie nie pyta.
 
 ## Argon2id i pamięć
 
-`cryptsetup` dobiera pamięć sam: najwyżej 1 GB i nie więcej, niż jest wolne na live ISO. W maszynie z 5 GB wybrał 635 MB, więc na innym komputerze wybierze co innego. GRUB musi dostać tę pamięć od firmware'u, zanim ruszy system.
+Zostawiony sam sobie `cryptsetup` dobiera pamięć do tego, co jest wolne na live ISO, najwyżej 1 GB. W maszynie z 5 GB wybrał 635 MB, na innym komputerze wybrałby co innego. GRUB musi dostać tyle samo od firmware'u, zanim ruszy system.
+
+Dlatego instalator podaje stałe parametry: **256 MB, 4 iteracje, 4 wątki**. To więcej niż drugi z zalecanych zestawów w RFC 9106 (64 MB, 3 iteracje, 4 wątki).
 
 | Pamięć Argon2id | Maszyna 5 GB | 2 GB | 1,5 GB | 1 GB |
 |---|---|---|---|---|
@@ -25,7 +29,13 @@ Hasło wpisują klawisze maszyny, a czas liczy się od Enter do odpowiedzi GRUB-
 
 ## Gdy GRUB nie otwiera dysku mimo dobrego hasła
 
-RATUNEK
+Najpierw sprawdź układ klawiatury (niżej). Jeśli hasło na pewno jest dobre, a GRUB zgłasza błąd pamięci, zmień sposób liczenia hasła na PBKDF2, który pamięci nie potrzebuje. Z live ISO, bez reinstalacji:
+
+```bash
+cryptsetup luksConvertKey --key-slot 0 --pbkdf pbkdf2 /dev/sdXN
+```
+
+`/dev/sdXN` to partycja z kontenerem (`lsblk -f`, typ `crypto_LUKS`). Dane i klucz w drugim slocie zostają. RATUNEK_WYNIK
 
 ## Złe hasło
 
@@ -35,7 +45,16 @@ GRUB wypisuje `Invalid passphrase` i pyta jeszcze raz. Sprawdzone: jedna pomyłk
 
 GRUB czyta klawiaturę jako **US**, niezależnie od układu wybranego dla systemu. Hasło testowe `y Z @ # [ ; ' / ~` wpisane pozycjami US otwiera dysk. Skrypt `tests/e2e/uklady.sh` naciska wszystkie 94 klawisze znaków na live ISO i porównuje:
 
-UKLADY
+| Układ | Klawiszy z innym znakiem niż na US |
+|---|---|
+| `us`, `pl`, `ru` (przed przełączeniem na cyrylicę) | 0 |
+| `uk` | 6 |
+| `br-abnt2` | 15 |
+| `jp106` | 20 |
+| `es` | 25 |
+| `it` | 27 |
+| `de` | 29 (między innymi zamienione `y` i `z`) |
+| `fr` | 50 |
 
 Hasło ustawione na układzie z różnicami i wpisane tymi samymi klawiszami w GRUB-ie będzie więc inne. Kreator mówi o tym przy haśle i przyjmuje tylko znaki ASCII, bo liter spoza niego w GRUB-ie nie da się wpisać.
 
@@ -50,10 +69,22 @@ GRUB nie przekazuje hasła dalej, więc initrd pytałby drugi raz. Dlatego w dru
 
 ## TRIM
 
-Domyślnie wyłączony, kreator pyta wprost. Po zgodzie `cryptroot` ma `allow_discards`, a cotygodniowy `fstrim` dociera do `/`. BEZ_ZGODY
+Domyślnie wyłączony, kreator pyta wprost. Po zgodzie `cryptroot` ma `allow_discards`, a cotygodniowy `fstrim` dociera do `/`. Bez zgody `allow_discards` nie ma, a `fstrim` obejmuje tylko partycję EFI. Sprawdzone oba przypadki.
+
+`--resume` otwiera kontener, zanim przeczyta konfigurację, więc TRIM włącza mu dopiero potem (`cryptsetup refresh`).
 
 ## Skąd GRUB i dracut biorą ustawienia
 
-- `grub-mkconfig` czyta `/etc/default/grub` i `/etc/default/grub.d/*.cfg`, ale **`grub-install` tylko `/etc/default/grub`**. `GRUB_ENABLE_CRYPTODISK=y` jest więc w obu miejscach. Kto po aktualizacji pakietu przyjmie `grub.new`, straci tę linię; `grub-install` odmówi wtedy z jasnym komunikatem.
+- `grub-mkconfig` czyta `/etc/default/grub` i `/etc/default/grub.d/*.cfg`, ale **`grub-install` tylko `/etc/default/grub`**. `GRUB_ENABLE_CRYPTODISK=y` jest więc w obu miejscach. 
+- `rd.luks.key` ma na końcu `:/`, czyli „w initrd”. Bez tego dracut montuje po kolei wszystkie dyski i szuka na nich klucza.
 - dracut przepisuje `crypttab` do initrd, zostawia tylko nasz kontener i zamienia `UUID=` na `/dev/disk/by-uuid/`. Opcje i ścieżka klucza zostają.
 - `rc.luks` przy starcie pomija kontener otwarty już w initrd.
+
+**Pliki `.new` po aktualizacji.** Dwa z nich zawierają naszą zmianę, której nie wolno stracić:
+
+| Plik | Co musi zostać | Co się dzieje bez tego |
+|---|---|---|
+| `/etc/default/grub` | `GRUB_ENABLE_CRYPTODISK=y` | `grub-install` odmawia z komunikatem, system nadal startuje |
+| `/etc/default/geninitrd` | `GENERATOR=dracut` | initrd następnego jądra robi `mkinitrd`: drugie pytanie o hasło i brak TRIM, po cichu |
+
+Naprawa drugiego: przywrócić linię i uruchomić `geninitrd`. Obie wynikają z czytania skryptów pakietów, nie z próby; etap 3 ma tego pilnować po każdej aktualizacji.

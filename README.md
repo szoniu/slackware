@@ -2,7 +2,7 @@
 
 Interaktywny instalator Slackware64 `-current` w terminalu, z rodziny instalatorów `void`, `gentoo`, `alpine`, `nixos`, `chimeraos`, `porteux` i `freebsd`.
 
-> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć), który służy testom. Pełny zestaw z pulpitem, szyfrowanie i migawki powstają w dalszych etapach; do tego czasu instalator odmawia ich instalacji i nie dotyka dysku.
+> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć, szyfrowany dysk), który służy testom. Pełny zestaw z pulpitem i migawki powstają w dalszych etapach; do tego czasu instalator odmawia ich instalacji i nie dotyka dysku.
 
 ## Co da się uruchomić
 
@@ -21,6 +21,17 @@ Docelowo: `./install.sh` instaluje, a `./install.sh --resume` kończy przerwaną
 - 64-bitowe UEFI z wyłączonym Secure Bootem (32-bitowe UEFI jest odrzucane),
 - **cały dysk** od 40 GB; dual-bootu pierwsza wersja nie obsługuje,
 - internet. Wi-Fi da się ustawić w kreatorze. Brakujące na live ISO narzędzia (`curl`, `xz`, `gpg`) instalator po pytaniu doinstaluje sam.
+
+## Szyfrowanie dysku
+
+Zaszyfrowane jest wszystko poza partycją EFI, także `/boot`. Hasło podajesz raz, w GRUB-ie. Pomiary i przepis na wypadek, gdy GRUB nie otwiera dysku: [`docs/luks.md`](docs/luks.md).
+
+- **GRUB czyta klawiaturę jako US.** Układ polski daje te same znaki, ale na przykład na niemieckim `y` i `z` są zamienione. Hasło może mieć tylko znaki ASCII.
+- Zgubionego hasła nie da się odzyskać.
+- TRIM jest domyślnie wyłączony, kreator pyta o niego osobno.
+- `./install.sh --resume` pyta o hasło, gdy przerwana instalacja leży w zamkniętym kontenerze.
+
+Bez obsługi hasło idzie przez standardowe wejście: `./install.sh --install --config plik.conf --non-interactive --passphrase-stdin`.
 
 ## Pakiety i podpisy
 

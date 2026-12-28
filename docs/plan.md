@@ -1,10 +1,12 @@
 # Instalator Slackware: plan etapów
 
-Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0 i 1 zrobione tego samego dnia. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0, 1 i 2 zrobione tego samego dnia. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Podstawa kodu
 
 Kod pochodzi z `void`, commit **b56e23d** (`main` po scaleniu `fix/kreator-preset`, PR #18). Plan zakładał czekanie na to scalenie; Maciej zdecydował 28.12.2026, żeby nie czekać, więc praca ruszyła od 8217f83. Drzewo plików obu commitów jest identyczne, nie było czego przenosić.
+
+Przed etapem 2 przeczytana gałąź `fix/wznowienie-dysk-luks` (void#44-#48). Przeniesione: przeszukiwanie zamkniętych kontenerów, plik konfiguracji tworzony od nowa zamiast nadpisywania i zapis danych na dysk przed punktem kontrolnym. Kopiowania klucza przez `/tmp` nie przenosiłem, bo tutaj klucz nigdy tam nie trafia.
 
 Przed etapem 1 porównane z `void` do **f84156b** (PR #19). Nic do przeniesienia: poprawka partycji wymiany (void#42) i sterownik `mesa` (void#38) były tu od etapu 0, a rozpoznawanie nowej partycji dotyczy dual-bootu, którego tu nie ma.
 
@@ -90,6 +92,23 @@ Wyszły w maszynie wirtualnej, z odczytu pakietów `-current` i z dwóch przegl�
 | Kontrola końcowa pada, ale faza GRUB-a zostaje zaliczona | każde `--resume` staje w tym samym miejscu | `test_configure` |
 | `--non-interactive` bez terminala pada na okienku postępu | instalacja przez SSH albo z crona nie rusza | `test_livetools` |
 
+### Znalezione w etapie 2
+
+Wyszły w maszynie wirtualnej i w przeglądzie ultracode. Każda ma test, sprawdzony mutacją na kopii repo.
+
+| Usterka | Skutek | Test | W void |
+|---|---|---|---|
+| Klucz dla initrd czeka w `/tmp` live ISO na fazę w chroocie | po awarii ginie: drugie pytanie o hasło na zawsze i osierocony slot | `test_keyfile` | tak |
+| `grub-install` czyta tylko `/etc/default/grub`, a `GRUB_ENABLE_CRYPTODISK` było w `grub.d` | instalacja z LUKS staje na GRUB-ie | `test_luks` | nie, tam jest jeden plik |
+| `rd.luks.key` bez `:/` | dracut przy każdym starcie montuje po kolei wszystkie dyski, także innych systemów | `test_keyfile` | tak |
+| Przerwana instalacja z innego dysku wciąż zamontowana, a kreator dostaje drugi dysk | pakiety idą do starego celu, a jego punkty kontrolne znikają | `test_progress` | prawdopodobnie, niesprawdzone |
+| `grep -q` w potoku przy `pipefail` | „jest” czytane jako „nie ma”: fałszywy alarm o TRIM | `test_luks` | niesprawdzone |
+| Hasło cudzego albo starego kontenera zostaje w pamięci | nowy dysk dostaje je bez pytania i bez sprawdzenia znaków | `test_resume`, `test_progress` | niesprawdzone |
+| Hasło ze znakami spoza ASCII | GRUB go nie przeczyta, system nie do uruchomienia | `test_luks` | tak |
+| `--resume` na live ISO bez `cryptsetup` | trzy pytania o hasło, każde „złe” | `test_resume` | niesprawdzone |
+| Cudzy kontener z LVM nie daje się zamknąć i zajmuje nazwę | właściwego nie da się otworzyć, a komunikat radzi podać hasło | `test_resume` | niesprawdzone |
+| `--dry-run --resume` zostawia otwarty kontener | odblokowany dysk po próbie na sucho | `test_progress` | niesprawdzone |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -102,7 +121,8 @@ Wyszły w maszynie wirtualnej, z odczytu pakietów `-current` i z dwóch przegl�
 - Własne: katalog `~/vm/slackware`, SSH na 127.0.0.1:2231, VNC na 127.0.0.1:5903. Nietykalne: `~/vm/omarchy-port`, `~/vm/instalatory`, kontenery `vm-void-omarchy*` i `vm-instalatory`, porty 2229, 2230, 2239, 5901, 5902.
 - Live ISO: `void-live-x86_64-20250202-base` z sumą SHA-256. Skrypt loguje się na konsoli szeregowej i wpuszcza klucz SSH.
 - `gosc.sh` kasuje dysk, ale tylko ten z numerem seryjnym nadanym przez `vm.sh`.
-- Dysk virtio przedstawia się jako obrotowy, więc kreator nie pyta o TRIM. Etap 2 potrzebuje innego typu dysku w maszynie.
+- Dysk maszyny udaje SSD na SATA (`/dev/sda`): nieobrotowy, z TRIM, sektor fizyczny 4 KB. Dysk virtio przedstawiał się jako obrotowy i kreator nie pytał o TRIM.
+- GRUB i firmware piszą też na konsolę szeregową, więc skrypt widzi pytanie o hasło w `serial.log`. QEMU kolejkuje klawisze: po dłuższym tekście trzeba odczekać.
 - **Etapy pulpitu (4-6) w kontenerze** z obrazu `localhost/qemu-virgl`, który już jest na `nuc` (zgoda Macieja 28.12.2026: własna nazwa, bez roota, porty tylko na 127.0.0.1). QEMU z AlmaLinux nie ma `virtio-vga-gl`, a mango i niri potrzebują akceleracji 3D. Informacja od sesji koordynatora i z komentarza w `vm.sh`; sam tego jeszcze nie sprawdziłem.
 - Pakiety z zamrożonej kopii drzewa (obraz DVD `-current` 5,5 GB z [slackware.nl](https://slackware.nl/slackware/slackware64-current-iso/), `vm.sh drzewo`), żeby dwa przebiegi dawały ten sam wynik. Podaje je `serwer.py` w tej samej jednostce co QEMU; maszyna widzi go jako `https://10.0.2.2:8443`. Obraz nie ma katalogów `extra`, `pasture` i `testing`, więc `slackpkg update` wypisuje dla nich 404. Osobny przebieg z prawdziwego serwera przed końcem etapu 1 i 7.
 
@@ -128,11 +148,12 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Przebieg z prawdziwego serwera** (`mirrors.slackware.com`, uruchomiony ręcznie na konsoli): pytanie o narzędzia, okna postępu, instalacja, zimny start i `slackpkg update` przechodzą. Instalator wybrał serwer `ftp.slackware.pl` i trzymał się go do końca.
 - Czas w maszynie (4 rdzenie, pakiety z lokalnego serwera): ok. 4 minuty, z czego ok. 2 minuty `installpkg`. Pełny zestaw zmierzymy w etapie 4.
 
-### Etap 2: szyfrowanie
+### Etap 2: szyfrowanie (zrobiony 28.12.2026)
 
-- LUKS, `crypttab`, plik klucza, `geninitrd` z `dracut`, TRIM jako świadomy wybór.
-- **Test:** trzy warianty LUKS po kolei, wynik zapisany w `docs/`. Jedno pytanie o hasło, start po zimnym uruchomieniu, `cryptsetup luksDump` zgodny z wyborem, hasła nie ma w logu ani w `/tmp`.
-- **Bramka:** gdy `dracut` nie da pewnego startu, sprawdzamy `mkinitrd`; zmiana wraca do Macieja z porównaniem.
+- LUKS, `crypttab`, plik klucza, `geninitrd` z dracutem, TRIM jako świadomy wybór, `--resume` dla zamkniętego kontenera, `--passphrase-stdin` do instalacji bez obsługi. **Pomiary i fakty: [`luks.md`](luks.md).**
+- **Wynik:** wszystkie trzy warianty startują po zimnym uruchomieniu z jednym pytaniem o hasło. Domyślny jest pierwszy, LUKS2 z Argon2id.
+- **Bramka:** dracut daje pewny start, więc `mkinitrd` nie był potrzebny i decyzja z projektu zostaje.
+- **Awaria:** AWARIA_WYNIK
 
 - **Wiadomo z etapu 1 (z prawdziwych startów):**
   - `initrd_build` ustawia `GENERATOR=dracut` w `/etc/default/geninitrd` i ogląda wynik przez `lsinitrd`. Zmienna `INSIDE_INSTALLER` musi być wtedy nieustawiona, bo `setup.01.mkinitrd` wraca z nią do `mkinitrd`.
@@ -157,6 +178,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Test:** instalacja ze starszej kopii drzewa, aktualizacja do nowszej z innym jądrem, start; potem start z migawki i trwałe cofnięcie razem z jądrem.
 - **Zepsuty most:** uszkodzony initrd po aktualizacji, system wraca z migawki wybranej w menu.
 
+- **Wiadomo z etapu 2:** po aktualizacji sprawdzić `GENERATOR=dracut` w `/etc/default/geninitrd` i `GRUB_ENABLE_CRYPTODISK=y` w `/etc/default/grub` (pliki `.new`, [`luks.md`](luks.md)), a w nowym initrd: `cryptroot-ask`, klucz i prawa 600.
 - **Wiadomo z etapu 1:** pakiet `grub` przy aktualizacji uruchamia `/boot/grub/grub-install-slackware.sh`, jeśli istnieje i jest wykonywalny (`GRUB_INSTALL_SCRIPT`). To gotowe miejsce na nasze `grub-install` z kontrolą wpisu EFI.
 
 ### Etap 4: pełny zestaw i Plasma
@@ -181,16 +203,27 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 ### Etap 7: całość przed sprzętem
 
 - Pełny przebieg z presetu i z kreatora, `--resume` w każdej fazie, drugi live ISO z innej rodziny niż Void (sprawdza też politykę podpisów), przebieg z prawdziwego serwera.
+- **Próba GRUB-a na docelowym komputerze przed skasowaniem dysku:** pendrive z GRUB-em i małym kontenerem o parametrach instalatora. Maszyna wirtualna nie powie, czy firmware laptopa da GRUB-owi 256 MB na Argon2id ([`luks.md`](luks.md)).
 - **Bramka:** dopiero po zielonym wyniku wybór komputera; wtedy osobny projekt dla Wi-Fi, baterii, usypiania, dual-bootu i modułów danego modelu.
 
 Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test instalacji z drzewa stabilnego.
 
+## Decyzje z nocy
+
+Podjęte 28.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia przez Macieja.
+
+| Decyzja | Dlaczego | Jak cofnąć |
+|---|---|---|
+| Stałe parametry Argon2id: 256 MB, 4 iteracje, 4 wątki | każda instalacja ma to, co zmierzone; mniejsze ryzyko, że firmware nie da GRUB-owi pamięci; otwieranie trwa ok. 3,5 s zamiast 11 s | `git revert` commita „stałe parametry Argon2id” przywraca dobór automatyczny |
+| Klawiatura w GRUB-ie zostaje US. Kreator ostrzega przy haśle i przyjmuje tylko ASCII | układ `pl` daje te same znaki co `us`, więc własny układ w GRUB-ie nic by nie zmienił dla polskiego użytkownika | osobna zmiana: `grub-mklayout` i moduł `keylayouts` |
+
 ## Handoff
 
-- **Zrobione 28.12.2026:** projekt i plan (rano), etap 0 (#1), etap 1 (#2).
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #3 to etap 2, #8 to etap 7.
+- **Zrobione 28.12.2026:** projekt i plan (rano), etap 0 (#1), etap 1 (#2), etap 2 (#3).
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #4 to etap 3, #8 to etap 7.
 - **Na `nuc`:** w `~/vm/slackware` leży live ISO, jądro, klucz SSH, certyfikat serwera testowego i `drzewo` (kopia `-current` z 28.12.2026, 5,5 GB). Maszyna jest wyłączona, dysków nie ma.
-- **Następna sesja zaczyna od:** etapu 2 (#3), sekcja „Wiadomo z etapu 1”. Najpierw trzy warianty LUKS na działającym już `instalacja.sh calosc`.
+- **Następna sesja zaczyna od:** etapu 3 (#4), „Wiadomo z etapu 1” i „Wiadomo z etapu 2”. Próby od razu na zaszyfrowanym dysku: `instalacja.sh calosc proba LUKS_ENABLED=yes`.
+- **Niesprawdzone:** start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
-  - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
+  - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
