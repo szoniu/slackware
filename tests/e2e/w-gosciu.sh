@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# tests/e2e/w-gosciu.sh — ta część instalacja.sh, która działa w maszynie, na live ISO
+#
+#   uruchom <plik z hasłem> [argumenty]   install.sh bez obsługi, wynik w /root/wynik.log
+#   tajemnice                             po instalacji: gdzie zostało hasło i klucz LUKS
+#   klucz_ssh                             klucz, sshd i certyfikat dla zimnego startu
+#   postep                                ile pakietów ma przerwana instalacja
+#
+# Hasło LUKS leży w /root/.haslo. Istnieje tylko w maszynie testowej.
+set -uo pipefail
+HASLO=/root/.haslo
+CZESC=/dev/sda2
+
+# cel <opcje> — zamontuj zainstalowany system w /mnt, otwierając kontener, gdy jest
+cel() {
+    local p="${CZESC}"
+    if [[ "$(blkid -s TYPE -o value "${p}")" == crypto_LUKS ]]; then
+        cryptsetup open --key-file "${HASLO}" "${p}" proba || exit 1
+        p=/dev/mapper/proba
+    fi
+    mount -o "$1" "${p}" /mnt || exit 1
+}
+bez_celu() {
+    cd / || exit 1
+    umount /mnt
+    if [[ -b /dev/mapper/proba ]]; then cryptsetup close proba; fi
+}
+
+uruchom() {
+    local haslo="$1"; shift
+    cd /root || exit 1
+    rm -f wynik.log przeciek.log
+    # Strażnik: czy hasło pojawia się w argumentach któregokolwiek procesu
+    ( while ! grep -qs '^KOD ' wynik.log; do
+          if cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' ' | grep -aF -f "${HASLO}" >/dev/null; then echo przeciek >> przeciek.log; fi
+          sleep 0.2
+      done ) &
+    # Certyfikat serwera testowego przez zmienną curla; instalator o nim nie wie.
+    # Drzewo jest zamrożone, stąd duży dopuszczalny wiek listy.
+    CURL_CA_BUNDLE=/root/serwer.crt PKG_MAX_AGE_DAYS=3650 \
+        bash slackware/install.sh "$@" --non-interactive --passphrase-stdin < "${haslo}" > wynik.log 2>&1
+    echo "KOD $?" >> wynik.log
+}
+
+tajemnice() {
+    local zle=0 p k=/mnt/@/boot/luks-keyfile
+    _zle() { echo "ŹLE: $*"; zle=1; }
+    if [[ -s /root/przeciek.log ]]; then _zle "hasło w argumentach procesu"; fi
+    if [[ -b /dev/mapper/cryptroot ]]; then _zle "instalator nie zamknął kontenera"; fi
+    p=$(grep -rlaF -f "${HASLO}" /tmp /var/tmp /var/log /run /root/wynik.log 2>/dev/null)
+    if [[ -n "${p}" ]]; then _zle "hasło na live ISO: ${p}"; fi
+    cel ro
+    p=$(grep -rlaF -f "${HASLO}" /mnt/@/{etc,var,root,tmp,boot,home} /mnt/@var-log /mnt/@home 2>/dev/null)
+    if [[ -n "${p}" ]]; then _zle "hasło w zainstalowanym systemie: ${p}"; fi
+    if [[ ! -s "${k}" ]]; then _zle "brak klucza"; fi
+    p=$(find /tmp /var/tmp /run /root /mnt -xdev -type f -size 4096c ! -path "${k}" -exec cmp -s {} "${k}" \; -print 2>/dev/null)
+    if [[ -n "${p}" ]]; then _zle "kopia klucza: ${p}"; fi
+    bez_celu
+    if [[ ${zle} -eq 0 ]]; then echo "hasło i klucz: tylko tam, gdzie mają być"; fi
+    return "${zle}"
+}
+
+klucz_ssh() {
+    cel subvol=@
+    if [[ -x /mnt/etc/rc.d/rc.sshd ]]; then bez_celu; echo "instalator zostawił włączone sshd" >&2; exit 1; fi
+    mkdir -p /mnt/root/.ssh; chmod 700 /mnt/root/.ssh
+    cat /root/.ssh/authorized_keys > /mnt/root/.ssh/authorized_keys
+    chmod 755 /mnt/etc/rc.d/rc.sshd
+    mkdir -p /mnt/usr/local/share/ca-certificates
+    cp /root/serwer.crt /mnt/usr/local/share/ca-certificates/
+    sync; bez_celu
+}
+
+postep() {
+    cel ro,subvol=@
+    ( cd /mnt/var/lib/slackware-installer/packages && ls -d started index files; cat installed 2>/dev/null | wc -l )
+    bez_celu
+}
+
+"$@"

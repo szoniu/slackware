@@ -75,6 +75,7 @@ _detect_and_handle_resume() {
         die "Nothing was changed. To install from scratch, run ./install.sh"
     fi
     _confirm_disk_erase "${TARGET_DISK}" || die "Nothing was changed"
+    luks_forget_passphrase
     checkpoint_clear
     return 1
 }

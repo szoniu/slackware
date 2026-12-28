@@ -123,6 +123,10 @@ resume_open_luks() {
     local part
     local -a parts=()
     readarray -t parts < <(_closed_luks_partitions)
+    # Without cryptsetup every passphrase would look like a wrong one
+    if [[ -n "${parts[*]}" ]] && ! command -v cryptsetup >/dev/null 2>&1; then
+        install_live_tools cryptsetup || ewarn "This live medium has no cryptsetup - encrypted partitions cannot be opened"
+    fi
     for part in "${parts[@]}"; do
         [[ -n "${part}" ]] || continue
         if ! _resume_unlock "${part}"; then
@@ -131,6 +135,7 @@ resume_open_luks() {
         fi
         if _scan_filesystems "${part}"; then return 0; fi
         luks_close
+        luks_forget_passphrase
     done
     return 1
 }

@@ -4,7 +4,7 @@
 set -euo pipefail
 hash_of() { openssl passwd -6 -stdin <<< "$1"; }
 cat <<K
-TARGET_DISK='/dev/vda'
+TARGET_DISK='/dev/sda'
 PARTITION_SCHEME='auto'
 FILESYSTEM='btrfs'
 BTRFS_SUBVOLUMES='@:/:@home:/home:@var-log:/var/log:@snapshots:/.snapshots'

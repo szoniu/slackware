@@ -234,6 +234,13 @@ luks_ask_passphrase() {
     return 1
 }
 
+# luks_forget_passphrase — What opened an old container is not the passphrase of a
+# new one: that has to be asked for twice and checked for what GRUB can read.
+# Unattended there is only the one from --passphrase-stdin, meant for both.
+luks_forget_passphrase() {
+    if [[ "${NON_INTERACTIVE:-0}" != "1" ]]; then _LUKS_PASSPHRASE=""; fi
+}
+
 # _luks_format_args — Fill LUKS_FORMAT_ARGS for the chosen variant
 _luks_format_args() {
     case "${LUKS_VARIANT:-${LUKS_VARIANT_DEFAULT}}" in

@@ -21,6 +21,34 @@ ok "ESP" "vfat" "$(findmnt -no FSTYPE /boot/efi)"
 ok "/dev/shm" "tmpfs" "$(findmnt -no FSTYPE /dev/shm)"
 ok "devpts" "devpts" "$(findmnt -no FSTYPE /dev/pts)"
 tak "wymiana w zram" grep -q zram /proc/swaps
+if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
+    echo "== Szyfrowanie: ${LUKS_VARIANT}"
+    dysk=$(cryptsetup status cryptroot | sed -n 's/^ *device: *//p')
+    ok "root w kontenerze" "/dev/mapper/cryptroot" "$(findmnt -no SOURCE / | sed 's/\[.*//')"
+    dump=$(cryptsetup luksDump "${dysk}")
+    kdf=$(sed -n 's/^\tPBKDF: *//p' <<< "${dump}" | paste -sd' ' -)
+    case "${LUKS_VARIANT}" in
+        luks2-argon2id) ok "luksDump: wersja i KDF hasła, potem klucza" "2 argon2id pbkdf2" "$(awk '/^Version:/{print $2}' <<< "${dump}") ${kdf}" ;;
+        luks2-pbkdf2)   ok "luksDump: wersja i KDF hasła, potem klucza" "2 pbkdf2 pbkdf2" "$(awk '/^Version:/{print $2}' <<< "${dump}") ${kdf}" ;;
+        luks1)          ok "luksDump: wersja i liczba slotów" "1 2" "$(awk '/^Version:/{print $2}' <<< "${dump}") $(grep -c 'ENABLED' <<< "${dump}")" ;;
+    esac
+    grep -E 'Time cost|Memory|Threads|Iterations|sector:' <<< "${dump}" | tr -s ' \t' ' ' | paste -sd';' - | sed 's/^/  parametry:/'
+    ok "klucz bez praw dla kogokolwiek" "0 root" "$(stat -c '%a %U' /boot/luks-keyfile)"
+    tak "klucz otwiera kontener" cryptsetup open --test-passphrase --key-file /boot/luks-keyfile "${dysk}"
+    obraz=$(readlink -f /boot/initrd-generic.img)
+    ok "initrd tylko dla roota" "600 root" "$(stat -c '%a %U' "${obraz}")"
+    tak "w initrd jest ten sam klucz" bash -c 'lsinitrd -f boot/luks-keyfile "$1" | cmp - /boot/luks-keyfile' _ "${obraz}"
+    for p in /boot/luks-keyfile "${obraz}" /etc/crypttab; do
+        ok "jan nie przeczyta ${p}" "nie" "$(su jan -c "head -c1 ${p}" >/dev/null 2>&1 && echo tak || echo nie)"
+    done
+    ok "/boot w kontenerze" "/dev/mapper/cryptroot" "$(findmnt -nro SOURCE -T /boot | sed 's/\[.*//')"
+    ok "na jawnej partycji EFI tylko GRUB" "/boot/efi/EFI/Slackware/grubx64.efi" "$(find /boot/efi -type f | paste -sd' ' -)"
+    echo "  crypttab: $(cat /etc/crypttab)"
+    echo "  crypttab w initrd: $(lsinitrd -f etc/crypttab "${obraz}")"
+    ok "TRIM w kontenerze" "${LUKS_ALLOW_DISCARDS:-no}" "$(if dmsetup table cryptroot | grep allow_discards >/dev/null; then echo yes; else echo no; fi)"
+    /etc/cron.weekly/fstrim > /tmp/fstrim.log 2>&1; sed 's/^/  fstrim: /' /tmp/fstrim.log
+    ok "cotygodniowy fstrim dociera do /" "${LUKS_ALLOW_DISCARDS:-no}" "$(if grep -qE '^/( |:)' /tmp/fstrim.log; then echo yes; else echo no; fi)"
+fi
 echo "== Ustawienia"
 ok "nazwa" "proba.localdomain" "$(hostname)"
 ok "język" "pl_PL.UTF-8" "$(env -i bash -lc 'echo $LANG')"

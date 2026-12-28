@@ -20,7 +20,10 @@ _go() {
     (
         MODE="$1" RESUME_FOUND_PARTITION="$3" ROOT_PARTITION="$4" ESP_PARTITION=/dev/x1 TARGET_DISK=/dev/x
         local mounts="$5" klawisz="$6" p
-        DRY_RUN=0 NON_INTERACTIVE=0 LUKS_ENABLED=no
+        DRY_RUN=0 NON_INTERACTIVE=0 LUKS_ENABLED="${SZYFR:-no}" LUKS_PARTITION=/dev/x2 _LUKS_PASSPHRASE=""
+        luks_open_for_resume() { [[ "${SZYFR:-no}" != yes ]] || _LUKS_PASSPHRASE="stare haslo"; }
+        luks_prompt_passphrase() { _slad "nowe-haslo"; _LUKS_PASSPHRASE="nowe haslo"; }
+        luks_ensure_keyfile() { [[ "${SZYFR:-no}" != yes ]] || _slad "klucz:${_LUKS_PASSPHRASE% *}"; }
         rm -rf "${T}/cp" "${MOUNTPOINT}"; mkdir -p "${T}/cp" "${MOUNTPOINT}"; CHECKPOINT_DIR="${T}/cp"
         for p in $2; do touch "${T}/cp/${p}"; done
         : > "${T}/slad"
@@ -74,6 +77,15 @@ assert_eq "--install: samo No nie wystarcza" "montuj STOP" "$(_go install disks 
 assert_contains "…z powodem" "Nothing was changed" "$(cat "${T}/err")"
 assert_eq "--install: No i ERASE partycjonuje" "montuj FORMAT montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
 assert_eq "--resume: nawet z ERASE, od nowa tylko przez kreator" "montuj STOP" "$(_go resume disks "${R}" "${R}" 1 nie+ERASE)"
+
+echo "=== LUKS: nowy kontener nigdy nie dostaje hasła starego ==="
+export SZYFR=yes
+assert_eq "nowa instalacja: pytanie, format, potem klucz" "nowe-haslo FORMAT montuj klucz:nowe ${PKG} chroot" "$(_go full "" "" "" 1 tak)"
+assert_eq "wznowienie: stare hasło, klucz sprawdzony przed fazami" "montuj klucz:stare montuj ${PKG} chroot" "$(_go resume disks "${R}" "${R}" 1 tak)"
+assert_eq "od nowa na tym samym dysku: pyta o nowe" "montuj nowe-haslo FORMAT montuj klucz:nowe ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
+unset SZYFR
+_LUKS_PASSPHRASE=stare; NON_INTERACTIVE=0 luks_forget_passphrase
+assert_eq "kreator zaczyna bez hasła w pamięci" "[] 1" "[${_LUKS_PASSPHRASE}] $(sed -n '/^run_configuration_wizard/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c luks_forget_passphrase)"
 
 echo "=== Hasło LUKS przed przekierowaniem ekranu do logu ==="
 # whiptail rysuje na stderr; pytanie zadane w trakcie faz szło do pliku.

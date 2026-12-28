@@ -255,6 +255,7 @@ fi
 run_configuration_wizard() {
     if [[ "${MODE}" != "configure" ]]; then assert_phases_implemented; fi
     init_dialog
+    luks_forget_passphrase
 
     register_wizard_screens \
         screen_welcome \
