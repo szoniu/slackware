@@ -81,6 +81,12 @@ _reset; _part sda2 ext4 "" 1
 mv "${DEV}/sda2${TARGET_STATE_DIR}" "${DEV}/sda2/podlozone"
 ln -s "../../podlozone" "${DEV}/sda2${TARGET_STATE_DIR}"
 assert_eq "dowiązanie zamiast katalogu nie jest brane" "2" "$(_resume)"
+for x in checkpoints config; do
+    _reset; _part sda2 ext4 "" 1
+    mv "${DEV}/sda2${TARGET_STATE_DIR}/${x}" "${DEV}/sda2/podlozone"
+    ln -s "../../../podlozone" "${DEV}/sda2${TARGET_STATE_DIR}/${x}"
+    assert_eq "…ani dowiązanie w środku (${x})" "2" "$(_resume)"
+done
 
 echo "=== Nazwy dysków po restarcie ==="
 # _rebase <znaleziona partycja> — konfiguracja pisana, gdy dysk był /dev/sda
@@ -99,6 +105,11 @@ assert_eq "szyfrowany root: dysk spod mappera, root zostaje na mapperze" \
     "ok /dev/sdc /dev/sdc1 /dev/sdc2 /dev/mapper/cryptroot /dev/sdc3" \
     "$(_rebase /dev/mapper/cryptroot /dev/mapper/cryptroot /dev/sda3 yes)"
 assert_contains "inny numer partycji: konfiguracja nie pasuje, stop" "stop /dev/sda " "$(_rebase /dev/sdb1)"
+assert_contains "nazwy bez numeru partycji: stop" "stop " "$(_rebase /dev/sdb /dev/sda)"
+# cryptsetup status zamkniętego mapowania kończy się kodem 4
+out=$( RESUME_FOUND_PARTITION=/dev/mapper/cryptroot LUKS_PARTITION=/dev/sda3 LUKS_ENABLED=yes
+       cryptsetup() { return 4; }; rebase_on_found_partition 2>&1; echo "nie powinno dojść" ) || true
+assert_contains "zamknięte mapowanie: powód zamiast cichego przerwania" "Config says the root is" "${out}"
 assert_contains "konfiguracja mówi o LUKS, partycja nie jest szyfrowana: stop" "stop " "$(_rebase /dev/sda3 /dev/mapper/cryptroot /dev/sda3 yes)"
 
 echo "=== Ustawienia z zainstalowanego systemu ==="

@@ -77,6 +77,10 @@ disk_plan_show() {
 
 # disk_plan_auto — Generate auto-partitioning plan using sfdisk
 disk_plan_auto() {
+    # A config may name the disk by a link (/dev/disk/by-id/...). Partition names
+    # and the unmounting below need the real device.
+    TARGET_DISK=$(readlink -f "${TARGET_DISK}")
+    export TARGET_DISK
     local disk="${TARGET_DISK}"
     local fs="${FILESYSTEM:-btrfs}"
     local swap_type="${SWAP_TYPE:-zram}"
@@ -297,8 +301,18 @@ disk_size_bytes() {
 
 # --- Phase 2: Execution ---
 
-# cleanup_target_disk — Unmount all partitions on target disk and deactivate swap
-# Required before repartitioning (existing partitions may block sfdisk)
+# _devices_on — The disk and everything built on it, children first
+# lsblk follows the whole tree: partitions, open LUKS containers, LVM, RAID.
+_devices_on() {
+    lsblk -nrpo NAME "$1" 2>/dev/null | awk '{ line[NR] = $1 } END { for (i = NR; i > 0; i--) print line[i] }'
+}
+
+# cleanup_target_disk — Let go of the target disk before it is repartitioned
+#
+# Leftovers of an earlier attempt, or what the live medium mounted by itself.
+# The mounts to look for are not only those of /dev/sdX1: with LUKS the root is
+# mounted from /dev/mapper/<name>, and leaving it there kept the container open
+# and made every second attempt fail.
 cleanup_target_disk() {
     local disk="${TARGET_DISK}"
 
@@ -307,34 +321,49 @@ cleanup_target_disk() {
         return 0
     fi
 
-    einfo "Cleaning up ${disk} (unmounting partitions, deactivating swap)..."
+    einfo "Cleaning up ${disk} (unmounting, deactivating swap)..."
 
-    # Deactivate any swap partitions on this disk
-    local swap_part
-    while IFS= read -r swap_part; do
-        [[ -z "${swap_part}" ]] && continue
-        swapoff "${swap_part}" 2>/dev/null && einfo "Deactivated swap: ${swap_part}" || true
-    done < <(awk -v disk="${disk}" 'NR>1 && $1 ~ "^"disk"[p]?[0-9]" {print $1}' /proc/swaps 2>/dev/null)
+    local devices dev mnt
+    devices=$(_devices_on "${disk}")
 
-    # Unmount all partitions on this disk (reverse order for nested mounts)
-    local -a mounts
-    readarray -t mounts < <(awk -v disk="${disk}" '$1 ~ "^"disk"[p]?[0-9]" {print $2}' /proc/mounts 2>/dev/null | sort -r)
-
-    local mnt
-    for mnt in "${mounts[@]}"; do
-        [[ -z "${mnt}" ]] && continue
-        umount -l "${mnt}" 2>/dev/null && einfo "Unmounted: ${mnt}" || true
-    done
-
-    # Close LUKS containers backed by this disk
-    local _luks_name="${LUKS_NAME:-cryptroot}"
-    if command -v cryptsetup &>/dev/null && [[ -b "/dev/mapper/${_luks_name}" ]]; then
-        local backing
-        backing=$(luks_backing_device "${_luks_name}") || true
-        if [[ "$(partition_to_disk "${backing}")" == "${disk}" ]]; then
-            ewarn "Closing LUKS on ${_luks_name}"
-            cryptsetup close "${_luks_name}" 2>/dev/null || true
+    # Swap: partitions of this disk, and swap files on its filesystems
+    local kind
+    while read -r dev kind; do
+        [[ -z "${dev}" ]] && continue
+        if [[ "${kind}" == "file" ]]; then
+            local source
+            source=$(findmnt -nro SOURCE -T "${dev}" 2>/dev/null) || source=""
+            grep -qxF -- "${source%%\[*}" <<< "${devices}" || continue
+        else
+            grep -qxF -- "${dev}" <<< "${devices}" || continue
         fi
+        if swapoff "${dev}" 2>/dev/null; then einfo "Deactivated swap: ${dev}"; fi
+    done < <(awk 'NR > 1 {print $1, $2}' "${PROC_SWAPS:-/proc/swaps}" 2>/dev/null)
+
+    # Mounts, nested ones first
+    while IFS= read -r mnt; do
+        [[ -z "${mnt}" ]] && continue
+        printf -v mnt '%b' "${mnt}"    # a space in a mount point is written as \040
+        if umount -l "${mnt}" 2>/dev/null; then einfo "Unmounted: ${mnt}"; fi
+    done < <(awk -v list="${devices}" '
+        BEGIN { n = split(list, d, "\n"); for (i = 1; i <= n; i++) on[d[i]] = 1 }
+        ($1 in on) { print $2 }' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
+
+    # Open LUKS containers, under whatever name
+    while read -r dev kind; do
+        if [[ "${kind}" == "crypt" ]]; then
+            ewarn "Closing LUKS container ${dev}"
+            cryptsetup close "${dev##*/}" 2>/dev/null || true
+        fi
+    done < <(lsblk -nrpo NAME,TYPE "${disk}" 2>/dev/null)
+
+    # Whatever is still stacked on the disk keeps the old partitions busy: the
+    # kernel would refuse the new table and formatting would hit the old
+    # boundaries. Nothing has been written yet, so this is the moment to stop.
+    local holders
+    holders=$(lsblk -nrpo NAME,TYPE "${disk}" 2>/dev/null | awk '$2 != "disk" && $2 != "part" {print $1 " (" $2 ")"}' | sort -u | paste -sd' ' -)
+    if [[ -n "${holders}" ]]; then
+        die "${disk} is still in use by: ${holders}. Release it (LVM: vgchange -an, RAID: mdadm --stop) and start again. Nothing was changed."
     fi
 
     einfo "Cleanup of ${disk} complete"
@@ -373,13 +402,45 @@ wait_for_block_device() {
     [[ -b "${dev}" ]]
 }
 
+# _kernel_sees_table — Do the kernel's partitions match the table on the disk?
+# SYSFS_BLOCK is overridable for tests.
+_kernel_sees_table() {
+    local sys="${SYSFS_BLOCK:-/sys/class/block}" dump part start size k_start k_size
+    local factor=1 seen=0 re='^(/dev/[^ ]+) *: *start= *([0-9]+), *size= *([0-9]+)'
+    dump=$(sfdisk --dump "${TARGET_DISK}" 2>/dev/null) || return 1
+
+    local line
+    while IFS= read -r line; do
+        # sysfs counts in 512-byte units, sfdisk in sectors of the disk
+        if [[ "${line}" =~ ^sector-size:\ *([0-9]+) ]]; then factor=$(( BASH_REMATCH[1] / 512 )); fi
+        [[ "${line}" =~ ${re} ]] || continue
+        part="${BASH_REMATCH[1]##*/}" start="${BASH_REMATCH[2]}" size="${BASH_REMATCH[3]}"
+        seen=1
+        read -r k_start 2>/dev/null < "${sys}/${part}/start" || return 1
+        read -r k_size 2>/dev/null < "${sys}/${part}/size" || return 1
+        [[ "${k_start}" -eq $(( start * factor )) && "${k_size}" -eq $(( size * factor )) ]] || return 1
+    done <<< "${dump}"
+    [[ ${seen} -eq 1 ]]
+}
+
 # _reread_partition_table — make the kernel pick up a freshly written table
+#
+# A node called /dev/sda2 proves nothing: it may be the OLD second partition.
+# The error of partprobe used to be ignored, and mkfs would then have run on the
+# old boundaries.
 _reread_partition_table() {
-    if command -v partprobe &>/dev/null; then
-        partprobe "${TARGET_DISK}" 2>/dev/null || true
-    else
-        blockdev --rereadpt "${TARGET_DISK}" 2>/dev/null || true
-    fi
+    local i
+    for i in 1 2 3 4 5; do
+        if command -v partprobe &>/dev/null; then
+            partprobe "${TARGET_DISK}" 2>/dev/null || true
+        else
+            blockdev --rereadpt "${TARGET_DISK}" 2>/dev/null || true
+        fi
+        udevadm settle --timeout=5 >/dev/null 2>&1 || true
+        if _kernel_sees_table; then return 0; fi
+        sleep 1
+    done
+    die "The new partition table is written, but the kernel still uses the old one. Formatting now would hit the wrong places. Reboot the live medium and start again."
 }
 
 # _wait_for_planned_partitions — block until every partition in the plan exists
@@ -510,13 +571,13 @@ mount_filesystems() {
             try "Mounting btrfs root" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
 
             if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
-                local IFS=':'
                 local -a parts
-                read -ra parts <<< "${BTRFS_SUBVOLUMES}"
+                IFS=':' read -ra parts <<< "${BTRFS_SUBVOLUMES}"
                 local idx
                 for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
                     local subvol="${parts[$idx]}"
-                    if ! btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep -q " ${subvol}$"; then
+                    if ! btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | \
+                         awk -v s="${subvol}" '$NF == s { found = 1 } END { exit !found }'; then
                         try "Creating btrfs subvolume ${subvol}" \
                             btrfs subvolume create "${MOUNTPOINT}/${subvol}"
                     fi
@@ -551,9 +612,8 @@ mount_filesystems() {
         # logins failed (SDDM/GDM bounced, SSH could not chdir to home).
         # Caught on a real HP ProBook 450 G8 resume in the Gentoo installer.
         if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
-            local IFS=':'
             local -a parts
-            read -ra parts <<< "${BTRFS_SUBVOLUMES}"
+            IFS=':' read -ra parts <<< "${BTRFS_SUBVOLUMES}"
             local idx
             for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
                 local subvol="${parts[$idx]}"
@@ -605,6 +665,12 @@ unmount_filesystems() {
         swapoff "${SWAP_PARTITION}" 2>/dev/null || true
     fi
 
+    # Turned on inside the chroot; while it is active the root filesystem stays
+    # busy behind a lazy unmount and the LUKS container cannot be closed
+    if swap_is_active "${MOUNTPOINT}/var/swapfile"; then
+        swapoff "${MOUNTPOINT}/var/swapfile" 2>/dev/null || ewarn "Could not turn off the swap file"
+    fi
+
     # Unmount in reverse order — find all mounts under MOUNTPOINT
     local -a mounts
     readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || $2 ~ "^"mp"/" {print $2}' /proc/mounts 2>/dev/null | sort -r)
@@ -623,8 +689,7 @@ unmount_filesystems() {
     einfo "Filesystems unmounted"
 }
 
-# get_uuid — Get UUID of a partition
+# get_uuid — Get UUID of a partition (empty when there is none; callers check)
 get_uuid() {
-    local partition="$1"
-    blkid -s UUID -o value "${partition}" 2>/dev/null
+    blkid -s UUID -o value "$1" 2>/dev/null || true
 }

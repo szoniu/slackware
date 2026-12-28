@@ -129,7 +129,7 @@ _crypttab_for() {
         LUKS_PARTITION="/dev/sda2"
         LUKS_NAME="cryptroot"
         LUKS_ALLOW_DISCARDS="${want}"
-        LUKS_KEYFILE_STAGE="/nonexistent-stage"
+        LUKS_KEYFILE_TARGET="${KEYFILE:-/nonexistent-keyfile}"
         _luks_write_crypttab
     ) >/dev/null 2>&1
     cat "${tmp}/crypttab" 2>/dev/null
@@ -148,6 +148,15 @@ assert_not_contains "…and no discard" "discard" "${ct_off}"
 assert_contains "crypttab carries allow-discards when allowed" "luks,allow-discards" "${ct_on}"
 assert_not_contains "…and not systemd's 'discard' spelling, which dracut ignores" \
     "luks,discard" "${ct_on}"
+
+# crypttab names the keyfile only when it is really there: with the entry written
+# first, a failed copy left it pointing at a file that does not exist.
+: > "${T}/kf"
+assert_contains "an installed keyfile is named" "${T}/kf luks" "$(KEYFILE="${T}/kf" _crypttab_for no)"
+steps=$( LUKS_ENABLED=yes
+         _luks_write_crypttab() { echo crypttab; }; _luks_install_keyfile() { echo keyfile; }; _luks_write_dracut_conf() { :; }
+         luks_configure_system 2>/dev/null | paste -sd' ' - )
+assert_eq "the keyfile is installed before crypttab is written" "keyfile crypttab" "${steps}"
 
 # Kernel cmdline — dracut reads this even when crypttab is not in the image
 get_uuid() { echo "1234abcd-5678-90ef-1234-567890abcdef"; }
@@ -340,7 +349,7 @@ STUB
     luks_open_for_resume >/dev/null 2>&1 || true
     argv=$(cat "${cs_log}" 2>/dev/null)
     assert_eq "resume opens with luksOpen as the action" "luksOpen" "$(head -1 <<< "${argv}")"
-    assert_contains "…on the right partition" "${resume_dev}" "${argv}"
+    assert_eq "…with the partition and the name in their places" "${resume_dev} ${LUKS_NAME}" "$(tail -2 <<< "${argv}" | paste -sd' ' -)"
     assert_not_contains "…without --allow-discards by default" "--allow-discards" "${argv}"
     assert_not_contains "…and never the passphrase in argv" "correct horse battery staple" "${argv}"
     assert_eq "…passphrase goes through stdin" "correct horse battery staple" \
@@ -485,10 +494,19 @@ echo "=== Values never become code ==="
 _setup_config
 LUKS_NAME="x'; touch ${T}/wykonane; '"
 disk_plan_auto
-open_cmd=""
-for a in "${DISK_ACTIONS[@]}"; do [[ "${a}" == *luksOpen* ]] && open_cmd="${a#*|||}"; done
-( cryptsetup() { :; }; export -f cryptsetup; bash -c "${open_cmd}" ) >/dev/null 2>&1 || true
+# Through the real disk_execute_plan, reduced to the open step.
+for i in "${!DISK_ACTIONS[@]}"; do
+    [[ "${DISK_ACTIONS[i]}" == *luksOpen* ]] || continue
+    DISK_ACTIONS=("${DISK_ACTIONS[i]}") DISK_STDIN=("${DISK_STDIN[i]}") DISK_SECRET=(1)
+    break
+done
+( cryptsetup() { printf '[%s]' "$@" > "${T}/argv"; cat > "${T}/stdin"; }; export -f cryptsetup
+  cleanup_target_disk() { :; }; disk_execute_plan ) >/dev/null 2>&1 || true
 assert_false "a quote in the mapping name does not run a command" test -e "${T}/wykonane"
+assert_eq "cryptsetup gets the partition and the name, each in its place" \
+    "[luksOpen][--key-file][-][/dev/sda2][x'; touch ${T}/wykonane; ']" "$(cat "${T}/argv")"
+assert_eq "…and the passphrase on stdin" "correct horse battery staple" "$(cat "${T}/stdin")"
+disk_plan_reset
 LUKS_NAME="cryptroot"
 DRY_RUN=1
 
@@ -576,7 +594,7 @@ LUKS_NAME="cryptroot"
 echo ""
 echo "=== Config plumbing ==="
 
-for var in LUKS_ENABLED LUKS_PARTITION LUKS_ALLOW_DISCARDS; do
+for var in LUKS_ENABLED LUKS_NAME LUKS_PARTITION LUKS_ALLOW_DISCARDS; do
     found=0
     for known in "${CONFIG_VARS[@]}"; do
         [[ "${known}" == "${var}" ]] && found=1 && break
@@ -649,11 +667,12 @@ _resume_wrong_pass() {
       _execute_phase() { [[ "$1" == "disks" ]] && disk_execute_plan; return 0; }
       _run_chroot_with_live_output() { :; }
       dialog_msgbox() { :; }; dialog_infobox() { :; }; dialog_yesno() { :; }
-      screen_progress ) >/dev/null 2>&1
+      screen_progress ) >/dev/null 2>"${T}/err"
 }
 rm -f "${T}/format"
 rc=0; _resume_wrong_pass || rc=$?
 assert_eq "exit code 1" "1" "${rc}"
+assert_contains "for that reason" "Could not unlock" "$(cat "${T}/err")"
 assert_false "the disk was not formatted" test -e "${T}/format"
 
 finish

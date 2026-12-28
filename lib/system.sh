@@ -21,9 +21,8 @@ generate_fstab() {
 
         if [[ -n "${root_uuid}" ]]; then
             if [[ "${FILESYSTEM}" == "btrfs" && -n "${BTRFS_SUBVOLUMES:-}" ]]; then
-                local IFS=':'
                 local -a parts
-                read -ra parts <<< "${BTRFS_SUBVOLUMES}"
+                IFS=':' read -ra parts <<< "${BTRFS_SUBVOLUMES}"
                 local idx
                 for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
                     local subvol="${parts[$idx]}"
@@ -127,8 +126,16 @@ system_create_users() {
         if ! id "${USERNAME}" &>/dev/null; then
             try "Creating user ${USERNAME}" \
                 useradd -m -G "${groups}" -s /bin/bash "${gecos[@]}" "${USERNAME}"
-        elif [[ ${#gecos[@]} -gt 0 ]]; then
-            try "Setting full name of ${USERNAME}" usermod "${gecos[@]}" "${USERNAME}"
+        else
+            # Left by an interrupted run: finish what useradd would have done.
+            # Anything else with this name is not ours to take over.
+            local uid
+            uid=$(id -u "${USERNAME}" 2>/dev/null) || uid=""
+            if [[ "${uid}" =~ ^[0-9]+$ && ${uid} -lt 1000 ]]; then
+                die "'${USERNAME}' is a system account of Slackware - choose another user name"
+            fi
+            try "Updating user ${USERNAME}" \
+                usermod -G "${groups}" -s /bin/bash "${gecos[@]}" "${USERNAME}"
         fi
 
         if [[ -n "${USER_PASSWORD_HASH:-}" ]]; then

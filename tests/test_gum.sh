@@ -20,14 +20,17 @@ assert_eq "bez zaokrąglonych ramek" "0" "$(grep -c 'border rounded' "${LIB_DIR}
 echo "=== Rozpakowanie z repo ==="
 export TMPDIR="${T}"
 ( command() { [[ "$*" == "-v gum" ]] && return 1; builtin command "$@"; }
-  _try_gum_backend; echo "${GUM_CACHE_DIR}" > "${T}/gdzie"; file_mode "${GUM_CACHE_DIR}" > "${T}/prawa" )
-GUM_CACHE_DIR=$(cat "${T}/gdzie")
-assert_true "gum działa" "${GUM_CACHE_DIR}/gum" --version
+  _try_gum_backend; echo "${_GUM_DIR}" > "${T}/gdzie"; file_mode "${_GUM_DIR}" > "${T}/prawa" )
+_GUM_DIR=$(cat "${T}/gdzie")
+assert_true "gum działa" "${_GUM_DIR}/gum" --version
 # Stała ścieżka w /tmp pozwalała podłożyć własny program, który uruchomi root.
 assert_eq "katalog tylko dla właściciela" "rwx------" "$(cat "${T}/prawa")"
-GUMBIN="${T}/gumbin"; cp -R "${GUM_CACHE_DIR}" "${GUMBIN}"
-dir="${GUM_CACHE_DIR}"; remove_bundled_gum
+GUMBIN="${T}/gumbin"; cp -R "${_GUM_DIR}" "${GUMBIN}"
+dir="${_GUM_DIR}"; remove_bundled_gum
 assert_false "sprzątanie usuwa katalog" test -e "${dir}"
+mkdir "${T}/cudzy"
+( GUM_CACHE_DIR="${T}/cudzy" bash "${SCRIPT_DIR}/install.sh" --help ) >/dev/null
+assert_true "katalog podany z zewnątrz nie jest kasowany" test -d "${T}/cudzy"
 
 cat > "${T}/pick.sh" <<'PICK'
 #!/usr/bin/env bash

@@ -48,11 +48,11 @@ Decyzja Macieja 28.12.2026: dual-boot, zmniejszanie partycji i tryb ręczny usun
 
 ### Znalezione przy etapie 0, nieznane w void
 
-Wszystkie są też w void b56e23d, poza ostatnią, która dotyczy tylko Slackware.
+Wszystkie są też w void b56e23d (zgłoszone jako void#44, #45, #46 i zbiorczo #47), poza ostatnią, która dotyczy tylko Slackware.
 
 | Usterka | Skutek |
 |---|---|
-| Po restarcie `/dev/sda` bywa innym dyskiem, a `--resume` bierze nazwy z zapisanej konfiguracji | partycjonowanie niewłaściwego dysku bez pytania |
+| Po restarcie `/dev/sda` bywa innym dyskiem, a `--resume` bierze nazwy z zapisanej konfiguracji | instalacja bez pytania pisze po innym dysku, a gdy jego partycja się nie montuje, po „continue” partycjonuje go w całości (odtworzone na kodzie void) |
 | Nieudane otwarcie kontenera LUKS przy wznawianiu to tylko ostrzeżenie | punkt `disks` traci ważność i faza formatuje instalację, którą miała wznowić |
 | Stary nagłówek LUKS na tej samej partycji jest otwierany zamiast formatowany | reinstalacja pada po zapisaniu nowej tablicy partycji |
 | Zajęta nazwa `/dev/mapper/cryptroot` uznawana za „już otwarty” | `mkfs` na kontenerze z innego dysku |
@@ -62,8 +62,11 @@ Wszystkie są też w void b56e23d, poza ostatnią, która dotyczy tylko Slackwar
 | Język, klawiatura i serwer z presetu giną po Enter, bo menu nie ma pozycji wybranej | instalacja z innymi ustawieniami niż w presecie |
 | Plik `--config` o innej nazwie | `--resume` nie znajduje konfiguracji |
 | `--non-interactive` nie dociera do chroota | instalacja bez obsługi staje na pytaniu |
+| Nazwa sieci Wi-Fi w ścieżce pliku profilu | punkt dostępowy z `../` w nazwie wybiera, gdzie pisze root |
 | `gum` rozpakowywany do stałego katalogu w `/tmp` | podłożony program uruchomi root |
 | Root bez hasła, gdy pominięto jego ustawienie (Slackware) | każdy loguje się jako root |
+
+Z dwóch przeglądów PR (28.12.2026) doszły usterki z tego samego kodu, wszystkie poprawione z testami: błąd `lsblk` traktowany jak pusty dysk, partycja albo nośnik live ISO jako `TARGET_DISK`, zignorowany błąd odczytu nowej tablicy partycji, ponowna próba z LUKS stająca na zamontowanym rootcie, `--help` rozbierający chroot trwającej instalacji, kroki pominięte przed chrootem bez śladu, próba na sucho kasująca punkty kontrolne i uruchamiająca haki, plik wymiany aktywny po odmontowaniu, Wstecz odbijające się od ekranu sieci, brak drogi bez sieci, nazwy Wi-Fi spoza ASCII, użytkownik o nazwie konta systemowego, „Preset Saved” bez zapisu. Większość jest też w void.
 
 ### Zasady na przyszłość z tej samej listy
 
@@ -90,7 +93,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - Kopia z `void`, zmiana nazw, usunięcie modułów spoza zakresu, poprawki z listy usterek, `CLAUDE.md`, `README.md`, maszyna testowa.
 - Od nowa: `lib/resume.sh`, odczyt konfiguracji bez wykonywania, `bootloader.sh` z własnym plikiem w `/etc/default/grub.d/`, zram według `/etc/default/zram`.
 - Bramka: dopóki brakuje funkcji z `PLANNED_FUNCTIONS`, instalator odmawia startu, także z `--force`.
-- **Wynik:** testy jednostkowe i `shellcheck` zielone na gospodarzu i w maszynie (tam bez `shellcheck`). Na `nuc` live ISO wstaje, skrypt wchodzi przez SSH, `gosc.sh` przechodzi 40 z 40 na prawdziwym dysku maszyny (btrfs, ext4, LUKS1, wznowienie), a kreator przechodzi na konsoli od początku do końca na sucho.
+- **Wynik:** testy jednostkowe i `shellcheck` zielone na gospodarzu i w maszynie (tam bez `shellcheck`). Na `nuc` live ISO wstaje, skrypt wchodzi przez SSH, `gosc.sh` przechodzi 49 z 49 na prawdziwym dysku maszyny (btrfs, ext4, LUKS1, wznowienie, ponowna próba po nieudanej), a kreator przechodzi na konsoli od początku do końca na sucho.
 
 ### Etap 1: system konsolowy
 
@@ -114,6 +117,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Wiadomo z etapu 0:**
   - `/etc/default/geninitrd` ma domyślnie `GENERATOR=mkinitrd`, a dla dracuta `--hostonly` i `KERNEL=/boot/vmlinuz-generic`. Wynik to `/boot/initrd-<wersja>.img`.
   - `--resume` nie szuka instalacji w zamkniętym kontenerze LUKS: widzi tylko ext4, xfs i btrfs. Trzeba dodać pytanie o hasło dla partycji `crypto_LUKS`.
+  - Plik klucza powstaje w `/tmp` live ISO. Po restarcie i `--resume` już go nie ma, więc gotowy system pyta o hasło dwa razy, a w kontenerze zostaje nieużywany slot. Do rozwiązania razem z `--resume` dla LUKS.
 
 ### Etap 3: aktualizacja i cofanie
 
@@ -153,4 +157,5 @@ Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test inst
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #1 to etap 0, #2 to etap 1, #8 to etap 7.
 - **Na `nuc`:** w `~/vm/slackware` leży obraz live ISO, wyjęte z niego jądro i klucz SSH maszyny. Maszyna jest wyłączona, dysków nie ma.
 - **Następna sesja zaczyna od:** etapu 1 (#2). Najpierw plan kodu dla `lib/pkg.sh` i sekcja „Wiadomo z etapu 0”.
+- **Znane ograniczenie:** gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
 - **Otwarte:** skąd wziąć `curl`, `xz` i `gpg` na ubogim live ISO.

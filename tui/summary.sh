@@ -53,7 +53,7 @@ screen_summary() {
     dialog_msgbox "Installation Summary" "${summary}" || return "${TUI_BACK}"
 
     local contents
-    contents=$(disk_contents "${TARGET_DISK}")
+    contents=$(disk_contents "${TARGET_DISK}") || contents="(could not be examined)"
     dialog_msgbox "WARNING" \
         "!!! WARNING: DATA DESTRUCTION !!!\n\n\
 The following disk will be COMPLETELY ERASED:\n\n\

@@ -38,8 +38,8 @@ _go() {
         dialog_yesno() { [[ "${klawisz}" == tak ]]; }
         dialog_inputbox() { [[ "${klawisz}" == *ERASE ]] && echo ERASE || echo ""; }
         screen_progress || _slad "kod $?"
-    ) >/dev/null 2>&1 || echo "STOP" >> "${T}/slad"
-    uniq "${T}/slad" | paste -sd' ' -
+    ) >/dev/null 2>"${T}/err" || echo "STOP" >> "${T}/slad"
+    paste -sd' ' "${T}/slad"
 }
 PKG="pkg_index pkg_download pkg_verify pkg_install"
 
@@ -47,25 +47,42 @@ echo "=== Nowa instalacja ==="
 assert_eq "partycjonuje raz, potem reszta faz" "FORMAT montuj ${PKG} chroot" "$(_go full "" "" "" 1 tak)"
 
 echo "=== --resume nigdy nie partycjonuje ==="
+# Pierwsze "montuj" jest przed sprawdzaniem punktów, drugie w fazie disks.
 R="${REAL_DEV}"
-assert_eq "punkt disks jest" "montuj ${PKG} chroot" "$(_go resume disks "${R}" "${R}" 1 tak)"
-assert_eq "punktu disks brakuje, ale dane znalezione na dysku" "montuj ${PKG} chroot" "$(_go resume users "${R}" "${R}" 1 tak)"
-assert_not_contains "partycja nie daje się zamontować" "FORMAT" "$(_go resume disks "${R}" "${R}" 0 tak)"
-assert_eq "partycji nie ma (inna nazwa po restarcie)" "STOP" "$(_go resume disks /dev/nie-ma2 /dev/nie-ma2 1 tak)"
+assert_eq "punkt disks jest" "montuj montuj ${PKG} chroot" "$(_go resume disks "${R}" "${R}" 1 tak)"
+assert_eq "punktu disks brakuje, ale dane znalezione na dysku" "montuj montuj ${PKG} chroot" "$(_go resume users "${R}" "${R}" 1 tak)"
+assert_eq "partycja nie daje się zamontować: stop" "montuj STOP" "$(_go resume "disks pkg_install users" "${R}" "${R}" 0 tak)"
+assert_contains "…z powodem" "cannot be mounted" "$(cat "${T}/err")"
+# Skasowane punkty kazałyby przejść wszystkie fazy od nowa na gotowym systemie.
+assert_eq "…i bez kasowania punktów kontrolnych" "disks,pkg_install,users" "$(command ls "${T}/cp" | paste -sd, -)"
+assert_eq "partycji nie ma (inna nazwa po restarcie): stop" "STOP" "$(_go resume disks /dev/nie-ma2 /dev/nie-ma2 1 tak)"
+assert_contains "…z powodem" "cannot be mounted" "$(cat "${T}/err")"
 assert_eq "…także bez punktu disks" "STOP" "$(_go resume users /dev/nie-ma2 /dev/nie-ma2 1 tak)"
 
 echo "=== Ponowione --install w tej samej sesji ==="
-assert_eq "wznów: bez partycjonowania" "montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 tak)"
-assert_not_contains "wznów, a dysk się nie montuje: nadal bez partycjonowania" "FORMAT" "$(_go install disks "" "${R}" 0 tak)"
+assert_eq "wznów: bez partycjonowania" "montuj montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 tak)"
+assert_eq "wznów, a dysk się nie montuje: stop" "montuj STOP" "$(_go install disks "" "${R}" 0 tak)"
 assert_eq "przerwane przed partycjonowaniem: partycjonuje" "FORMAT montuj ${PKG} chroot" "$(_go install preflight "" "" 1 tak)"
 
-echo "=== Zacznij od nowa wymaga ERASE ==="
-assert_not_contains "samo No nie wystarcza" "FORMAT" "$(_go install disks "" "${R}" 1 nie)"
-assert_contains "No i ERASE: partycjonuje" "FORMAT" "$(_go install disks "" "${R}" 1 nie+ERASE)"
+echo "=== Zacznij od nowa ==="
+assert_eq "--install: samo No nie wystarcza" "montuj STOP" "$(_go install disks "" "${R}" 1 nie)"
+assert_contains "…z powodem" "Nothing was changed" "$(cat "${T}/err")"
+assert_eq "--install: No i ERASE partycjonuje" "montuj FORMAT montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
+assert_eq "--resume: nawet z ERASE, od nowa tylko przez kreator" "montuj STOP" "$(_go resume disks "${R}" "${R}" 1 nie+ERASE)"
+
+echo "=== Hasło LUKS przed przekierowaniem ekranu do logu ==="
+# whiptail rysuje na stderr; pytanie zadane w trakcie faz szło do pliku.
+out=$( ( MODE=install LUKS_ENABLED=yes DRY_RUN=0 TARGET_DISK=/dev/x CHECKPOINT_DIR="${T}/pusty" MOUNTPOINT="${T}/pusty2"
+         unset _LUKS_PASSPHRASE
+         validate_config_gate() { :; }; dialog_infobox() { :; }
+         luks_prompt_passphrase() { echo "PYTANIE" >&2; return 1; }
+         screen_progress ) 2>&1 || true )
+assert_contains "pytanie trafia na ekran" "PYTANIE" "${out}"
+assert_contains "bez hasła nie zaczyna" "no passphrase was given" "${out}"
 
 echo "=== Próba na sucho nie mówi, że zainstalowała ==="
 rm -rf "${MOUNTPOINT}"   # po poprzednich próbach są tam punkty kontrolne
-out=$( ( MODE=full CHECKPOINT_DIR="${T}/sucho" TARGET_DISK=/dev/x FILESYSTEM=btrfs LUKS_ENABLED=no SWAP_TYPE=zram
+out=$( ( MODE=full NON_INTERACTIVE=0 CHECKPOINT_DIR="${T}/sucho" TARGET_DISK=/dev/x FILESYSTEM=btrfs LUKS_ENABLED=no SWAP_TYPE=zram
          validate_config_gate() { :; }; preflight_checks() { :; }; run_step() { :; }; run_chroot_phase() { :; }
          sleep() { :; }; dialog_infobox() { :; }; dialog_msgbox() { echo "OKNO $1: $2"; }
          screen_progress ) 2>/dev/null )

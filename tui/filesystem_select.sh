@@ -148,12 +148,9 @@ There is NO recovery if the passphrase is lost." "${default}" || answer=$?
         LUKS_ENABLED="yes"
         export LUKS_ENABLED
 
-        if ! luks_prompt_passphrase; then
-            LUKS_ENABLED="no"
-            export LUKS_ENABLED
-            _luks_discards_off
-            return 1
-        fi
+        # Esc here goes back; it does not take the "yes" back with it, or the
+        # next pass would come up with the cursor on No.
+        luks_prompt_passphrase || return 1
 
         _screen_luks_discards_prompt
     else

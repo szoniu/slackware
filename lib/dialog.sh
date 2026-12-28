@@ -4,6 +4,8 @@ source "${LIB_DIR}/protection.sh"
 
 # --- Gum bundled backend ---
 
+_GUM_DIR=""
+
 # _extract_bundled_gum — unpack data/gum.tar.gz into a fresh private directory
 #
 # A fixed path under /tmp would let anyone on the live system put their own
@@ -12,21 +14,22 @@ _extract_bundled_gum() {
     local tarball="${DATA_DIR}/gum.tar.gz"
     [[ -f "${tarball}" ]] || return 1
 
-    GUM_CACHE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-gum.XXXXXX") || return 1
-    if tar xzf "${tarball}" -C "${GUM_CACHE_DIR}" --strip-components=1 \
+    _GUM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-gum.XXXXXX") || return 1
+    if tar xzf "${tarball}" -C "${_GUM_DIR}" --strip-components=1 \
            "gum_${GUM_VERSION}_Linux_x86_64/gum" 2>/dev/null && \
-       "${GUM_CACHE_DIR}/gum" --version &>/dev/null; then
+       "${_GUM_DIR}/gum" --version &>/dev/null; then
         return 0
     fi
     remove_bundled_gum
     return 1
 }
 
-# remove_bundled_gum — called from the exit trap
+# remove_bundled_gum — called from the exit trap. Only ever deletes the directory
+# made above; it is not configurable for that reason.
 remove_bundled_gum() {
-    if [[ -n "${GUM_CACHE_DIR}" ]]; then
-        rm -rf "${GUM_CACHE_DIR}"
-        GUM_CACHE_DIR=""
+    if [[ -n "${_GUM_DIR}" ]]; then
+        rm -rf "${_GUM_DIR}"
+        _GUM_DIR=""
     fi
 }
 
@@ -43,7 +46,7 @@ _try_gum_backend() {
     fi
 
     _extract_bundled_gum || return 1
-    export PATH="${GUM_CACHE_DIR}:${PATH}"
+    export PATH="${_GUM_DIR}:${PATH}"
     return 0
 }
 
@@ -789,11 +792,24 @@ menu_current_first() {
     MENU_ITEMS+=("${rest[@]}")
 }
 
+# notify — A message that asks for nothing
+# Esc on it is as good as Enter, and an unattended run only logs it.
+notify() {
+    if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
+        einfo "$1: ${2//\\n/ }"
+        return 0
+    fi
+    dialog_msgbox "$1" "$2" || true
+}
+
 # --- Wizard navigation ---
 
 # Navigation stack for wizard
 declare -a _WIZARD_SCREENS=()
 _WIZARD_INDEX=0
+# next|back — how the current screen was reached. A screen that skips itself has
+# to keep going in the same direction, or Back can never get past it.
+_WIZARD_DIRECTION="next"
 
 # register_wizard_screens — Set the ordered list of screen functions
 register_wizard_screens() {
@@ -837,7 +853,7 @@ run_wizard() {
         elog "Running wizard screen ${_WIZARD_INDEX}/${total}: ${screen_func}"
 
         # Clear terminal to prevent flicker between screens
-        printf '\033[H\033[2J' >/dev/tty 2>/dev/null || clear 2>/dev/null
+        printf '\033[H\033[2J' >/dev/tty 2>/dev/null || clear 2>/dev/null || true
 
         local rc=0
         "${screen_func}" || rc=$?
@@ -845,6 +861,7 @@ run_wizard() {
         case ${rc} in
             "${TUI_NEXT}"|0)
                 (( _WIZARD_INDEX++ )) || true
+                _WIZARD_DIRECTION="next"
 
                 # Preset skip: after disk_select, jump to the password screen if
                 # the preset carries no account, then to the summary.
@@ -866,6 +883,7 @@ run_wizard() {
                 if [[ "${screen_func}" == "screen_user_config" ]]; then
                     unset _PRESET_SKIP_TO_USER
                 fi
+                _WIZARD_DIRECTION="back"
                 if (( _WIZARD_INDEX > 0 )); then
                     (( _WIZARD_INDEX-- )) || true
                     # Saving a preset is not a setting to correct. Stopping

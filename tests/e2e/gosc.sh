@@ -32,6 +32,9 @@ assert_true "sieć działa" has_network
 missing=$(FILESYSTEM=btrfs LUKS_ENABLED=yes missing_live_tools | paste -sd' ' -)
 echo "  brakuje na tym live ISO: ${missing:-niczego}"
 
+assert_eq "dysk maszyny może być celem" "" "$(disk_problem "${DISK}")"
+assert_eq "nośnik live ISO nie może" "is not a whole disk" "$(disk_problem /dev/sr0)"
+
 echo "=== Niedokończony instalator nie rusza dysku ==="
 printf "TARGET_DISK='%s'\nFILESYSTEM='btrfs'\nHOSTNAME='x'\nTIMEZONE='UTC'\nLOCALE='en_US.UTF-8'\nUSERNAME='jan'\nROOT_PASSWORD_HASH='x'\nUSER_PASSWORD_HASH='x'\n" "${DISK}" > "${T}/k.conf"
 before=$(_head); rc=0
@@ -112,6 +115,34 @@ else
         unmount_filesystems >/dev/null 2>&1
         assert_false "kontener zamknięty" test -b /dev/mapper/cryptroot
     done
+    echo "=== Ponowna próba bez sprzątania po nieudanej ==="
+    FILESYSTEM=btrfs SWAP_TYPE=zram BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"
+    _install_disks "zupelnie inne" >/dev/null 2>&1
+    truncate -s 0 "${MOUNTPOINT}/plik"; chattr +C "${MOUNTPOINT}/plik" 2>/dev/null || true
+    dd if=/dev/zero of="${MOUNTPOINT}/plik" bs=1M count=64 status=none; chmod 600 "${MOUNTPOINT}/plik"
+    mkswap "${MOUNTPOINT}/plik" >/dev/null 2>&1; swapon "${MOUNTPOINT}/plik"
+    assert_eq "plik wymiany na dysku docelowym aktywny" "1" "$(grep -c "${MOUNTPOINT}/plik" /proc/swaps)"
+    rc=0; _install_disks "zupelnie inne" >"${T}/krok.log" 2>&1 || rc=$?
+    assert_eq "root z LUKS zamontowany, wymiana włączona: druga próba przechodzi" "0" "${rc}"
+    [[ ${rc} -eq 0 ]] || tail -15 "${T}/krok.log"
+    unmount_filesystems >/dev/null 2>&1
+    printf '%s' "zupelnie inne" | cryptsetup open --key-file - /dev/vda2 innanazwa
+    rc=0; _install_disks "zupelnie inne" >"${T}/krok.log" 2>&1 || rc=$?
+    assert_eq "kontener otwarty pod inną nazwą: zamknięty i próba przechodzi" "0" "${rc}"
+    assert_true "jądro zna zapisaną tablicę" _kernel_sees_table
+    unmount_filesystems >/dev/null 2>&1
+
+    # LVM udawany przez dmsetup: tak samo trzyma partycję
+    if command -v dmsetup >/dev/null; then
+        echo "0 2048 linear /dev/vda2 0" | dmsetup create trzymacz
+        table=$(sfdisk --dump "${DISK}" | cksum)
+        out=$( ( _install_disks "zupelnie inne" ) 2>&1 ) && rc=0 || rc=$?
+        assert_eq "coś innego trzyma partycję: stop" "1" "${rc}"
+        assert_contains "…z nazwą" "/dev/mapper/trzymacz" "${out}"
+        assert_eq "…i tablica partycji bez zmian" "${table}" "$(sfdisk --dump "${DISK}" | cksum)"
+        dmsetup remove trzymacz
+    fi
+
     LUKS_ENABLED=yes _LUKS_PASSPHRASE="pierwsze haslo"
     assert_eq "stare hasło już nie otwiera" "1" "$(rc_of luks_open_for_resume)"
     _LUKS_PASSPHRASE="zupelnie inne"

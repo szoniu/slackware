@@ -30,8 +30,9 @@ luks_configure_system() {
 
     einfo "Configuring LUKS support in the installed system..."
 
-    _luks_write_crypttab
+    # The keyfile first: crypttab names it only if it is really there
     _luks_install_keyfile
+    _luks_write_crypttab
     _luks_write_dracut_conf
 
     einfo "LUKS configuration complete"
@@ -123,7 +124,7 @@ _luks_write_crypttab() {
     fi
 
     local keyfile_field="none"
-    if [[ -f "${LUKS_KEYFILE_STAGE}" ]]; then
+    if [[ -f "${LUKS_KEYFILE_TARGET}" ]]; then
         keyfile_field="${LUKS_KEYFILE_TARGET}"
     fi
 

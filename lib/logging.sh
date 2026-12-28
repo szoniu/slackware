@@ -10,8 +10,8 @@ _log() {
     local timestamp
     timestamp="$(date '+%Y-%m-%d %H:%M:%S')"
 
-    # Log to file (no colors)
-    echo "[${timestamp}] [${level}] ${msg}" >> "${LOG_FILE}" 2>/dev/null
+    # Log to file (no colors). A full disk must not turn a message into an abort.
+    { echo "[${timestamp}] [${level}] ${msg}" >> "${LOG_FILE}"; } 2>/dev/null || true
 
     # Log to stderr (with colors if terminal)
     if [[ -t 2 ]]; then

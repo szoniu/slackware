@@ -157,6 +157,9 @@ config_load() {
 
     for name in "${!loaded[@]}"; do
         printf -v "${name}" '%s' "${loaded[${name}]}"
+        # Password hashes stay out of the environment: every child process and
+        # hook would inherit them.
+        [[ "${name}" == *_PASSWORD_HASH ]] && continue
         # Intentional indirect export of the variable *named* by ${name}.
         # shellcheck disable=SC2163
         export "${name}"
@@ -285,9 +288,8 @@ validate_config() {
 
     # --- btrfs layout and snapshots ---
     # An unset layout is fine: config_load fills in the default.
-    local layout="${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}"
+    local layout="${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}" problem
     if [[ "${FILESYSTEM:-}" == "btrfs" ]]; then
-        local problem
         while IFS= read -r problem; do
             [[ -n "${problem}" ]] && errors+=("${problem}")
         done < <(_validate_subvolumes "${layout}")
@@ -338,9 +340,19 @@ validate_config() {
 
     # The same rule useradd applies; the name also becomes a path under /home.
     if [[ -n "${USERNAME:-}" ]] && \
-       [[ ! "${USERNAME}" =~ ^[a-z_][a-z0-9_-]{0,31}$ || "${USERNAME}" == "root" ]]; then
-        errors+=("USERNAME='${USERNAME}' - lowercase letters, digits, underscore and hyphen, not root")
+       [[ ! "${USERNAME}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+        errors+=("USERNAME='${USERNAME}' - only lowercase letters, digits, underscore and hyphen")
+    elif [[ -n "${USERNAME:-}" && "${SYSTEM_ACCOUNTS}" == *" ${USERNAME} "* ]]; then
+        errors+=("USERNAME='${USERNAME}' - Slackware uses this name for a system account")
     fi
+
+    # The hash goes to chpasswd as "user:hash" lines; a line break in it would
+    # set the password of another account.
+    for var in ROOT_PASSWORD_HASH USER_PASSWORD_HASH; do
+        if [[ "${!var:-}" == *[:[:space:]]* ]]; then
+            errors+=("${var} - is not a password hash (contains a colon or white space)")
+        fi
+    done
 
     # A colon separates /etc/passwd fields, so useradd rejects it
     if [[ "${USER_FULLNAME:-}" == *[:$'\n']* ]]; then
@@ -382,6 +394,8 @@ validate_config() {
     if [[ "${DRY_RUN:-0}" != "1" && -n "${TARGET_DISK:-}" ]]; then
         if [[ ! -b "${TARGET_DISK}" ]]; then
             errors+=("TARGET_DISK='${TARGET_DISK}' - block device does not exist")
+        elif problem=$(disk_problem "${TARGET_DISK}"); [[ -n "${problem}" ]]; then
+            errors+=("TARGET_DISK='${TARGET_DISK}' - ${problem}")
         elif [[ "${PACKAGE_SET:-full}" == "full" ]]; then
             local bytes
             bytes=$(disk_size_bytes "${TARGET_DISK}")
@@ -443,7 +457,7 @@ validate_config_gate() {
     # --cr-wrap exists for), so a multi-line error list would arrive as one
     # run-on paragraph. The rest of the repo builds dialog text with literal
     # \n sequences, which dialog does expand — so match that.
-    dialog_msgbox "Configuration Errors" \
+    notify "Configuration Errors" \
         "The configuration cannot be installed as it stands:\n\n${errors//$'\n'/\\n}"
 
     if ! declare -F run_configuration_wizard >/dev/null; then

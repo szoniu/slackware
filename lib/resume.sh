@@ -58,6 +58,7 @@ with_installed_root() {
 _has_checkpoints() {
     local dir="$1${TARGET_STATE_DIR}"
     [[ -d "${dir}" && ! -L "${dir}" && -O "${dir}" ]] || return 1
+    [[ ! -L "$1${CHECKPOINT_DIR_SUFFIX}" && ! -L "$1${CONFIG_ON_TARGET}" ]] || return 1
     compgen -G "$1${CHECKPOINT_DIR_SUFFIX}/*" >/dev/null
 }
 
@@ -143,7 +144,8 @@ rebase_on_found_partition() {
     local old_disk new_disk var num
     old_disk=$(partition_to_disk "${old}")
     new_disk=$(partition_to_disk "${found}")
-    if [[ -z "${old}" || -z "${found}" || "${old##*[!0-9]}" != "${found##*[!0-9]}" ]]; then
+    num="${found##*[!0-9]}"
+    if [[ -z "${num}" || "${old##*[!0-9]}" != "${num}" ]]; then
         eerror "Config says the root is '${old:-unset}', the installation is on '${found:-unknown}'"
         return 1
     fi

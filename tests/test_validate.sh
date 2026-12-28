@@ -62,9 +62,13 @@ _bad "język bez UTF-8" "LOCALE" LOCALE=pl_PL
 _bad "strefa z wyjściem w górę" "TIMEZONE" TIMEZONE=../../etc/shadow
 _ok  "strefa trzyczłonowa" TIMEZONE=America/Argentina/Buenos_Aires
 _bad "klawiatura ze spacją" "KEYMAP" "KEYMAP=pl; id"
-_bad "użytkownik root" "USERNAME" USERNAME=root
+_bad "użytkownik root" "system account" USERNAME=root
+_bad "nazwa konta systemowego" "system account" USERNAME=games
 _bad "użytkownik wielką literą" "USERNAME" USERNAME=Jan
 _bad "użytkownik ze ścieżką" "USERNAME" USERNAME=../x
+# chpasswd czyta linie "konto:hash": znak końca linii ustawiłby hasło innego konta
+_bad "hash z drugą linią" "USER_PASSWORD_HASH" $'USER_PASSWORD_HASH=$6$a$b\nroot:$6$c$d'
+_bad "hash z dwukropkiem" "ROOT_PASSWORD_HASH" 'ROOT_PASSWORD_HASH=$6$a:b'
 _bad "dwukropek w pełnym imieniu" "USER_FULLNAME" USER_FULLNAME=a:b
 _ok  "polskie znaki w pełnym imieniu" "USER_FULLNAME=Żaneta Łoś"
 _bad "serwer ftp" "MIRROR_URL" MIRROR_URL=ftp://example.org/slackware
@@ -97,11 +101,13 @@ _ok  "próba na sucho nie sprawdza urządzeń" DRY_RUN=1 TARGET_DISK=/dev/nie-ma
 REAL_DEV=$(lsblk -dnpo NAME 2>/dev/null | head -1 || true)
 if [[ -b "${REAL_DEV}" ]]; then
     disk_size_bytes() { echo "${FAKE_BYTES}"; }
+    disk_problem() { echo "${FAKE_PROBLEM:-}"; }
     export FAKE_BYTES=39999999999
     _bad "dysk poniżej 40 GB" "too small" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}"
     _ok  "mały dysk przy krótkiej liście pakietów (testy)" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}" PACKAGE_SET=minimal
     FAKE_BYTES=40018599936
     _ok  "dysk sprzedawany jako 40 GB" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}"
+    _bad "dysk, na którym nie wolno instalować" "is not a whole disk" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}" "FAKE_PROBLEM=is not a whole disk"
 else
     echo "  POMINIĘTE: brak urządzenia blokowego"
 fi

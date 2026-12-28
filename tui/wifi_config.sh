@@ -17,11 +17,13 @@ source "${LIB_DIR}/protection.sh"
 
 # Where the NetworkManager profile is staged for the installed system.
 : "${WIFI_PROFILE_STAGE:=/tmp/slackware-installer-wifi.nmconnection}"
+: "${NM_PROFILE_DIR:=/etc/NetworkManager/system-connections}"
 
 screen_wifi_config() {
     # Already online (ethernet, tethering, or a previous pass) — nothing to do.
     if has_network; then
         einfo "Network is already up - skipping Wi-Fi configuration"
+        if [[ "${_WIZARD_DIRECTION:-next}" == "back" ]]; then return "${TUI_BACK}"; fi
         return "${TUI_NEXT}"
     fi
 
@@ -32,13 +34,11 @@ screen_wifi_config() {
     done < <(_wifi_list_interfaces)
 
     if [[ ${#ifaces[@]} -eq 0 ]]; then
-        dialog_msgbox "No Network" \
-            "No network connection and no Wi-Fi interface was found.\n\n\
+        _wifi_go_on_offline "No network connection and no Wi-Fi interface was found.\n\n\
 If this machine has a Broadcom card, the live medium may be\n\
 missing its firmware - check with:  dmesg | grep brcmfmac\n\n\
-Connect a USB ethernet adapter (or USB tethering from a phone)\n\
-and go back to this screen."
-        return "${TUI_BACK}"
+A USB ethernet adapter or USB tethering from a phone also works."
+        return $?
     fi
 
     local iface="${ifaces[0]}"
@@ -53,16 +53,21 @@ and go back to this screen."
     fi
 
     _wifi_bring_up "${iface}" || {
-        dialog_msgbox "Interface Error" \
-            "Could not bring up ${iface}.\n\nCheck 'rfkill list' and 'dmesg | tail'."
-        return "${TUI_BACK}"
+        _wifi_go_on_offline "Could not bring up ${iface}.\n\nCheck 'rfkill list' and 'dmesg | tail'."
+        return $?
     }
 
     # Scan and let the user pick an SSID (or type a hidden one).
     # _wifi_pick_ssid draws dialogs, so it returns via _WIFI_SSID rather than
     # stdout — capturing it in $() would swallow the UI along with the value.
     _WIFI_SSID=""
-    _wifi_pick_ssid "${iface}" || return "${TUI_BACK}"
+    local pick_rc=0
+    _wifi_pick_ssid "${iface}" || pick_rc=$?
+    case ${pick_rc} in
+        0) ;;
+        2) _wifi_go_on_offline "No network was chosen."; return $? ;;
+        *) return "${TUI_BACK}" ;;
+    esac
     local ssid="${_WIFI_SSID}"
     [[ -z "${ssid}" ]] && return "${TUI_BACK}"
 
@@ -109,6 +114,17 @@ boot comes up online via NetworkManager."
     return "${TUI_NEXT}"
 }
 
+# _wifi_go_on_offline — Say what is wrong and offer to go on
+# Preparing a config or a dry run needs no network. A real installation checks
+# for one again before it touches the disk.
+_wifi_go_on_offline() {
+    if dialog_yesno "No Network" \
+        "$1\n\nContinue without a network? The configuration can be finished,\nbut the installation itself will not start."; then
+        return "${TUI_NEXT}"
+    fi
+    return "${TUI_BACK}"
+}
+
 # _wifi_list_interfaces — Print wireless interface names, one per line.
 _wifi_list_interfaces() {
     local dir name
@@ -153,10 +169,12 @@ _wifi_pick_ssid() {
         menu_items+=("${s}" "Wi-Fi network")
     done
     menu_items+=("__manual__" "Enter SSID manually (hidden network)")
+    menu_items+=("__skip__" "Continue without a network")
 
     local choice
     choice=$(dialog_menu "Select Wi-Fi Network" "${menu_items[@]}") || return 1
 
+    if [[ "${choice}" == "__skip__" ]]; then return 2; fi
     if [[ "${choice}" == "__manual__" ]]; then
         choice=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1
     fi
@@ -172,16 +190,19 @@ _wifi_scan_ssids() {
     local iface="$1"
 
     if _wifi_nm_active; then
-        nmcli -t -f SSID device wifi list --rescan yes 2>/dev/null \
+        nmcli -t --escape no -f SSID device wifi list --rescan yes 2>/dev/null \
             | grep -v '^$' | sort -u | head -40 || true
         return 0
     fi
 
+    # iw writes everything but plain ASCII as \xNN, the backslash included
+    local line
     iw dev "${iface}" scan 2>/dev/null \
         | sed -n 's/^[[:space:]]*SSID: \(.\+\)$/\1/p' \
         | grep -v '^[[:space:]]*$' \
         | sort -u \
-        | head -40 || true
+        | head -40 \
+        | while IFS= read -r line; do printf '%b\n' "${line}"; done || true
 }
 
 # _wifi_connect — Write a wpa_supplicant config, associate, then DHCP.
@@ -193,7 +214,8 @@ _wifi_connect() {
         return $?
     fi
 
-    local conf="/tmp/slackware-installer-wpa-${iface}.conf"
+    local conf
+    conf=$(mktemp "${TMPDIR:-/tmp}/slackware-wpa.XXXXXX") || return 1
     local old_umask
     old_umask=$(umask)
     umask 077
@@ -201,8 +223,9 @@ _wifi_connect() {
     {
         echo "ctrl_interface=/run/wpa_supplicant"
         echo "network={"
-        # printf %q keeps an SSID with spaces or quotes from breaking the file
-        printf '    ssid=%s\n' "\"${ssid//\"/\\\"}\""
+        # As hex: wpa_supplicant knows no escaping inside quotes, and the name is
+        # whatever the access point sends.
+        printf '    ssid=%s\n' "$(printf '%s' "${ssid}" | od -An -v -tx1 | tr -d ' \n')"
         if [[ "${open_network}" == "1" ]]; then
             echo "    key_mgmt=NONE"
         else
@@ -255,6 +278,7 @@ _wifi_connect() {
 _wifi_stage_nm_profile() {
     local ssid="$1" psk_hex="$2" open_network="$3"
 
+    rm -f "${WIFI_PROFILE_STAGE}"
     _wifi_write_nm_keyfile "${WIFI_PROFILE_STAGE}" "${ssid}" "${psk_hex}" "${open_network}"
     chmod 600 "${WIFI_PROFILE_STAGE}" 2>/dev/null || true
 
@@ -276,14 +300,14 @@ _wifi_connect_nm() {
 
     # A fixed file name: the SSID is whatever the access point announces, and a
     # name with ../ in it would choose where root writes.
-    local profile="/etc/NetworkManager/system-connections/slackware-installer.nmconnection"
-    mkdir -p /etc/NetworkManager/system-connections
+    local profile="${NM_PROFILE_DIR}/slackware-installer.nmconnection"
+    mkdir -p "${NM_PROFILE_DIR}"
 
     _wifi_write_nm_keyfile "${profile}" "${ssid}" "${psk_hex}" "${open_network}" || return 1
     chmod 600 "${profile}" 2>/dev/null || true
 
     nmcli connection reload >>"${LOG_FILE:-/dev/null}" 2>&1 || true
-    nmcli connection up "${ssid}" >>"${LOG_FILE:-/dev/null}" 2>&1 || true
+    nmcli connection up slackware-installer >>"${LOG_FILE:-/dev/null}" 2>&1 || true
 
     ensure_dns || true
 
@@ -310,12 +334,13 @@ _wifi_write_nm_keyfile() {
 
     {
         echo "[connection]"
-        echo "id=${ssid}"
+        echo "id=slackware-installer"
         echo "type=wifi"
         echo ""
         echo "[wifi]"
         echo "mode=infrastructure"
-        echo "ssid=${ssid}"
+        # As a list of bytes, for the same reason as in _wifi_connect
+        echo "ssid=$(printf '%s' "${ssid}" | od -An -v -tu1 | tr -s ' \n' ';' | sed 's/^;//')"
         if [[ "${open_network}" != "1" ]]; then
             echo ""
             echo "[wifi-security]"

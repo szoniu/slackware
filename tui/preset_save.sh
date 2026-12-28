@@ -17,16 +17,19 @@ No = continue without saving, ESC = go back." || yn_rc=$?
     esac
 
     local file
-    file=$(dialog_inputbox "Preset File" \
-        "Enter the path to save the preset:" \
-        "/root/slackware-preset-$(date +%Y%m%d).conf") || return "${TUI_BACK}"
+    while true; do
+        file=$(dialog_inputbox "Preset File" \
+            "Enter the path to save the preset:" \
+            "${file:-/root/slackware-preset-$(date +%Y%m%d).conf}") || return "${TUI_BACK}"
 
-    if [[ -z "${file}" ]]; then
-        dialog_msgbox "Save Preset" "No path given - preset not saved."
-        return "${TUI_NEXT}"
-    fi
+        if [[ -z "${file}" ]]; then
+            dialog_msgbox "Save Preset" "No path given - preset not saved."
+            return "${TUI_NEXT}"
+        fi
 
-    preset_export "${file}"
+        if preset_export "${file}"; then break; fi
+        dialog_msgbox "Preset NOT Saved" "Could not write ${file}.\n\nCheck the path, or press ESC there to go back." || true
+    done
 
     dialog_msgbox "Preset Saved" \
         "Configuration preset saved to:\n  ${file}\n\n\

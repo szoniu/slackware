@@ -41,7 +41,7 @@ screen_disk_select() {
 # empty one.
 _confirm_disk_erase() {
     local disk="$1" contents
-    contents=$(disk_contents "${disk}")
+    contents=$(disk_contents "${disk}") || contents="${disk}: could not be examined, assume it holds data"
 
     if [[ -z "${contents}" ]]; then
         dialog_yesno "Confirm Disk" \

@@ -12,7 +12,7 @@ _run() {
     env -i PATH="${PATH}" HOME="${T}" TERM=dumb TMPDIR="${T}" \
         LOG_FILE="${T}/run.log" SKIPPED_LOG="${T}/run.skipped" CONFIG_FILE="${T}/run.conf" \
         MOUNTPOINT="${T}/cel" CHECKPOINT_DIR="${CP:-${T}/cp}" CHECKPOINT_DIR_SUFFIX="${T}/w-chroocie" \
-        GUM_BACKEND=0 bash "${I}" "$@" 2>&1 < /dev/null
+        LOCK_FILE="${T}/lock" HOOKS_DIR="${T}/haki" GUM_BACKEND=0 bash "${I}" "$@" 2>&1 < /dev/null
 }
 
 echo "=== Niedokończony instalator nie dotyka dysku ==="
@@ -37,22 +37,17 @@ done
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
 
 echo "=== Faza w chroocie (próba na sucho) ==="
-# Proces zewnętrzny eksportuje CHECKPOINT_DIR ze ścieżką widzianą z live ISO.
-# Odziedziczona trafiała w chroocie do /mnt/…/mnt/… (void#36, gentoo#12).
 rc=0
-out=$(CP="${T}/cel/odziedziczone" _run --dry-run __chroot_phase) || rc=$?
+out=$(_run --dry-run __chroot_phase) || rc=$?
 assert_eq "kod 0" "0" "${rc}"
-assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/odziedziczone"
-assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
+assert_false "bez śladu w katalogu punktów kontrolnych" test -e "${T}/w-chroocie"
 order=$(grep -o -- '--- Phase: [a-z_]*' <<< "${out}" | awk '{print $3}' | paste -sd' ' -)
 assert_eq "kolejność faz wewnętrznych" \
     "system_config users fstab initrd bootloader swap services desktop desktop_build snapshots finalize" "${order}"
 expected=$(printf '%s\n' "${CHECKPOINTS[@]}" | sed -n '/^chroot$/,$p' | tail -n +2 | paste -sd' ' -)
 assert_eq "…zgodna z listą CHECKPOINTS" "${expected}" "${order}"
-out=$(CP="${T}/cel/odziedziczone" _run --dry-run __chroot_phase)
-assert_contains "drugi przebieg pomija zrobione" "Skipping users" "${out}"
 
-assert_contains "próba na sucho tylko nazywa kroki" "Would run generate_fstab" "$(CP=x _run --dry-run __chroot_phase; rm -rf "${T}/w-chroocie"; _run --dry-run __chroot_phase)"
+assert_contains "próba na sucho tylko nazywa kroki" "Would run generate_fstab" "${out}"
 
 # Próba na sucho i pomyłkowe wywołanie poza chrootem nie mogą ruszyć /etc
 # maszyny, na której działają. Kroki podmienione są na takie, które zostawiają
@@ -67,10 +62,9 @@ cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data} "${K}/"
     done
 } >> "${K}/lib/preset.sh"
 I="${K}/install.sh"
-rm -rf "${T}/w-chroocie" "${T}/kroki"
+rm -rf "${T}/kroki"
 _run --dry-run __chroot_phase >/dev/null
 assert_false "próba na sucho nie wywołuje żadnego kroku" test -e "${T}/kroki"
-rm -rf "${T}/w-chroocie"
 sed -i 's|LOG_FILE="/var/log/|LOG_FILE="'"${T}"'/|; s|SKIPPED_LOG="/var/log/|SKIPPED_LOG="'"${T}"'/|' "${I}"
 rc=0; out=$(_run __chroot_phase) || rc=$?
 assert_eq "wywołanie poza chrootem: kod 1" "1" "${rc}"
@@ -78,7 +72,12 @@ assert_contains "…z powodem" "must run inside the target" "${out}"
 assert_false "…i bez żadnego kroku" test -e "${T}/kroki"
 # Kontrola: ta sama kopia, gdy / nie jest korzeniem procesu 1, wykonuje kroki.
 sed -i "s|PROC1_ROOT:-/proc/1/root|PROC1_ROOT:-${T}|" "${I}"
-rc=0; _run __chroot_phase >/dev/null || rc=$?
+# Proces zewnętrzny eksportuje CHECKPOINT_DIR ze ścieżką widzianą z live ISO.
+# Odziedziczona trafiała w chroocie do /mnt/…/mnt/… (void#36, gentoo#12).
+rc=0; CP="${T}/cel/odziedziczone" _run __chroot_phase >/dev/null || rc=$?
+assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/odziedziczone"
+assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
+assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
     "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install desktop_build snapshots_setup system_finalize" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
@@ -93,7 +92,44 @@ assert_eq "fazy zewnętrzne zgodne z CHECKPOINTS" "$(printf '%s\n' "${CHECKPOINT
 echo "=== Podpisu pakietu nie da się pominąć przez try ==="
 # try() ma opcję „pomiń ten krok”; weryfikacja nie może przez nią przechodzić.
 assert_eq "żadne try nie woła pkg_verify ani gpg" "" \
-    "$(grep -rnE '\btry\b.*(pkg_verify|gpg)' "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}"/lib "${SCRIPT_DIR}"/tui || true)"
+    "$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}"/lib/*.sh "${SCRIPT_DIR}"/tui/*.sh | grep -E '\btry\b.*(pkg_verify|gpg)' || true)"
+
+echo "=== Próba na sucho nie zostawia śladu ==="
+mkdir -p "${T}/pbin" "${T}/haki" "${T}/cp" "${T}/cel${TARGET_STATE_DIR}/checkpoints"
+printf '#!/bin/sh\nexit 0\n' > "${T}/pbin/dialog"
+printf '#!/bin/sh\ntouch "%s/hak"\n' "${T}" > "${T}/haki/before_disks.sh"
+chmod +x "${T}/pbin/dialog" "${T}/haki/before_disks.sh"
+touch "${T}/cp/disks" "${T}/cel${TARGET_STATE_DIR}/checkpoints/users"
+before=$(find "${T}/cp" "${T}/cel" "${T}/run.conf" -type f -exec cksum {} + | sort)
+rc=0; out=$(PATH="${T}/pbin:${PATH}" _run --dry-run --install --non-interactive --config "${T}/run.conf") || rc=$?
+assert_eq "kod 0" "0" "${rc}"
+assert_contains "doszła do końca" "Dry Run Finished" "${out}"
+assert_eq "punkty przerwanej instalacji i konfiguracja bez zmian" "${before}" \
+    "$(find "${T}/cp" "${T}/cel" "${T}/run.conf" -type f -exec cksum {} + | sort)"
+assert_false "hak użytkownika nie ruszył" test -e "${T}/hak"
+assert_contains "…tylko jest nazwany" "Would run hook: before_disks" "$(cat "${T}/run.log")"
+assert_eq "katalog roboczy posprzątany" "" "$(find "${T}" -maxdepth 1 -name 'slackware-dry-run.*')"
+rm -rf "${T}/cp" "${T}/cel" "${T}/haki"
+
+echo "=== Drugi instalator nie psuje pierwszego ==="
+# mountpoint mówi, że chroot jest zamontowany (robi to inny proces).
+printf '#!/bin/sh\nexit 0\n' > "${T}/pbin/mountpoint"
+printf '#!/bin/sh\necho "umount $*" >> "%s/umount"\n' "${T}" > "${T}/pbin/umount"
+chmod +x "${T}/pbin/mountpoint" "${T}/pbin/umount"
+for a in --help --nie-ma; do
+    out=$(PATH="${T}/pbin:${PATH}" _run "${a}") || true
+    assert_not_contains "${a} nie rozbiera cudzego chroota" "Tearing down" "${out}"
+done
+assert_false "…i niczego nie odmontowuje" test -e "${T}/umount"
+bash -c 'exec -a install.sh sleep 60' & other=$!
+sleep 0.3; echo "${other}" > "${T}/lock"; echo "cudzy log" > "${T}/run.log"
+rc=0; out=$(_run --dry-run __chroot_phase; _run --dry-run --install) || rc=$?
+assert_eq "drugi start: odmowa" "1" "${rc}"
+assert_contains "…z numerem procesu" "already running (process ${other})" "${out}"
+kill "${other}" 2>/dev/null || true; wait "${other}" 2>/dev/null || true
+rc=0; out=$(_run --install) || rc=$?
+assert_contains "blokada po zabitym procesie nie zatrzymuje" "NOT finished yet" "${out}"
+assert_false "…i jest zdejmowana na końcu" test -e "${T}/lock"
 
 echo "=== Argumenty ==="
 assert_contains "--help" "--resume" "$(_run --help)"
@@ -102,6 +138,10 @@ assert_eq "nieznany argument: kod 1" "1" "${rc}"
 rc=0; out=$(_run --dry-run --install --config "${T}/nie-ma.conf") || rc=$?
 assert_eq "brak pliku konfiguracji: kod 1" "1" "${rc}"
 assert_contains "…z powodem" "Configuration file not found" "${out}"
+
+rc=0; out=$(_run --resume --config "${T}/run.conf") || rc=$?
+assert_contains "--resume z --config: odmowa, bo nadpisałby ten plik" "cannot be combined" "${out}"
+assert_eq "…a plik zostaje" "1" "$(grep -c "^HOSTNAME='proba'" "${T}/run.conf")"
 
 echo "=== Środowisko chroota ==="
 load_libs utils config chroot
@@ -124,6 +164,39 @@ assert_contains "--non-interactive" "CHROOT ${TARGET_STATE_DIR}/run/install.sh _
     "$(_run --non-interactive)"
 assert_not_contains "bez tej opcji nie jest dokładana" "--non-interactive" "$(_run)"
 I="${SCRIPT_DIR}/install.sh"
+
+echo "=== Koniec instalacji ==="
+# _post <zmienne i zaślepki> — run_post_install z install.sh, bez main
+_post() {
+    rm -rf "${T}/cel" "${T}/run.skipped"; mkdir -p "${T}/cel/var/log"
+    { sed '$d' "${SCRIPT_DIR}/install.sh"
+      echo 'mountpoint() { return 0; }; unmount_filesystems() { echo ODMONTOWANE; }; reboot() { echo RESTART; }'
+      echo 'dialog_msgbox() { echo "OKNO: $1: $2"; return 1; }; dialog_yesno() { echo "PYTANIE: $1"; return 1; }'
+      echo "$1"; echo run_post_install; } > "${K}/install.sh"
+    I="${K}/install.sh"; _run "${@:2}"; I="${SCRIPT_DIR}/install.sh"
+}
+out=$(_post '') && rc=0 || rc=$?
+assert_eq "Esc na ostatnim oknie nie przerywa (dialog zwraca 1)" "0" "${rc}"
+assert_contains "udana instalacja" "OKNO: Installation Complete" "${out}"
+assert_contains "…odmontowana" "ODMONTOWANE" "${out}"
+out=$(_post 'printf "czas\tAdding keyfile\tcmd: x\n" >> "${SKIPPED_LOG}"')
+assert_contains "krok pominięty przed chrootem jest zgłoszony" "Adding keyfile" "${out}"
+assert_not_contains "…i nie ma słowa o sukcesie" "successfully" "${out}"
+assert_true "…a zapis jest w nowym systemie" grep -q "Adding keyfile" "${T}/cel/var/log/slackware-installer-skipped.log"
+out=$(_post 'printf "czas\tuseradd\tcmd: x\n" >> "${MOUNTPOINT}/var/log/slackware-installer-skipped.log"')
+assert_contains "krok pominięty w chroocie też" "useradd" "${out}"
+out=$(_post '' --non-interactive)
+assert_not_contains "bez obsługi: żadnych okien" "OKNO" "${out}"
+assert_not_contains "…ani pytań" "PYTANIE" "${out}"
+assert_not_contains "…ani restartu" "RESTART" "${out}"
+
+echo "=== Błąd w chroocie daje wybór ==="
+# W chroocie nie ma init_dialog, a Slackware ma w PATH własny program dialog.
+out=$( env -i PATH="${T}/pbin:${PATH}" LIB_DIR="${LIB_DIR}" LOG_FILE=/dev/null SKIPPED_LOG=/dev/null _SLACKWARE_INSTALLER=1 \
+    setsid bash -c 'set -Eeuo pipefail; for m in constants logging utils dialog; do source "${LIB_DIR}/${m}.sh"; done
+        try "krok" false' 2>&1 < /dev/null || true )
+assert_contains "menu tekstowe" "(r)etry" "${out}"
+assert_not_contains "bez błędu nieustawionej zmiennej" "DIALOG_CMD" "${out}"
 
 echo "=== Powód zatrzymania widać na ekranie, nie tylko w logu ==="
 out=$( { ( exec 4>&2 2>>"${LOG_FILE}"; die "powód na ekran" ); } 2>&1 || true )

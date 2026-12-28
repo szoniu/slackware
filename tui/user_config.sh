@@ -26,7 +26,6 @@ screen_user_config() {
     done
 
     ROOT_PASSWORD_HASH=$(generate_password_hash "${root_pass1}")
-    export ROOT_PASSWORD_HASH
 
     # Regular user
     local username
@@ -72,7 +71,6 @@ screen_user_config() {
     done
 
     USER_PASSWORD_HASH=$(generate_password_hash "${user_pass1}")
-    export USER_PASSWORD_HASH
 
     USER_GROUPS="${USER_GROUPS:-${DEFAULT_USER_GROUPS}}"
     local groups

@@ -16,6 +16,7 @@ readonly -a PRESET_HW_VARS=(
     ESP_PARTITION
     ROOT_PARTITION
     SWAP_PARTITION
+    LUKS_NAME
     LUKS_PARTITION
     WINDOWS_DETECTED
     LINUX_DETECTED
@@ -42,11 +43,11 @@ preset_export() {
     local file="$1"
     local dir
     dir="$(dirname "${file}")"
-    mkdir -p "${dir}"
+    mkdir -p "${dir}" 2>/dev/null || { eerror "Cannot create ${dir}"; return 1; }
 
     # Owner only, all the same: it names the user and describes the machine.
     # chmod as well as umask: the file may exist already.
-    ( umask 077; : >> "${file}" )
+    ( umask 077; : >> "${file}" ) 2>/dev/null || { eerror "Cannot write ${file}"; return 1; }
     chmod 600 "${file}" 2>/dev/null || true
 
     {
@@ -68,7 +69,7 @@ preset_export() {
                 echo "${var}=${!var@Q}"
             fi
         done
-    } > "${file}"
+    } > "${file}" || { eerror "Cannot write ${file}"; return 1; }
 
     einfo "Preset exported to ${file}"
 }

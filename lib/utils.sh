@@ -62,7 +62,10 @@ try() {
 
         local choice
 
-        if command -v "${DIALOG_CMD:-dialog}" &>/dev/null; then
+        # Only a backend init_dialog has set up. In the chroot there is none, and
+        # finding Slackware's own `dialog` on the PATH led into functions that
+        # died on the unset DIALOG_CMD instead of offering a choice.
+        if [[ -n "${DIALOG_CMD:-}" ]] && command -v "${DIALOG_CMD}" &>/dev/null; then
             # Full dialog UI available
             choice=$(dialog_menu "Command Failed: ${desc}" \
                 "retry"    "Retry the command" \
@@ -93,7 +96,9 @@ try() {
                 ;;
             shell)
                 ewarn "Dropping to shell. Type 'exit' to return to installer."
-                PS1="(slackware-installer rescue) \w \$ " bash --norc --noprofile || true
+                # The failed command may have had a passphrase in its environment
+                PS1="(slackware-installer rescue) \w \$ " \
+                    env -u _SLACKWARE_SECRET_STDIN -u _PASSWORD_HASH bash --norc --noprofile || true
                 [[ ${_stderr_redirected} -eq 1 ]] && exec 2>>"${LOG_FILE}"
                 continue
                 ;;
@@ -110,7 +115,7 @@ try() {
                 ;;
             log)
                 local _tmplog
-                _tmplog=$(mktemp) && tail -50 "${LOG_FILE}" > "${_tmplog}" 2>/dev/null
+                _tmplog=$(mktemp) && tail -50 "${LOG_FILE}" > "${_tmplog}" 2>/dev/null || true
                 dialog_textbox "Log (last 50 lines)" "${_tmplog}" || true
                 rm -f "${_tmplog}" 2>/dev/null
                 [[ ${_stderr_redirected} -eq 1 ]] && exec 2>>"${LOG_FILE}"
@@ -353,7 +358,8 @@ partition_path() {
 
 # luks_backing_device — The partition under an open mapping (empty if not open)
 luks_backing_device() {
-    cryptsetup status "$1" 2>/dev/null | sed -n 's/^[[:space:]]*device:[[:space:]]*//p' | head -1
+    # status exits non-zero for a closed mapping; "not open" is an answer here
+    { cryptsetup status "$1" 2>/dev/null || true; } | sed -n 's/^[[:space:]]*device:[[:space:]]*//p' | head -1
 }
 
 # same_device — do two paths name the same device?

@@ -16,7 +16,7 @@ _err_handler() {
     # Restore stderr if redirected to log (fd 4 trick from screen_progress)
     if { true >&4; } 2>/dev/null; then exec 2>&4; fi
     echo "[ERR] ${src}:${line} (${func}) exit=${rc}" >&2
-    echo "[ERR] ${src}:${line} (${func}) exit=${rc}" >> "${LOG_FILE:-/tmp/slackware-installer.log}"
+    echo "[ERR] ${src}:${line} (${func}) exit=${rc}" >> "${LOG_FILE:-/tmp/slackware-installer.log}" || true
 }
 trap '_err_handler $? ${LINENO} "${BASH_SOURCE[0]:-?}" "${FUNCNAME[0]:-main}"' ERR
 
@@ -67,6 +67,43 @@ source "${TUI_DIR}/progress.sh"
 # --- Source data files ---
 source "${DATA_DIR}/mirrors.sh"
 
+# --- One instance at a time ---
+# Two installers share the log, the config and the mount point.
+_LOCK_HELD=0
+if [[ ${EUID} -eq 0 ]]; then
+    : "${LOCK_FILE:=/run/slackware-installer.pid}"
+else
+    : "${LOCK_FILE:=${TMPDIR:-/tmp}/slackware-installer-${UID}.pid}"
+fi
+
+take_lock() {
+    local other=""
+    if ( set -o noclobber; echo "$$" > "${LOCK_FILE}" ) 2>/dev/null; then
+        _LOCK_HELD=1
+        return 0
+    fi
+    read -r other 2>/dev/null < "${LOCK_FILE}" || true
+    local cmdline=""
+    if [[ "${other}" =~ ^[0-9]+$ ]]; then
+        cmdline=$(tr '\0' ' ' 2>/dev/null < "/proc/${other}/cmdline") || cmdline=""
+    fi
+    if [[ "${cmdline}" == *install.sh* ]]; then
+        echo "The installer is already running (process ${other})." >&2
+        exit 1
+    fi
+    # Left by one that was killed
+    rm -f "${LOCK_FILE}"
+    echo "$$" > "${LOCK_FILE}"
+    _LOCK_HELD=1
+}
+
+release_lock() {
+    if [[ ${_LOCK_HELD} -eq 1 ]]; then rm -f "${LOCK_FILE}"; _LOCK_HELD=0; fi
+}
+
+# A dry run keeps everything it would write here
+_DRY_DIR=""
+
 # --- Cleanup trap ---
 cleanup() {
     local rc=$?
@@ -82,13 +119,15 @@ cleanup() {
         exec 4>&-
     fi
 
-    if [[ "${_IN_CHROOT:-0}" != "1" ]]; then
-        # Only do cleanup in outer process
-        if mountpoint -q "${MOUNTPOINT}/proc" 2>/dev/null; then
-            ewarn "Cleaning up mount points..."
-            chroot_teardown || true
-        fi
+    # Only mounts this process made. Looking at the mount point alone, a second
+    # `./install.sh --help` took /proc and /dev away from a running installation.
+    if [[ "${_CHROOT_MOUNTED:-0}" == "1" ]]; then
+        ewarn "Cleaning up mount points..."
+        chroot_teardown || true
     fi
+    if [[ -n "${_DRY_DIR}" ]]; then rm -rf "${_DRY_DIR}"; fi
+    release_lock
+
     if [[ ${rc} -ne 0 ]]; then
         eerror "Installer exited with code ${rc}"
         eerror "Log file: ${LOG_FILE}"
@@ -104,6 +143,7 @@ MODE="full"
 DRY_RUN=0
 FORCE=0
 NON_INTERACTIVE=0
+CONFIG_GIVEN=0
 export DRY_RUN FORCE NON_INTERACTIVE
 
 usage() {
@@ -152,6 +192,7 @@ while [[ $# -gt 0 ]]; do
                 die "--config requires a file argument"
             fi
             CONFIG_FILE="$2"
+            CONFIG_GIVEN=1
             shift 2
             ;;
         --dry-run)
@@ -177,6 +218,11 @@ while [[ $# -gt 0 ]]; do
             ;;
     esac
 done
+
+if [[ "${MODE}" == "resume" && ${CONFIG_GIVEN} -eq 1 ]]; then
+    # --resume writes the config it finds on the disk to CONFIG_FILE
+    die "--resume reads the configuration from the disk; it cannot be combined with --config"
+fi
 
 # --- Main functions ---
 
@@ -333,34 +379,41 @@ run_post_install() {
 
     einfo "=== Post-installation ==="
 
-    # Steps the user chose to skip after a failure — the install may be
-    # incomplete and nothing else would say so.
-    local skipped_report=""
-    local target_skipped="${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
-    if [[ -s "${target_skipped}" ]]; then
-        skipped_report=$(cut -f2 "${target_skipped}" 2>/dev/null | sort -u | sed 's/^/  - /') || true
-    fi
-
-    # The outer process (disks, packages) logs to tmpfs — keep a copy on the
-    # installed system. Separate file so it cannot clobber the chroot log.
+    # Steps the user chose to skip after a failure. Two records: the outer process
+    # (disks, packages) and the chroot each keep their own. Both end up in one
+    # file on the installed system.
+    local skipped_report="" target_log="${MOUNTPOINT}/var/log"
+    local target_skipped="${target_log}/slackware-installer-skipped.log"
     if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
-        mkdir -p "${MOUNTPOINT}/var/log" 2>/dev/null || true
-        cp "${LOG_FILE}" "${MOUNTPOINT}/var/log/slackware-installer-outer.log" 2>/dev/null || true
+        mkdir -p "${target_log}" 2>/dev/null || true
+        if [[ -s "${SKIPPED_LOG}" ]]; then cat "${SKIPPED_LOG}" >> "${target_skipped}" || true; fi
+        # The outer log lives on tmpfs. A separate file, so it cannot clobber the
+        # one written in the chroot.
+        cp "${LOG_FILE}" "${target_log}/slackware-installer-outer.log" 2>/dev/null || true
     fi
+    skipped_report=$(cat "${SKIPPED_LOG}" "${target_skipped}" 2>/dev/null | cut -f2 | sort -u | sed 's/^/  - /') || true
 
-    if [[ -n "${skipped_report}" ]]; then
-        dialog_msgbox "Installation Incomplete" \
-            "SOME STEPS WERE SKIPPED after a failure (you chose 'continue').\n\n\
-The system may be INCOMPLETE - finish these manually\n\
-(full list in /var/log/slackware-installer-skipped.log):\n\n\
-${skipped_report}" || true
-        ewarn "Skipped steps recorded in /var/log/slackware-installer-skipped.log"
-    fi
-
-    # Unmount everything
     unmount_filesystems
 
-    if dialog_yesno "Reboot" "Would you like to reboot now?"; then
+    # Keys that are on the installed system now; the live copy has no more use
+    rm -f "${LUKS_KEYFILE_STAGE}" "${WIFI_PROFILE_STAGE}"
+
+    if [[ -n "${skipped_report}" ]]; then
+        ewarn "Some steps were skipped - see /var/log/slackware-installer-skipped.log on the installed system"
+        notify "Installation Incomplete" \
+            "SOME STEPS WERE SKIPPED after a failure (you chose 'continue').\n\n\
+The system may be INCOMPLETE - finish these manually\n\
+(also in /var/log/slackware-installer-skipped.log there):\n\n\
+${skipped_report//$'\n'/\\n}"
+    else
+        notify "Installation Complete" \
+            "Slackware has been successfully installed!\n\n\
+You can now reboot into your new system.\n\
+Remember to remove the installation media.\n\n\
+Log file: ${LOG_FILE}"
+    fi
+
+    if [[ "${NON_INTERACTIVE}" != "1" ]] && dialog_yesno "Reboot" "Would you like to reboot now?"; then
         einfo "Rebooting..."
         reboot
     else
@@ -444,6 +497,17 @@ main() {
         export CHECKPOINT_DIR
     fi
 
+    if [[ "${MODE}" != "chroot" ]]; then take_lock; fi
+
+    # A dry run must not touch the checkpoints, the config or the mount point of a
+    # real installation, not even one that was interrupted.
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        _DRY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-dry-run.XXXXXX")
+        MOUNTPOINT="${_DRY_DIR}/target"
+        CHECKPOINT_DIR="${_DRY_DIR}/checkpoints"
+        if [[ "${MODE}" == "full" || "${MODE}" == "resume" ]]; then CONFIG_FILE="${_DRY_DIR}/config"; fi
+    fi
+
     init_logging
 
     einfo "========================================="
@@ -487,7 +551,7 @@ main() {
 
                     local completed_list
                     completed_list=$(completed_checkpoints)
-                    dialog_msgbox "Resume: Data Recovered" \
+                    notify "Resume: Data Recovered" \
                         "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nDisk: ${TARGET_DISK}\nHostname: ${HOSTNAME:-?}\nUser: ${USERNAME:-?}\n\nRecovered checkpoints:\n\n${completed_list}\nResuming installation..."
 
                     screen_progress
@@ -501,6 +565,10 @@ main() {
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
 
                     if [[ ${infer_rc} -eq 0 ]]; then
+                        # fstab may name devices as they were on another boot
+                        rebase_on_found_partition || \
+                            die "The settings on ${RESUME_FOUND_PARTITION} do not match it. Nothing was changed. To install from scratch, run without --resume."
+
                         # Sufficient config inferred — save and proceed
                         config_save "${CONFIG_FILE}"
 
@@ -515,14 +583,14 @@ main() {
 
                         local completed_list
                         completed_list=$(completed_checkpoints)
-                        dialog_msgbox "Resume: Config Inferred" \
+                        notify "Resume: Config Inferred" \
                             "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..."
 
                         screen_progress
                         run_post_install
                     else
                         # Partial inference — pre-filled wizard
-                        dialog_msgbox "Resume: Partial Recovery" \
+                        notify "Resume: Partial Recovery" \
                             "Found checkpoints on ${RESUME_FOUND_PARTITION} but could not work out the configuration, so this installation cannot be continued.\n\nThe wizard will start a NEW installation (some fields are pre-filled). Nothing is erased until you confirm it there."
 
                         run_configuration_wizard
@@ -533,7 +601,7 @@ main() {
                 2)
                     # Nothing found — fall back to full mode
                     init_dialog
-                    dialog_msgbox "Resume: Nothing Found" \
+                    notify "Resume: Nothing Found" \
                         "No previous installation data found on any partition.\n\nStarting full installation."
 
                     run_configuration_wizard

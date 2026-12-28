@@ -3,7 +3,10 @@
 #
 # Każdy plik testu to osobny proces z własnym katalogiem tymczasowym, więc
 # testy mogą iść równolegle (tests/run.sh) i niczego po sobie nie zostawiają.
-set -euo pipefail
+# Te same opcje co w install.sh: bez inherit_errexit testy nie widziały, że
+# x=$(funkcja) przerywa instalator, zanim zadziała obsługa błędu.
+set -Eeuo pipefail
+shopt -s inherit_errexit
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export _SLACKWARE_INSTALLER=1

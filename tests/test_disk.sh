@@ -69,8 +69,63 @@ if [[ -e /dev/mapper/control ]]; then
     assert_eq "zajęta nazwa kontenera: stop, zanim cokolwiek zapisano" "STOP" "$(_steps)"
 fi
 LUKS_ENABLED=no LUKS_NAME=cryptroot
-( export MISSING=/dev/sda2; _steps > "${T}/wynik" ) || true
-assert_not_contains "węzeł się nie pojawił: nic nie jest formatowane" "mkfs" "$(cat "${T}/steps")"
+assert_eq "węzeł się nie pojawił: stop, nic nie jest formatowane" "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 STOP" "$(MISSING=/dev/sda2 _steps)"
+
+echo "=== Zwolnienie dysku przed partycjonowaniem ==="
+# Dysk po nieudanej próbie z LUKS: root zamontowany z mappera, plik wymiany
+# włączony w chroocie, dwa kontenery. /dev/sdaa to inny dysk.
+printf '%s\n' '/dev/sda1 /mnt/s/boot/efi vfat rw 0 0' '/dev/mapper/cryptroot /mnt/s btrfs rw 0 0' \
+    '/dev/mapper/cryptroot /mnt/s/home btrfs rw 0 0' '/dev/sda3 /run/media/Moj\040dysk ext4 rw 0 0' \
+    '/dev/sdaa1 /mnt/inny ext4 rw 0 0' '/dev/mapper/inny /srv ext4 rw 0 0' > "${T}/mounts"
+printf '%s\n' 'Filename Type' '/mnt/s/var/swapfile file 1 0 -2' '/dev/sda4 partition 1 0 -3' '/dev/sdaa2 partition 1 0 -4' '/inny/swapfile file 1 0 -5' > "${T}/swaps"
+# _cleanup <urządzenia po zamknięciu kontenerów> — ślad poleceń
+_cleanup() {
+    ( LEFT="$1" DRY_RUN=0 PROC_MOUNTS="${T}/mounts" PROC_SWAPS="${T}/swaps" TARGET_DISK=/dev/sda
+      rm -f "${T}/closed" "${T}/slad"
+      lsblk() {
+          printf '%s\n' '/dev/sda disk' '/dev/sda1 part' '/dev/sda2 part'
+          if [[ -e "${T}/closed" ]]; then [[ -z "${LEFT}" ]] || echo "${LEFT}"; else echo '/dev/mapper/cryptroot crypt'; echo '/dev/mapper/stary crypt'; fi
+          printf '%s\n' '/dev/sda3 part' '/dev/sda4 part'
+      }
+      findmnt() { case "$*" in */mnt/s/*) echo '/dev/mapper/cryptroot[/@]' ;; *) echo /dev/sdb1 ;; esac; }
+      umount() { echo "umount:${*: -1}" >> "${T}/slad"; }
+      swapoff() { echo "swapoff:$1" >> "${T}/slad"; }
+      cryptsetup() { echo "$1:$2" >> "${T}/slad"; touch "${T}/closed"; }
+      cleanup_target_disk ) > /dev/null 2>"${T}/err" && echo ok || echo stop
+}
+assert_eq "dysk zwolniony" "ok" "$(_cleanup '')"
+assert_eq "wymiana, potem montowania od najgłębszych, na końcu kontenery; inne dyski nietknięte" \
+    "swapoff:/mnt/s/var/swapfile swapoff:/dev/sda4 umount:/run/media/Moj dysk umount:/mnt/s/home umount:/mnt/s/boot/efi umount:/mnt/s close:cryptroot close:stary" \
+    "$(paste -sd' ' "${T}/slad")"
+assert_eq "aktywny LVM: stop przed zapisem" "stop" "$(_cleanup '/dev/mapper/vg-root lvm')"
+assert_contains "…z nazwą tego, co trzyma dysk" "/dev/mapper/vg-root (lvm)" "$(cat "${T}/err")"
+
+echo "=== Jądro musi znać nową tablicę ==="
+# _sees <początek i rozmiar sda2 w sysfs> <rozmiar sektora>
+_sees() {
+    ( SYSFS_BLOCK="${T}/sys" TARGET_DISK=/dev/sda; rm -rf "${T:?}/sys"; mkdir -p "${T}/sys/sda1" "${T}/sys/sda2"
+      echo 2048 > "${T}/sys/sda1/start"; echo 1048576 > "${T}/sys/sda1/size"
+      if [[ -n "$1" ]]; then echo "${1% *}" > "${T}/sys/sda2/start"; echo "${1#* }" > "${T}/sys/sda2/size"; fi
+      SEC="$2" F=$(( $2 / 512 ))
+      sfdisk() {
+          printf 'label: gpt\nunit: sectors\nsector-size: %s\n\n' "${SEC}"
+          printf '/dev/sda%s : start= %8s, size= %8s, type=X\n' 1 $(( 2048 / F )) $(( 1048576 / F )) 2 $(( 1050624 / F )) $(( 8192 / F ))
+      }
+      _kernel_sees_table && echo zgodna || echo stara )
+}
+assert_eq "nowe granice" "zgodna" "$(_sees '1050624 8192' 512)"
+assert_eq "dysk z sektorem 4096" "zgodna" "$(_sees '1050624 8192' 4096)"
+assert_eq "węzeł o tej samej nazwie, ale stare granice" "stara" "$(_sees '1050624 999' 512)"
+assert_eq "partycji jeszcze nie ma" "stara" "$(_sees '' 512)"
+out=$( ( TARGET_DISK=/dev/sda; _kernel_sees_table() { return 1; }; partprobe() { return 1; }; blockdev() { return 1; }; udevadm() { :; }; sleep() { :; }
+         _reread_partition_table ) 2>&1 ) && rc=0 || rc=$?
+assert_eq "jądro zostaje przy starej: stop zamiast formatowania" "1" "${rc}"
+assert_contains "…z powodem" "still uses the old one" "${out}"
+
+echo "=== Dysk podany dowiązaniem ==="
+ln -s /dev/sda "${T}/by-id"
+assert_eq "dysk podany dowiązaniem: partycje od prawdziwej nazwy" "/dev/sda /dev/sda1" \
+    "$(TARGET_DISK="${T}/by-id"; disk_plan_auto 2>/dev/null; echo "${TARGET_DISK} ${ESP_PARTITION}")"
 
 echo "=== btrfs: z układem i bez subwolumenów (void#35) ==="
 # _btrfs_mounts <czy @ jest już na dysku 0/1> — prawdziwy mount_filesystems
@@ -82,8 +137,8 @@ _btrfs_mounts() {
         MOUNTPOINT="${T}/target"; rm -rf "${MOUNTPOINT}"
         DRY_RUN=0 FILESYSTEM=btrfs ROOT_PARTITION=/dev/fake2 ESP_PARTITION=/dev/fake1 SWAP_TYPE=zram
         mountpoint() { return 1; }
-        # mount_filesystems ma lokalne IFS=":", które widać też tutaj.
-        mount() { local IFS=" "; echo "mount ${*//${MOUNTPOINT}/T}" >> "${CALLS}"; }
+        # Bez własnego IFS: dwukropek z układu nie może wyciekać do wołanych funkcji
+        mount() { echo "mount ${*//${MOUNTPOINT}/T}" >> "${CALLS}"; }
         umount() { echo "umount" >> "${CALLS}"; }
         btrfs() {
             case "$1 $2" in
@@ -126,6 +181,19 @@ assert_eq "root na @: układ z @" "tak" "$(FILESYSTEM=btrfs BTRFS_SUBVOLUMES="@:
 assert_eq "root na @: nikt nie wybierał" "tak" "$(unset BTRFS_SUBVOLUMES; FILESYSTEM=btrfs _on_at)"
 assert_eq "root na @: pusty układ" "nie" "$(FILESYSTEM=btrfs BTRFS_SUBVOLUMES="" _on_at)"
 assert_eq "root na @: ext4" "nie" "$(FILESYSTEM=ext4 BTRFS_SUBVOLUMES="@:/" _on_at)"
+
+assert_contains "kropka w nazwie subwolumenu to kropka, nie dowolny znak" "create @a.b" \
+    "$( BTRFS_SUBVOLUMES="@:/:@a.b:/srv" DRY_RUN=0 FILESYSTEM=btrfs ROOT_PARTITION=/dev/f2 ESP_PARTITION=/dev/f1 SWAP_TYPE=zram MOUNTPOINT="${T}/kropka"
+        mountpoint() { return 1; }; mount() { :; }; umount() { :; }; try() { shift; "$@"; }
+        btrfs() { case "$2" in list) echo "ID 256 gen 9 top level 5 path @"; echo "ID 257 gen 9 top level 5 path @axb" ;; create) echo "create ${3##*/}" ;; esac; }
+        mount_filesystems 2>/dev/null )"
+
+echo "=== Odmontowanie na koniec wyłącza plik wymiany ==="
+out=$( DRY_RUN=0 SWAP_TYPE=file LUKS_ENABLED=yes PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"
+       printf 'Filename\n%s\n' "${T}/cel/var/swapfile file 1 0 -2" > "${PROC_SWAPS}"
+       swapoff() { echo "swapoff"; }; luks_close() { echo "luks_close"; }; umount() { :; }
+       unmount_filesystems 2>/dev/null | paste -sd' ' - )
+assert_eq "przed zamknięciem kontenera" "swapoff luks_close" "${out}"
 
 echo "=== Ponowne montowanie nie włącza drugi raz aktywnej wymiany ==="
 _remount_swap() {

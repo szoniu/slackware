@@ -59,9 +59,8 @@ readonly GPT_TYPE_SWAP="0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"
 # Timeouts
 readonly COUNTDOWN_DEFAULT=10
 
-# Gum (bundled TUI backend). Empty cache dir = a fresh private directory per run.
+# Gum (bundled TUI backend)
 : "${GUM_VERSION:=0.17.0}"
-: "${GUM_CACHE_DIR:=}"
 
 # Exit codes for TUI screens
 readonly TUI_NEXT=0
@@ -119,6 +118,10 @@ readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_HASH USER_PASSWORD_HASH)
 # Supplementary groups of the first user (all exist in Slackware's /etc/group)
 readonly DEFAULT_USER_GROUPS="wheel,audio,video,cdrom,floppy,plugdev,power,netdev,lp,scanner,input"
 
+# Accounts Slackware's /etc/passwd already has. A user named like one of them
+# would get a password on a system account: no home, no shell, no sudo.
+readonly SYSTEM_ACCOUNTS=" root bin daemon adm lp sync shutdown halt mail news uucp operator games ftp smmsp mysql rpc sshd gdm ntp icecc oprofile usbmux named nslcd sddm pulse dhcpcd apache messagebus haldaemon polkitd pop postfix dovecot dovenull proftpd nobody avahi nut pcscd colord nm-openvpn ldap openvpn vmail overflowuid "
+
 # Configuration variable names (for save/load)
 readonly -a CONFIG_VARS=(
     TARGET_DISK
@@ -164,6 +167,7 @@ readonly -a CONFIG_VARS=(
     SENSORS_DETECTED
     WEBCAM_DETECTED
     LUKS_ENABLED
+    LUKS_NAME
     LUKS_PARTITION
     LUKS_ALLOW_DISCARDS
 )

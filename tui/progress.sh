@@ -55,10 +55,22 @@ _detect_and_handle_resume() {
         # Before validation, which may drop the disks checkpoint: from here on a
         # disk that cannot be mounted is a reason to stop, not to format it.
         if checkpoint_reached "disks" || [[ -n "${RESUME_FOUND_PARTITION:-}" ]]; then _KEEP_DISK=1; fi
+
+        # Checkpoints are validated against files on the target. Validating an
+        # empty mount point would throw away the state of a finished system and
+        # run every phase over it again.
+        if [[ "${_KEEP_DISK}" == "1" && "${DRY_RUN:-0}" != "1" ]] && ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+            die "'${ROOT_PARTITION:-unset}' with the interrupted installation cannot be mounted. Nothing was changed. To install from scratch, run ./install.sh"
+        fi
         _validate_and_clean_checkpoints
         return 0
     fi
 
+    # A new installation goes through the wizard, where the disk is confirmed.
+    # Only --install, whose config is meant to be used as it is, may start over.
+    if [[ "${MODE:-}" == "resume" ]]; then
+        die "Nothing was changed. To install from scratch, run ./install.sh"
+    fi
     _confirm_disk_erase "${TARGET_DISK}" || die "Nothing was changed"
     checkpoint_clear
     return 1
@@ -119,6 +131,13 @@ screen_progress() {
         einfo "Resuming installation from previous progress"
     fi
 
+    # Ask now, while the terminal is still ours: below, stderr goes to the log,
+    # and whiptail draws on stderr. The config never carries the passphrase.
+    if [[ "${LUKS_ENABLED:-no}" == "yes" && "${_KEEP_DISK}" == "0" && "${DRY_RUN:-0}" != "1" && \
+          -z "${_LUKS_PASSPHRASE:-}" ]]; then
+        luks_prompt_passphrase || die "Encryption is on, but no passphrase was given. Nothing was changed."
+    fi
+
     # Redirect stderr to log file so log messages don't bleed through dialog
     exec 4>&2
     exec 2>>"${LOG_FILE}"
@@ -159,20 +178,9 @@ screen_progress() {
     exec 4>&-
 
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        dialog_msgbox "Dry Run Finished" \
-            "Nothing was installed and no disk was changed.\n\nWhat would have been done: ${LOG_FILE}" || true
-        return "${TUI_NEXT}"
+        notify "Dry Run Finished" \
+            "Nothing was installed and no disk was changed.\n\nWhat would have been done: ${LOG_FILE}"
     fi
-
-    local complete_msg=""
-    complete_msg+="Slackware has been successfully installed!\n\n"
-    complete_msg+="You can now reboot into your new system.\n"
-    complete_msg+="Remember to remove the installation media.\n"
-
-    complete_msg+="\nLog file: ${LOG_FILE}"
-
-    dialog_msgbox "Installation Complete" "${complete_msg}"
-
     return "${TUI_NEXT}"
 }
 
@@ -266,8 +274,6 @@ _execute_phase() {
         disks)
             if [[ "${_KEEP_DISK}" == "1" ]]; then
                 ewarn "Resuming: keeping the partitions of ${TARGET_DISK}, only mounting them"
-                [[ -b "${ROOT_PARTITION:-}" ]] || \
-                    die "'${ROOT_PARTITION:-unset}' is not there. The disk was NOT changed. To install from scratch, run without --resume."
             else
                 disk_execute_plan
             fi

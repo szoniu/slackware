@@ -45,6 +45,21 @@ lsblk() { echo 'PATH="/dev/sdc" TYPE="disk" SIZE="1T" FSTYPE="" LABEL="" MOUNTPO
 assert_eq "czysty dysk: nic do pokazania" "" "$(disk_contents /dev/sdc)"
 lsblk() { echo 'PATH="/dev/sdc" TYPE="disk" SIZE="1T" FSTYPE="ext4" LABEL="dane" MOUNTPOINT=""'; }
 assert_contains "system plików na całym dysku" '/dev/sdc: 1T ext4 "dane"' "$(disk_contents /dev/sdc)"
+lsblk() { return 1; }
+assert_eq "błąd odczytu to nie to samo co pusty dysk" "1" "$(rc_of disk_contents /dev/sdc)"
+lsblk() { :; }
+assert_eq "pusta odpowiedź też nie" "1" "$(rc_of disk_contents /dev/sdc)"
+
+echo "=== Dysk z pliku konfiguracji ==="
+_problem() { ( OUT="$1"; lsblk() { printf '%b' "${OUT}"; }; disk_problem /dev/x ); }
+assert_eq "cały dysk" "" "$(_problem 'PATH="/dev/x" TYPE="disk" RO="0" MOUNTPOINT=""\nPATH="/dev/x1" TYPE="part" RO="0" MOUNTPOINT="/run/media/pendrive"\n')"
+assert_eq "partycja zamiast dysku" "is not a whole disk" "$(_problem 'PATH="/dev/x1" TYPE="part" RO="0" MOUNTPOINT=""\n')"
+assert_eq "tylko do odczytu" "is read-only" "$(_problem 'PATH="/dev/x" TYPE="disk" RO="1" MOUNTPOINT=""\n')"
+for m in / /run/initramfs/live /run/archiso/bootmnt /cdrom; do
+    assert_eq "nośnik działającego systemu (${m})" "holds the running live system" \
+        "$(_problem "PATH=\"/dev/x\" TYPE=\"disk\" RO=\"0\" MOUNTPOINT=\"\"\nPATH=\"/dev/x1\" TYPE=\"part\" RO=\"0\" MOUNTPOINT=\"${m}\"\n")"
+done
+assert_eq "nie da się sprawdzić" "cannot be examined" "$( lsblk() { return 1; }; disk_problem /dev/x )"
 unset -f lsblk
 
 echo "=== 32-bitowe UEFI (void#39, gentoo#11) ==="

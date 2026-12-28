@@ -37,7 +37,10 @@ Brakujące funkcje etapów są w `PLANNED_FUNCTIONS`. Bramka patrzy, czy funkcja
 - Hasło i hash nigdy w argumentach polecenia ani w logu, bo `try` zapisuje całe polecenie. Idą przez środowisko albo stdin.
 - Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”.
 - Ekran kreatora pokazuje wartość już ustawioną: samo Enter niczego nie zmienia.
-- Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają.
+- Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają. Próba na sucho ma własny katalog na punkty kontrolne, konfigurację i `MOUNTPOINT`.
+- Przed zapisem tablicy partycji nic nie może trzymać dysku, a po nim jądro musi znać nowe granice. Sama nazwa `/dev/sda2` niczego nie dowodzi.
+- Pułapka wyjścia sprząta tylko to, co zamontował ten proces.
+- Okno, które niczego nie rozstrzyga, idzie przez `notify`: Esc nie przerywa, a tryb bez obsługi nie czeka.
 - Slackware ma konto root z pustym hasłem (`root::` w pakiecie `etc`).
 - Teksty na konsolę w ASCII. Font konsoli nie ma pauzy, strzałek ani zaokrąglonych ramek.
 
@@ -69,6 +72,7 @@ vm.sh stop
 ## Jak dodać
 
 - **Zmienną:** `CONFIG_VARS` w `lib/constants.sh`, ekran, walidacja w `validate_config`, a przy danych tej maszyny także `PRESET_HW_VARS`.
+- **Ekran, który sam się pomija:** patrzy na `_WIZARD_DIRECTION`, inaczej Wstecz się od niego odbije.
 - **Ekran:** `tui/<nazwa>.sh` z `screen_<nazwa>` (zwraca `TUI_NEXT`, `TUI_BACK`, `TUI_ABORT`), `source` i `register_wizard_screens` w `install.sh`, wpis w teście „samo Enter”.
 - **Fazę:** `CHECKPOINTS`, `run_inner_phase` albo `INSTALL_PHASES`, a gdy faza zostawia plik, warunek w `checkpoint_validate`.
 

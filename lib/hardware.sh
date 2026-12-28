@@ -253,6 +253,8 @@ detect_webcam() {
 
 # --- Disk Detection ---
 
+declare -ga AVAILABLE_DISKS=()
+
 # lsblk_field — One value out of a line of `lsblk -P` (KEY="value" pairs)
 #
 # Columns separated by spaces cannot be split again: for "Samsung SSD 990 PRO"
@@ -293,8 +295,14 @@ detect_disks() {
 # Feeds the "type ERASE" gate. It does not try to recognise operating systems:
 # anything on the disk is reason enough, including what this live medium cannot
 # read (APFS, BitLocker), and void needed a separate detector for each of those.
+#
+# Returns 1 when the disk cannot be examined. "Nothing found" and "could not
+# look" must not be the same answer: the first one lets Enter confirm the wipe.
 disk_contents() {
-    local line type path fstype label mpoint text
+    local listing line type path fstype label mpoint text
+    listing=$(lsblk -Pno PATH,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT "$1" 2>/dev/null) || return 1
+    [[ -n "${listing}" ]] || return 1    # the disk itself is always listed
+
     while IFS= read -r line; do
         type=$(lsblk_field TYPE "${line}")
         path=$(lsblk_field PATH "${line}")
@@ -309,7 +317,28 @@ disk_contents() {
             text+=" [${DETECTED_OSES[${path}]}]"
         fi
         printf '%s\n' "${text}"
-    done < <(lsblk -Pno PATH,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT "$1" 2>/dev/null || true)
+    done <<< "${listing}"
+}
+
+# disk_problem — Why this device cannot be the target (prints nothing when it can)
+#
+# The wizard only offers whole writable disks; a config for --install can name
+# anything. sfdisk --force would write a partition table into /dev/sda1 too, or
+# over the USB stick this system is running from.
+disk_problem() {
+    local listing line first=1
+    listing=$(lsblk -Pno PATH,TYPE,RO,MOUNTPOINT "$1" 2>/dev/null) || { echo "cannot be examined"; return 0; }
+    while IFS= read -r line; do
+        if [[ ${first} -eq 1 ]]; then
+            first=0
+            [[ "$(lsblk_field TYPE "${line}")" == "disk" ]] || { echo "is not a whole disk"; return 0; }
+            [[ "$(lsblk_field RO "${line}")" != "1" ]] || { echo "is read-only"; return 0; }
+        fi
+        case "$(lsblk_field MOUNTPOINT "${line}")" in
+            /|/usr|/nix|/nix/*|/iso|/cdrom|/run/initramfs/*|/run/archiso/*|/run/live/*|/lib/live/*|/usr/lib/live/*|/run/rootfsbase)
+                echo "holds the running live system"; return 0 ;;
+        esac
+    done <<< "${listing}"
 }
 
 # --- Installed OS Detection ---

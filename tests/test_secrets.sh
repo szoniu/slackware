@@ -71,9 +71,34 @@ assert_eq "zepsuty preset: kod 1" "1" "$(rc_of preset_import "${T}/p.conf")"
 preset_import "${T}/p.conf" >/dev/null 2>&1 || true
 assert_eq "…i nic z niego nie wchodzi" "xfs" "${FILESYSTEM}"
 
-echo "=== Polecenia z sekretem nie idą przez try() wprost ==="
-# Hasło LUKS i hash hasła wolno podać tylko przez środowisko albo stdin.
-assert_eq "żadne try nie dostaje hasha ani hasła w argumentach" "" \
-    "$(grep -nE '^\s*try .*(PASSWORD_HASH|PASSPHRASE|passphrase)' "${SCRIPT_DIR}"/lib/*.sh "${SCRIPT_DIR}"/tui/*.sh || true)"
+echo "=== Wi-Fi: nazwa sieci nie wybiera, gdzie pisze root (void#47) ==="
+source "${TUI_DIR}/wifi_config.sh"
+( NM_PROFILE_DIR="${T}/nm/a/b"; nmcli() { :; }; ensure_dns() { :; }; has_network() { :; }
+  _wifi_connect_nm '../../../wyjscie' "$(printf 'a%.0s' {1..64})" 0 ) >/dev/null 2>&1
+P="${T}/nm/a/b/slackware-installer.nmconnection"
+assert_eq "jeden plik, w swoim katalogu" "${T}/nm/a/b/slackware-installer.nmconnection" "$(find "${T}" -name '*.nmconnection')"
+assert_eq "…tylko dla właściciela, bo ma klucz" "rw-------" "$(file_mode "${T}/nm/a/b/slackware-installer.nmconnection")"
+
+assert_eq "nazwa sieci zapisana bajtami" "$(printf '../../../wyjscie' | od -An -v -tu1 | tr -s ' \n' ';' | sed 's/^;//')" "$(sed -n 's/^ssid=//p' "${P}")"
+_wifi_write_nm_keyfile "${T}/zly" $'a\npsk=podlozony\n[inna]' "$(printf 'a%.0s' {1..64})" 0
+assert_eq "koniec linii w nazwie nie dopisuje ustawień" "0" "$(grep -c 'podlozony\|inna' "${T}/zly" || true)"
+
+echo "=== Hashe nie wchodzą do środowiska procesów potomnych ==="
+printf "ROOT_PASSWORD_HASH='\$6\$a\$SEKRET'\nHOSTNAME='jawny'\n" > "${T}/env.conf"
+out=$( env -i PATH="${PATH}" LIB_DIR="${LIB_DIR}" LOG_FILE=/dev/null _SLACKWARE_INSTALLER=1 bash -c '
+    for m in constants logging utils config; do source "${LIB_DIR}/${m}.sh"; done
+    config_load "$1" 2>/dev/null; echo "w powłoce: ${ROOT_PASSWORD_HASH}"; env' -- "${T}/env.conf" )
+assert_contains "wartość jest w instalatorze" 'w powłoce: $6$a$SEKRET' "${out}"
+assert_eq "…a nie w środowisku" "1" "$(grep -c SEKRET <<< "${out}")"
+assert_contains "zwykłe ustawienie w środowisku jest" "HOSTNAME=jawny" "${out}"
+
+echo "=== Powłoka ratunkowa nie dostaje sekretu ==="
+# Nieudane polecenie z hasłem w środowisku i wybór „shell” z menu naprawczego.
+mkdir -p "${T}/rbin"; printf '#!/bin/sh\nenv > "%s/ratunkowa"\n' "${T}" > "${T}/rbin/bash"; chmod +x "${T}/rbin/bash"
+( NON_INTERACTIVE=0 DRY_RUN=0 DIALOG_CMD=true PATH="${T}/rbin:${PATH}"
+  dialog_menu() { [[ -e "${T}/ratunkowa" ]] && echo abort || echo shell; }
+  _SLACKWARE_SECRET_STDIN=TAJNE1 _PASSWORD_HASH=TAJNE2 try "nieudane" false ) >/dev/null 2>&1 || true
+assert_true "powłoka się uruchomiła" test -s "${T}/ratunkowa"
+assert_eq "bez hasła i hasha" "0" "$(grep -c 'TAJNE' "${T}/ratunkowa" || true)"
 
 finish

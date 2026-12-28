@@ -95,6 +95,17 @@ assert_eq "Esc w polu ścieżki: wstecz"          "${TUI_BACK}:"       "$(_save 
 assert_eq "pusta ścieżka: dalej, bez zapisu"    "${TUI_NEXT}:"       "$(_save 0 0 "")"
 assert_eq "Yes i ścieżka: zapis i dalej"        "${TUI_NEXT}:[/x.conf]" "$(_save 0 0 /x.conf)"
 
+# Nieudany zapis: komunikat, pytanie o ścieżkę jeszcze raz, żadnego "Preset Saved".
+out=$( eval "$(declare -f _prawdziwy_preset_export | sed '1s/_prawdziwy_//')"
+       n="${T}/proby"; echo 0 > "${n}"
+       dialog_yesno() { return 0; }
+       dialog_msgbox() { echo "OKNO: $1"; }
+       dialog_inputbox() { local i; i=$(<"${n}"); echo $(( i + 1 )) > "${n}"; [[ ${i} -eq 0 ]] && echo /proc/nie/ma.conf || echo "${T}/udany.conf"; }
+       screen_preset_save 2>/dev/null )
+assert_eq "zapis do złej ścieżki nie udaje sukcesu" "OKNO: Preset NOT Saved
+OKNO: Preset Saved" "${out}"
+assert_true "za drugim razem plik jest" test -s "${T}/udany.conf"
+
 # ---------------------------------------------------------------------------
 echo "=== Samo Enter na każdym ekranie niczego nie gubi (void#35, void#41) ==="
 
@@ -172,6 +183,10 @@ FILESYSTEM=btrfs
 screen_filesystem_select >/dev/null 2>&1
 assert_eq "ext4, powrót i btrfs: znów układ domyślny, nie pusty" "${BTRFS_DEFAULT_SUBVOLUMES}" "${BTRFS_SUBVOLUMES}"
 
+out=$( FILESYSTEM=btrfs LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=yes; luks_prompt_passphrase() { return 1; }
+       rc=0; screen_filesystem_select >/dev/null 2>&1 || rc=$?; echo "${rc} ${LUKS_ENABLED} ${LUKS_ALLOW_DISCARDS}" )
+assert_eq "Esc przy haśle cofa, ale nie wyłącza szyfrowania na następny raz" "1 yes yes" "${out}"
+
 SWAP_TYPE=partition LUKS_ENABLED=yes ENABLE_SNAPSHOTS=yes
 screen_swap_config >/dev/null 2>&1
 assert_eq "przy LUKS jawna partycja wymiany nie jest proponowana" "zram" "${SWAP_TYPE}"
@@ -247,10 +262,15 @@ USERNAME="jan" USER_FULLNAME="Jan Kowalski"
 assert_eq "useradd dostaje pełne imię jako jeden argument" \
     "[useradd][-m][-G][wheel][-s][/bin/bash][-c][Jan Kowalski][jan]" "$(_account 0)"
 assert_eq "konto z przerwanej instalacji dostaje imię przez usermod" \
-    "[usermod][-c][Jan Kowalski][jan]" "$(_account 1)"
+    "[usermod][-G][wheel][-s][/bin/bash][-c][Jan Kowalski][jan]" "$(_account 1)"
 USER_FULLNAME=""
 assert_eq "bez pełnego imienia: useradd bez -c" \
     "[useradd][-m][-G][wheel][-s][/bin/bash][jan]" "$(_account 0)"
+
+out=$( ( DRY_RUN=1 USERNAME=games ROOT_PASSWORD_HASH=x; id() { [[ "$1" == -u ]] && echo 12; return 0; }
+         getent() { :; }; _set_password_hash() { :; }; system_create_users ) 2>&1 ) && rc=0 || rc=$?
+assert_eq "konto systemowe o tej nazwie: stop zamiast hasła na koncie bez powłoki" "1" "${rc}"
+assert_contains "…z powodem" "system account" "${out}"
 
 # ---------------------------------------------------------------------------
 echo "=== Konfiguracja w chroocie ==="
