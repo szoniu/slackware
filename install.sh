@@ -112,8 +112,10 @@ _DRY_DIR=""
 cleanup() {
     local rc=$?
 
-    # Restore terminal echo (gum backend may disable it)
-    { stty echo </dev/tty; } 2>/dev/null || true
+    # Restore terminal echo, but only if this process turned it off: the installer
+    # inside the chroot shares the terminal and would turn it on for the outer one,
+    # which then shows the terminal's answers to gum as garbage in its last windows
+    if [[ "${_GUM_ECHO_OFF:-0}" == "1" ]]; then { stty echo </dev/tty; } 2>/dev/null || true; fi
 
     remove_bundled_gum
     pkg_cleanup

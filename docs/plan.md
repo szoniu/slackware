@@ -120,7 +120,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Test (zimny start):** system wstaje do logowania, root i użytkownik logują się na konsoli, sieć i DNS działają, `findmnt` pokazuje `@`, `@home`, `@var-log` i `@snapshots`, `slackpkg update` przechodzi. Całość robi `instalacja.sh calosc`.
 - **Awaria:** zasilanie odcięte po ok. 60 pakietach, potem nowe live ISO i `--resume`. System plików ten sam (UUID), instalacja się kończy, system wstaje. Dziennik po odcięciu miał 40 pozycji, więc 20 pakietów poszło drugi raz.
 - **Zepsuty most:** podmieniona lista sum zatrzymuje instalację przed ruszeniem dysku, podmieniony pakiet przed zainstalowaniem czegokolwiek. Pominąć się nie da.
-- @PRAWDZIWY@
+- **Przebieg z prawdziwego serwera** (`mirrors.slackware.com`, uruchomiony ręcznie na konsoli): pytanie o narzędzia, okna postępu, instalacja, zimny start i `slackpkg update` przechodzą. Instalator wybrał serwer `ftp.slackware.pl` i trzymał się go do końca.
 - Czas w maszynie (4 rdzenie, pakiety z lokalnego serwera): ok. 4 minuty, z czego ok. 2 minuty `installpkg`. Pełny zestaw zmierzymy w etapie 4.
 
 ### Etap 2: szyfrowanie

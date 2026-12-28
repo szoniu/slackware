@@ -50,9 +50,12 @@ ok "hashy haseł nie ma w logach" "" "$(grep -rlF '$6$' /var/log /tmp 2>/dev/nul
 tak "bez pominiętych kroków" test ! -s /var/log/slackware-installer-skipped.log
 echo "== slackpkg"
 if grep -q 10.0.2.2 /etc/slackpkg/mirrors; then update-ca-certificates >/dev/null 2>&1; fi
+# Kod wyjścia to za mało: gdy działa inny slackpkg, ten kończy się od razu z kodem 0
+command rm -f /var/lib/slackpkg/pkglist /var/lib/slackpkg/CHECKSUMS.md5
 out=$(slackpkg -batch=on -default_answer=n update 2>&1 < /dev/null); kod=$?
 ok "slackpkg update" "0" "${kod}"
-tak "…lista pakietów powstała" test -s /var/lib/slackpkg/pkglist
+tak "…pobrał listę sum" test -s /var/lib/slackpkg/CHECKSUMS.md5
+tak "…i zrobił z niej listę pakietów" test -s /var/lib/slackpkg/pkglist
 # Obraz DVD nie ma katalogów extra, pasture i testing, stąd 404 z serwera testowego
 if grep -iE 'gpg|signature|tampered|not import' <<< "${out}" | sed 's/^/    /' | grep .; then zle=1; fi
 echo; if [[ ${zle} -eq 0 ]]; then echo "WSZYSTKO OK"; else echo "SĄ BŁĘDY"; fi
