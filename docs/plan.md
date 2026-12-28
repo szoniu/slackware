@@ -100,13 +100,15 @@ Wyszły w maszynie wirtualnej i w przeglądzie ultracode. Każda ma test, sprawd
 |---|---|---|---|
 | Klucz dla initrd czeka w `/tmp` live ISO na fazę w chroocie | po awarii ginie: drugie pytanie o hasło na zawsze i osierocony slot | `test_keyfile` | tak |
 | `grub-install` czyta tylko `/etc/default/grub`, a `GRUB_ENABLE_CRYPTODISK` było w `grub.d` | instalacja z LUKS staje na GRUB-ie | `test_luks` | nie, tam jest jeden plik |
-| `rd.luks.key` bez `:/` | dracut przy każdym starcie montuje po kolei wszystkie dyski, także innych systemów | `test_keyfile` | tak |
-| Przerwana instalacja z innego dysku wciąż zamontowana, a kreator dostaje drugi dysk | pakiety idą do starego celu, a jego punkty kontrolne znikają | `test_progress` | prawdopodobnie, niesprawdzone |
+| `rd.luks.key` bez `:/` | dracut przy każdym starcie montuje po kolei wszystkie dyski, także innych systemów | `test_keyfile` | tak, zgłoszone tam |
+| Przerwana instalacja z innego dysku wciąż zamontowana, a kreator dostaje drugi dysk | pakiety idą do starego celu, a jego punkty kontrolne znikają | `test_progress` | tak, poprawiane tam |
 | `grep -q` w potoku przy `pipefail` | „jest” czytane jako „nie ma”: fałszywy alarm o TRIM | `test_luks` | niesprawdzone |
-| Hasło cudzego albo starego kontenera zostaje w pamięci | nowy dysk dostaje je bez pytania i bez sprawdzenia znaków | `test_resume`, `test_progress` | niesprawdzone |
+| Hasło cudzego albo starego kontenera zostaje w pamięci | nowy dysk dostaje je bez pytania i bez sprawdzenia znaków | `test_resume`, `test_progress` | tak, poprawiane tam |
 | Hasło ze znakami spoza ASCII | GRUB go nie przeczyta, system nie do uruchomienia | `test_luks` | tak |
 | `--resume` na live ISO bez `cryptsetup` | trzy pytania o hasło, każde „złe” | `test_resume` | niesprawdzone |
 | Cudzy kontener z LVM nie daje się zamknąć i zajmuje nazwę | właściwego nie da się otworzyć, a komunikat radzi podać hasło | `test_resume` | niesprawdzone |
+| Kopie ustawień zgrane przez `--resume` zostają na live ISO po odmowie, z nazwami dysków z innego startu | następne `--install` bierze je za własny postęp | `test_install` | tak, z przeglądu void |
+| Nazwa `/dev/mapper/cryptroot` zajęta przez inny kontener | przy szukaniu wygląda jak złe hasło | `test_resume` | tak, z przeglądu void |
 | `--dry-run --resume` zostawia otwarty kontener | odblokowany dysk po próbie na sucho | `test_progress` | niesprawdzone |
 
 ### Zasady na przyszłość z tej samej listy
@@ -153,7 +155,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - LUKS, `crypttab`, plik klucza, `geninitrd` z dracutem, TRIM jako świadomy wybór, `--resume` dla zamkniętego kontenera, `--passphrase-stdin` do instalacji bez obsługi. **Pomiary i fakty: [`luks.md`](luks.md).**
 - **Wynik:** wszystkie trzy warianty startują po zimnym uruchomieniu z jednym pytaniem o hasło. Domyślny jest pierwszy, LUKS2 z Argon2id.
 - **Bramka:** dracut daje pewny start, więc `mkinitrd` nie był potrzebny i decyzja z projektu zostaje.
-- **Awaria:** zasilanie odcięte przy 61 pakietach, potem nowe live ISO. `--resume` ze złym hasłem zatrzymuje się z nazwą zamkniętej partycji i niczego nie zmienia, z dobrym kończy instalację na tym samym systemie plików (UUID bez zmian), a system wstaje z kompletem kontroli.
+- **Awaria:** zasilanie odcięte przy 61 pakietach, potem nowe live ISO. `--resume` ze złym hasłem zatrzymuje się z nazwą zamkniętej partycji i niczego nie zmienia, z dobrym kończy instalację na tym samym systemie plików (UUID bez zmian), a system wstaje z kompletem kontroli. To samo z klawiatury i z oknami, po odcięciu przy 28 pakietach: jedna pomyłka w haśle, potem dobre, instalacja do końca, zimny start.
 - **Zepsuty most:** złe hasło w GRUB-ie (pyta ponownie), przejście z live ISO na PBKDF2 (startuje), `geninitrd` w gotowym systemie (klucz i prawa 600 zostają).
 
 - **Wiadomo z etapu 1 (z prawdziwych startów):**
@@ -224,7 +226,7 @@ Podjęte 28.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia prz
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #4 to etap 3, #8 to etap 7.
 - **Na `nuc`:** w `~/vm/slackware` leży live ISO, jądro, klucz SSH, certyfikat serwera testowego i `drzewo` (kopia `-current` z 28.12.2026, 5,5 GB). Maszyna jest wyłączona, dysków nie ma.
 - **Następna sesja zaczyna od:** etapu 3 (#4), „Wiadomo z etapu 1” i „Wiadomo z etapu 2”. Próby od razu na zaszyfrowanym dysku: `instalacja.sh calosc proba LUKS_ENABLED=yes`.
-- **Niesprawdzone:** `--resume` szyfrowanej instalacji z oknami w całości w maszynie (tam szło bez obsługi; pytania o hasło i komunikaty sprawdza `test_resume_okna` na prawdziwym `gum`, z podstawionym dyskiem); start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
+- **Niesprawdzone:** start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
