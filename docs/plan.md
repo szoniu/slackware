@@ -197,11 +197,17 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - `slackbuilds/` dla cJSON, scenefx, mango, waybar, foot, fuzzel, dunst; sesja z magistralą D-Bus; kontrola bibliotek i przebudowa.
 - **Test:** logowanie do mango, terminal, pasek, menu, aplikacja X11, udostępnianie ekranu; w domu użytkownika nic nie należy do roota.
 - **Zepsuty most:** brak źródeł mango: instalacja kończy się jawnym ostrzeżeniem i działającą Plasmą.
+- **Informacja z innej sesji (28.12.2026, budowa na `-current` w kontenerze), u nas niesprawdzona:**
+  - mango 0.19.22 wymaga wlroots 0.20 i scenefx 0.5; cJSON 1.7 z nowym CMake potrzebuje `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`. mango budowało się 31 s, waybar 177 s.
+  - Archiwa generowane przez GitLaba zmieniają kompresję, więc sumy się rozjeżdżają: przypinać pliki wydań.
+  - Własny wlroots pod inną nazwą niż pakiet dystrybucji, bo stoi na nim `labwc`.
+  - W pakiecie robionym przez `tar` bez wpisów katalogów: rozpakowane `./usr` nadaje systemowemu `/usr` prawa z katalogu budowy.
 
 ### Etap 6: niri
 
 - `slackbuilds/` dla niri i xwayland-satellite, sesja obok mango.
 - **Test:** jak w etapie 5. Do zmierzenia: czas budowy i zużycie pamięci przy limicie 6 GB.
+- **Informacja z innej sesji (28.12.2026), u nas niesprawdzona:** niri 26.04 nie przyjmuje `libdisplay-info` 0.4 z `-current`, tamta sesja buduje statyczną 0.3.0 tylko dla niego. Przy budowie bez sieci trzeba dopisać źródło git `smithay` do `.cargo/config.toml` (rewizja z `Cargo.lock`).
 
 ### Etap 7: całość przed sprzętem
 
