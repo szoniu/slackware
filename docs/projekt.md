@@ -1,6 +1,6 @@
 # Instalator Slackware: projekt
 
-Stan: 28.12.2026, do akceptacji Macieja. Kodu instalatora jeszcze nie ma. Etapy, testy i lista usterek, których nie wolno skopiować: [`plan.md`](plan.md).
+Stan: zaakceptowany przez Macieja 28.12.2026 razem z założeniami. Kodu instalatora jeszcze nie ma. Etapy, testy i lista usterek, których nie wolno skopiować: [`plan.md`](plan.md).
 
 ## Cel
 
@@ -17,7 +17,7 @@ Klon repo na dowolnym live ISO z siecią, `./install.sh`, kreator w terminalu i 
 | Nośnik | dowolny live ISO z siecią |
 | Podstawa kodu | kopia `void` z nową warstwą dystrybucji |
 | Pakiety spoza dystrybucji | budowane na instalowanej maszynie |
-| Testy | `nuc`, QEMU z pakietu, najwyżej 4 rdzenie i 6 GB pamięci, dyski w plikach w katalogu domowym, bez zmian sieci hosta, kontenerów i usług |
+| Testy | `nuc`, QEMU z pakietu, a do etapów pulpitu własny kontener z obrazu `localhost/qemu-virgl`; najwyżej 4 rdzenie i 6 GB pamięci, dyski w plikach w katalogu domowym, bez zmian sieci hosta oraz istniejących kontenerów i usług |
 
 ## Rozważone podejścia
 
@@ -25,7 +25,7 @@ Klon repo na dowolnym live ISO z siecią, `./install.sh`, kreator w terminalu i 
 2. **Nakładka na oficjalny `setup`.** Najmniej kodu, ale działa tylko z oficjalnego nośnika, `setup` zadaje własne pytania i nie umie wznawiać.
 3. **Najpierw wspólna biblioteka rodziny.** Poprawki robi się raz, ale zmiana dotyka wszystkich instalatorów naraz, a Slackware czeka.
 
-## Moje założenia (do poprawienia przy akceptacji)
+## Założenia sesji (zaakceptowane razem z projektem)
 
 1. **Pełny zestaw pakietów.** Slackware nie rozwiązuje zależności, a `Slackware-HOWTO` zaleca pełną instalację. To 1917 pakietów: 5,4 GB pobierania, 25 GB po rozpakowaniu (przed kompresją btrfs). `Slackware-HOWTO` mówi o prawie 30 GB, więc instalator wymaga dysku od 40 GB (próg własny). Krótka lista służy tylko testom etapów konsolowych.
 2. **initrd robi `dracut`, nie domyślny `mkinitrd`.** `dracut 113` jest w `-current` i `geninitrd` go wspiera (`GENERATOR=dracut`), a `lib/luks.sh` z `void` ma pod niego sprawdzoną obsługę klucza i TRIM. `mkinitrd` zostaje planem awaryjnym.

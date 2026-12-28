@@ -1,6 +1,6 @@
 # Instalator Slackware: plan etapów
 
-Stan: 28.12.2026, do akceptacji Macieja. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu (pliki, funkcje, testy) powstaje na początku każdego etapu, bo wzór w `void` jeszcze się zmienia. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu (pliki, funkcje, testy) powstaje na początku każdego etapu, bo wzór w `void` jeszcze się zmienia. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Warunek startu
 
@@ -52,7 +52,7 @@ Wcześniej poprawione w `void`, a nadal obecne w części rodzeństwa: przecinki
 - Własne: katalog `~/vm/slackware`, nazwa `vm-slackware`, SSH na 127.0.0.1:2231, VNC na 127.0.0.1:5903. Zajęte i nietykalne: `~/vm/omarchy-port`, kontenery `vm-void-omarchy*`, porty 2229, 2230, 5901, 5902.
 - Limit ze zgody Macieja: 4 rdzenie i 6 GB pamięci, jedna maszyna naraz, przedtem `tailnet-wolne.sh`.
 - Etapy konsolowe (1-3): QEMU z pakietu, na AlmaLinux 10 `/usr/libexec/qemu-kvm`.
-- **Do zgody Macieja: etapy pulpitu (4-6) w kontenerze** `localhost/qemu-virgl`, który już jest na `nuc`. QEMU z AlmaLinux nie ma `virtio-vga-gl`, a mango i niri potrzebują akceleracji 3D. Informacja od sesji koordynatora i z komentarza w `vm.sh`; sam tego jeszcze nie sprawdziłem.
+- **Etapy pulpitu (4-6) w kontenerze** z obrazu `localhost/qemu-virgl`, który już jest na `nuc` (zgoda Macieja 28.12.2026: własna nazwa, bez roota, porty tylko na 127.0.0.1). QEMU z AlmaLinux nie ma `virtio-vga-gl`, a mango i niri potrzebują akceleracji 3D. Informacja od sesji koordynatora i z komentarza w `vm.sh`; sam tego jeszcze nie sprawdziłem.
 - Pakiety z zamrożonej kopii drzewa (obraz DVD `-current` 5,5 GB z [slackware.nl](https://slackware.nl/slackware/slackware64-current-iso/)), żeby dwa przebiegi dawały ten sam wynik. Osobny przebieg z prawdziwego serwera przed końcem etapu 1 i 7.
 
 ## Etapy
@@ -110,6 +110,6 @@ Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test inst
 ## Handoff
 
 - **Zrobione 28.12.2026:** rozpoznanie `void` i `porteux`, fakty z oficjalnych źródeł, ankieta, projekt i plan. Bez kodu.
-- **Repo:** tylko lokalne `~/dev/slackware` na `void-oneau`. Zdalne na GitHubie i zadania w Forgejo po zgodzie Macieja.
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues), po jednym na etap.
 - **Na `nuc`:** nic nie uruchomiono ani nie zapisano, tylko odczyt `/dev/kvm` i narzędzi.
 - **Następna sesja zaczyna od:** sprawdzenia, czy `fix/kreator-preset` jest scalone w `void`; jeśli tak, etap 0.
