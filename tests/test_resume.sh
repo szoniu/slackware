@@ -28,8 +28,7 @@ export TMPDIR="${T}"
 _part() {
     local root="${DEV}/$1$3"
     PARTS+="/dev/$1 $2"$'\n'
-    mkdir -p "${root}/etc"
-    mkdir -p "${root}${CHECKPOINT_DIR_SUFFIX}"
+    mkdir -p "${root}/etc" "${root}${CHECKPOINT_DIR_SUFFIX}"
     touch "${root}${CHECKPOINT_DIR_SUFFIX}"/{disks,pkg_install}
     if [[ "$4" == "1" ]]; then
         printf "TARGET_DISK='/dev/sda'\nHOSTNAME='z-dysku'\n" > "${root}${CONFIG_ON_TARGET}"
@@ -77,24 +76,30 @@ mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/finalize"
 try_resume_from_disk >/dev/null 2>&1 || true
 assert_eq "stare punkty z /tmp nie mieszają się z tymi z dysku" "disks,pkg_install" "$(_cp)"
 
-echo "=== Czy na dysku jest już system ==="
-REAL_DEV=$(command lsblk -dnpo NAME 2>/dev/null | head -1 || true)
-if [[ -b "${REAL_DEV}" ]]; then
-    blkid() { echo "btrfs"; }
-    _system() { ROOT_PARTITION="${REAL_DEV}" resume_target_has_system 2>/dev/null && echo tak || echo nie; }
-    N="${REAL_DEV##*/}"
-    _reset; mkdir -p "${DEV}/${N}/@/etc" "${DEV}/${N}/@/var/lib/pkgtools/packages"
-    assert_eq "baza pakietów w @" "tak" "$(_system)"
-    _reset; mkdir -p "${DEV}/${N}/etc"; touch "${DEV}/${N}/etc/slackware-version"
-    assert_eq "slackware-version bez subwolumenów" "tak" "$(_system)"
-    _reset; mkdir -p "${DEV}/${N}/@/etc"
-    assert_eq "inny system" "nie" "$(_system)"
-    _reset
-    assert_eq "nie do zamontowania" "nie" "$(_system)"
-    unset -f blkid
-else
-    echo "  POMINIĘTE: brak urządzenia blokowego na tej maszynie"
-fi
+echo "=== Dane wznowienia tylko z katalogu roota ==="
+_reset; _part sda2 ext4 "" 1
+mv "${DEV}/sda2${TARGET_STATE_DIR}" "${DEV}/sda2/podlozone"
+ln -s "../../podlozone" "${DEV}/sda2${TARGET_STATE_DIR}"
+assert_eq "dowiązanie zamiast katalogu nie jest brane" "2" "$(_resume)"
+
+echo "=== Nazwy dysków po restarcie ==="
+# _rebase <znaleziona partycja> — konfiguracja pisana, gdy dysk był /dev/sda
+_rebase() {
+    ( RESUME_FOUND_PARTITION="$1" TARGET_DISK=/dev/sda ESP_PARTITION=/dev/sda1 SWAP_PARTITION=/dev/sda2
+      ROOT_PARTITION="${2:-/dev/sda3}" LUKS_PARTITION="${3:-}" LUKS_ENABLED="${4:-no}"
+      cryptsetup() { printf '/dev/mapper/x is active.\n  type:    LUKS1\n  device:  /dev/sdc3\n'; }
+      rebase_on_found_partition >/dev/null 2>&1 && printf 'ok ' || printf 'stop '
+      echo "${TARGET_DISK} ${ESP_PARTITION} ${SWAP_PARTITION} ${ROOT_PARTITION} ${LUKS_PARTITION}" )
+}
+assert_eq "bez zmian" "ok /dev/sda /dev/sda1 /dev/sda2 /dev/sda3 " "$(_rebase /dev/sda3)"
+assert_eq "dysk zmienił literę: wszystkie nazwy idą za znalezioną partycją" \
+    "ok /dev/sdb /dev/sdb1 /dev/sdb2 /dev/sdb3 " "$(_rebase /dev/sdb3)"
+assert_eq "NVMe" "ok /dev/nvme0n1 /dev/nvme0n1p1 /dev/nvme0n1p2 /dev/nvme0n1p3 " "$(_rebase /dev/nvme0n1p3)"
+assert_eq "szyfrowany root: dysk spod mappera, root zostaje na mapperze" \
+    "ok /dev/sdc /dev/sdc1 /dev/sdc2 /dev/mapper/cryptroot /dev/sdc3" \
+    "$(_rebase /dev/mapper/cryptroot /dev/mapper/cryptroot /dev/sda3 yes)"
+assert_contains "inny numer partycji: konfiguracja nie pasuje, stop" "stop /dev/sda " "$(_rebase /dev/sdb1)"
+assert_contains "konfiguracja mówi o LUKS, partycja nie jest szyfrowana: stop" "stop " "$(_rebase /dev/sda3 /dev/mapper/cryptroot /dev/sda3 yes)"
 
 echo "=== Ustawienia z zainstalowanego systemu ==="
 R="${T}/root"

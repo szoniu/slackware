@@ -322,7 +322,8 @@ checkpoint_migrate_to_target() {
     target_dir="$(_target_checkpoint_dir)"
     [[ "${CHECKPOINT_DIR}" == "${target_dir}" ]] && return 0
     rm -rf "${target_dir}"
-    mkdir -p "${target_dir}"
+    ( umask 077; mkdir -p "${target_dir}" )
+    chmod 700 "${MOUNTPOINT}${TARGET_STATE_DIR}" 2>/dev/null || true
     if [[ -d "${CHECKPOINT_DIR}" ]]; then
         cp -a "${CHECKPOINT_DIR}/." "${target_dir}/" || \
             ewarn "Could not copy checkpoints to the target disk"
@@ -343,6 +344,21 @@ partition_to_disk() {
     else
         echo "${part}"
     fi
+}
+
+# partition_path — Device path of partition number $2 on disk $1
+partition_path() {
+    if [[ "$1" =~ [0-9]$ ]]; then echo "$1p$2"; else echo "$1$2"; fi
+}
+
+# luks_backing_device — The partition under an open mapping (empty if not open)
+luks_backing_device() {
+    cryptsetup status "$1" 2>/dev/null | sed -n 's/^[[:space:]]*device:[[:space:]]*//p' | head -1
+}
+
+# same_device — do two paths name the same device?
+same_device() {
+    [[ -n "$1" && -n "$2" && "$(readlink -f "$1" 2>/dev/null)" == "$(readlink -f "$2" 2>/dev/null)" ]]
 }
 
 # swap_is_active — is this partition or file in use as swap right now?

@@ -79,7 +79,12 @@ echo "=== Układ btrfs i migawki ==="
 _bad "nieparzysta liczba pól" "pairs" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@home
 _bad "root nie na @" "has to be @:/" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@root:/:@home:/home
 _bad "/var osobno: baza pakietów nie cofnie się z systemem" "package database" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@var:/var
-_bad "/var/lib/ tak samo" "package database" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@vl:/var/lib/
+_bad "/var/lib tak samo" "package database" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@vl:/var/lib
+for m in /../../etc /home/../var /./var /var/ //var /home/..; do
+    _bad "punkt montowania ${m}" "bad name or mount point" FILESYSTEM=btrfs "BTRFS_SUBVOLUMES=@:/:@x:${m}"
+done
+_bad "subwolumin o nazwie .." "bad name or mount point" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:..:/home
+_ok  "/.snapshots z kropką na początku" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@snapshots:/.snapshots
 _ok  "/var/log osobno" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@log:/var/log
 _ok  "jawnie bez subwolumenów" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=
 _bad "migawki bez btrfs" "FILESYSTEM=btrfs" ENABLE_SNAPSHOTS=yes
@@ -174,7 +179,6 @@ _run_progress_with_stubs() {
 
         mount_filesystems()        { echo "mount" >> "${TRACE}"; return 0; }
         luks_open_for_resume()     { echo "luks" >> "${TRACE}"; return 0; }
-        resume_target_has_system(){ return 1; }
         mountpoint()               { return 1; }
         checkpoint_reached()       {
             [[ "${_TEST_USERS_DONE:-0}" == "1" && "$1" == "users" ]]

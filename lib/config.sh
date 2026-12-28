@@ -192,11 +192,14 @@ _validate_subvolumes() {
     local i root_ok=0
     for (( i = 0; i < ${#parts[@]}; i += 2 )); do
         local name="${parts[i]}" mpoint="${parts[i+1]}"
-        if [[ ! "${name}" =~ ^[A-Za-z0-9@_.-]+$ || ! "${mpoint}" =~ ^/[A-Za-z0-9_./-]*$ ]]; then
+        # No "." or ".." components: they would lead out of the target, or past
+        # the /var check below
+        if [[ ! "${name}" =~ ^[A-Za-z0-9@_-][A-Za-z0-9@_.-]*$ ]] || \
+           [[ ! "${mpoint}" =~ ^(/|(/[A-Za-z0-9_.-]+)+)$ || "${mpoint}/" == */./* || "${mpoint}/" == */../* ]]; then
             echo "BTRFS_SUBVOLUMES: '${name}:${mpoint}' — bad name or mount point"
         fi
         if [[ "${name}" == "@" && "${mpoint}" == "/" ]]; then root_ok=1; fi
-        case "${mpoint%/}" in
+        case "${mpoint}" in
             /var|/var/lib|/var/lib/pkgtools|/var/lib/pkgtools/*)
                 # The package database has to roll back together with /, or the
                 # system claims packages that are not the ones on the disk.

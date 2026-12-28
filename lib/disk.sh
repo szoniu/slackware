@@ -103,27 +103,20 @@ disk_plan_auto() {
         "${sfdisk_script}" \
         sfdisk --force --no-reread "${disk}"
 
-    # Determine partition device names
-    local part_prefix="${disk}"
-    # Handle NVMe and other numbered device names
-    if [[ "${disk}" =~ [0-9]$ ]]; then
-        part_prefix="${disk}p"
-    fi
-
     local part_num=1
-    ESP_PARTITION="${part_prefix}${part_num}"
+    ESP_PARTITION=$(partition_path "${disk}" "${part_num}")
     disk_plan_add "Format ESP as FAT32" \
         mkfs.vfat -F 32 -n EFI "${ESP_PARTITION}"
     (( part_num++ ))
 
     if [[ "${swap_type}" == "partition" ]]; then
-        SWAP_PARTITION="${part_prefix}${part_num}"
+        SWAP_PARTITION=$(partition_path "${disk}" "${part_num}")
         disk_plan_add "Format swap partition" \
             mkswap -L swap "${SWAP_PARTITION}"
         (( part_num++ ))
     fi
 
-    ROOT_PARTITION="${part_prefix}${part_num}"
+    ROOT_PARTITION=$(partition_path "${disk}" "${part_num}")
 
     # LUKS: the partition itself becomes the container, and everything after
     # this point (mkfs, mount, fstab) works on /dev/mapper/<name> instead.
@@ -239,7 +232,7 @@ _plan_luks_setup() {
     # the script text: on --resume the name comes from a crypttab on the disk.
     disk_plan_add_secret_stdin "Open LUKS container as /dev/mapper/${name}" \
         "${passphrase}" \
-        bash -c 'if [ -b "/dev/mapper/$2" ]; then echo "already open"; else cryptsetup "${@:3}" "$1" "$2"; fi' \
+        bash -c 'cryptsetup "${@:3}" "$1" "$2"' \
         -- "${part}" "${name}" "${open_args[@]}"
 
     # Second key slot holding a random keyfile, so the installed system asks
@@ -259,7 +252,12 @@ luks_open_for_resume() {
 
     [[ "${LUKS_ENABLED:-no}" == "yes" ]] || return 0
     [[ -b "${part}" ]] || return 1
-    [[ -b "/dev/mapper/${name}" ]] && return 0
+    if [[ -b "/dev/mapper/${name}" ]]; then
+        # An open mapping of the same name can belong to another disk
+        same_device "$(luks_backing_device "${name}")" "${part}" && return 0
+        eerror "/dev/mapper/${name} is open, but not on ${part}"
+        return 1
+    fi
 
     local passphrase="${_LUKS_PASSPHRASE:-}"
     if [[ -z "${passphrase}" ]]; then
@@ -332,8 +330,8 @@ cleanup_target_disk() {
     local _luks_name="${LUKS_NAME:-cryptroot}"
     if command -v cryptsetup &>/dev/null && [[ -b "/dev/mapper/${_luks_name}" ]]; then
         local backing
-        backing=$(cryptsetup status "${_luks_name}" 2>/dev/null | awk '/device:/ {print $2}') || true
-        if [[ "${backing}" == "${disk}"* ]]; then
+        backing=$(luks_backing_device "${_luks_name}") || true
+        if [[ "$(partition_to_disk "${backing}")" == "${disk}" ]]; then
             ewarn "Closing LUKS on ${_luks_name}"
             cryptsetup close "${_luks_name}" 2>/dev/null || true
         fi
@@ -419,6 +417,12 @@ disk_execute_plan() {
 
     # Clean up any leftover mounts from previous installation attempts
     cleanup_target_disk
+
+    # The plan opens a new container under this name. Whatever still holds it
+    # after the cleanup is on another disk: stop while nothing is written yet.
+    if [[ "${LUKS_ENABLED:-no}" == "yes" && "${DRY_RUN:-0}" != "1" && -e "/dev/mapper/${LUKS_NAME:-cryptroot}" ]]; then
+        die "/dev/mapper/${LUKS_NAME:-cryptroot} is in use by another disk. Close it (cryptsetup close) and start again — nothing was changed."
+    fi
 
     disk_plan_show
 

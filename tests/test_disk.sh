@@ -54,15 +54,21 @@ _steps() {
                   *) echo "$1" ;; esac >> "${T}/steps"; }
       cleanup_target_disk() { :; }; _reread_partition_table() { :; }
       wait_for_block_device() { echo "czekaj:$1" >> "${T}/steps"; [[ "$1" != "${MISSING:-}" ]]; }
-      disk_execute_plan >/dev/null 2>&1 || echo "STOP" >> "${T}/steps"
+      ( disk_execute_plan ) >/dev/null 2>&1 || echo "STOP" >> "${T}/steps"
       paste -sd' ' "${T}/steps" )
 }
 TARGET_DISK=/dev/sda FILESYSTEM=btrfs SWAP_TYPE=zram LUKS_ENABLED=no
 assert_eq "bez szyfrowania" "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 mkfs:/dev/sda1 mkfs:/dev/sda2" "$(_steps)"
-LUKS_ENABLED=yes
+LUKS_ENABLED=yes LUKS_NAME=proba0   # nazwa, której maszyna z testami na pewno nie używa
 assert_eq "LUKS: czeka na partycję, nie na mapper; mkfs dopiero po otwarciu" \
-    "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 mkfs:/dev/sda1 luksFormat luksOpen luksAddKey mkfs:/dev/mapper/cryptroot" "$(_steps)"
-LUKS_ENABLED=no
+    "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 mkfs:/dev/sda1 luksFormat luksOpen luksAddKey mkfs:/dev/mapper/proba0" "$(_steps)"
+# Otwarty kontener o tej nazwie należy do innego dysku (naszego już by nie było
+# po sprzątaniu). mkfs sformatowałby tamten.
+LUKS_NAME=control    # /dev/mapper/control istnieje na każdym Linuksie z dm
+if [[ -e /dev/mapper/control ]]; then
+    assert_eq "zajęta nazwa kontenera: stop, zanim cokolwiek zapisano" "STOP" "$(_steps)"
+fi
+LUKS_ENABLED=no LUKS_NAME=cryptroot
 ( export MISSING=/dev/sda2; _steps > "${T}/wynik" ) || true
 assert_not_contains "węzeł się nie pojawił: nic nie jest formatowane" "mkfs" "$(cat "${T}/steps")"
 

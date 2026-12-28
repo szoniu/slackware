@@ -203,6 +203,15 @@ run_configuration_wizard() {
 
     config_save "${CONFIG_FILE}"
     einfo "Configuration complete. Saved to ${CONFIG_FILE}"
+
+    # The wizard always ends with a disk chosen and its erasure confirmed twice,
+    # also when it was opened to repair a --resume. From here on this is a new
+    # installation; mixing it with checkpoints of the old one would skip phases.
+    if [[ "${MODE}" != "configure" ]]; then
+        MODE="full"
+        RESUME_FOUND_PARTITION=""
+        checkpoint_clear
+    fi
 }
 
 # run_chroot_phase — Execute inside chroot (re-invoked by install.sh __chroot_phase)
@@ -472,13 +481,15 @@ main() {
                 0)
                     # Config + checkpoints recovered
                     config_load "${CONFIG_FILE}"
+                    rebase_on_found_partition || \
+                        die "The recovered configuration does not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
                     deserialize_detected_oses
                     init_dialog
 
                     local completed_list
                     completed_list=$(completed_checkpoints)
                     dialog_msgbox "Resume: Data Recovered" \
-                        "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nRecovered config and checkpoints:\n\n${completed_list}\nResuming installation..."
+                        "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nDisk: ${TARGET_DISK}\nHostname: ${HOSTNAME:-?}\nUser: ${USERNAME:-?}\n\nRecovered checkpoints:\n\n${completed_list}\nResuming installation..."
 
                     screen_progress
                     run_post_install
@@ -513,7 +524,7 @@ main() {
                     else
                         # Partial inference — pre-filled wizard
                         dialog_msgbox "Resume: Partial Recovery" \
-                            "Found checkpoints on ${RESUME_FOUND_PARTITION} but could not fully infer configuration.\n\nSome fields have been pre-filled from the installed system.\nPlease complete the wizard. Completed phases will be skipped automatically."
+                            "Found checkpoints on ${RESUME_FOUND_PARTITION} but could not work out the configuration, so this installation cannot be continued.\n\nThe wizard will start a NEW installation (some fields are pre-filled). Nothing is erased until you confirm it there."
 
                         run_configuration_wizard
                         screen_progress

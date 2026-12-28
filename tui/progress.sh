@@ -13,8 +13,16 @@ readonly -a INSTALL_PHASES=(
     "chroot|Configuring the system"
 )
 
+# 1 = the disk holds an installation being resumed: never partition it
+_KEEP_DISK=0
+
 # _save_config_to_target — Persist config file to target disk for --resume recovery
+#
+# The local copy too: the wizard wrote it before partitioning, so without this a
+# second `--install` in the same session would not know the partitions, fail to
+# validate the disks phase and wipe the disk it was asked to go on with.
 _save_config_to_target() {
+    [[ "${DRY_RUN:-0}" == "1" ]] || config_save "${CONFIG_FILE}"
     if [[ -n "${MOUNTPOINT:-}" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         config_save "${MOUNTPOINT}${CONFIG_ON_TARGET}"
     fi
@@ -41,21 +49,19 @@ _detect_and_handle_resume() {
     local completed_list
     completed_list=$(completed_checkpoints)
 
-    if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
-        # Non-interactive: default to resume
-        einfo "Non-interactive mode — resuming from previous progress"
+    # Non-interactive: default to resume
+    if [[ "${NON_INTERACTIVE:-0}" == "1" ]] || dialog_yesno "Resume Installation" \
+        "Previous installation progress detected:\n\n${completed_list}\nResume from where it left off?\n\nChoose 'No' to start fresh (the disk will be ERASED)."; then
+        # Before validation, which may drop the disks checkpoint: from here on a
+        # disk that cannot be mounted is a reason to stop, not to format it.
+        if checkpoint_reached "disks" || [[ -n "${RESUME_FOUND_PARTITION:-}" ]]; then _KEEP_DISK=1; fi
         _validate_and_clean_checkpoints
         return 0
     fi
 
-    if dialog_yesno "Resume Installation" \
-        "Previous installation progress detected:\n\n${completed_list}\nResume from where it left off?\n\nChoose 'No' to start fresh (all progress will be lost)."; then
-        _validate_and_clean_checkpoints
-        return 0
-    else
-        checkpoint_clear
-        return 1
-    fi
+    _confirm_disk_erase "${TARGET_DISK}" || die "Nothing was changed"
+    checkpoint_clear
+    return 1
 }
 
 # _validate_and_clean_checkpoints — Validate each checkpoint, remove invalid ones
@@ -96,7 +102,7 @@ screen_progress() {
         # Best-effort but not silent: checkpoint_validate "disks" catches a
         # mount that did not succeed.
         if ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null && \
-           { checkpoint_reached "disks" || resume_target_has_system; }; then
+           [[ -n "${ROOT_PARTITION:-}" ]]; then
             if [[ -b "${ROOT_PARTITION:-}" ]]; then
                 mount_filesystems || \
                     ewarn "Early mount of ${ROOT_PARTITION} failed — disks checkpoint will be re-validated"
@@ -252,17 +258,10 @@ _execute_phase() {
             preflight_checks
             ;;
         disks)
-            # Resume onto a disk that already holds a Slackware but lost its
-            # 'disks' checkpoint: repartitioning here would wipe it. Refuse the
-            # destructive plan, mount what is there, carry on.
-            if [[ "${MODE:-}" == "resume" ]] && resume_target_has_system; then
-                ewarn "Resume: ${ROOT_PARTITION:-${RESUME_FOUND_PARTITION:-?}} already holds an"
-                ewarn "installed Slackware but the 'disks' checkpoint is missing."
-                ewarn "Refusing to reformat — mounting the existing system instead."
-            elif [[ "${MODE:-}" == "resume" && -n "${RESUME_FOUND_PARTITION:-}" ]] && \
-                 ! with_installed_root "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE:-}" test -d; then
-                # It was readable a moment ago, when --resume found it
-                die "${RESUME_FOUND_PARTITION} holds an interrupted installation but cannot be mounted now. Refusing to partition the disk."
+            if [[ "${_KEEP_DISK}" == "1" ]]; then
+                ewarn "Resuming: keeping the partitions of ${TARGET_DISK}, only mounting them"
+                [[ -b "${ROOT_PARTITION:-}" ]] || \
+                    die "'${ROOT_PARTITION:-unset}' is not there. The disk was NOT changed. To install from scratch, run without --resume."
             else
                 disk_execute_plan
             fi

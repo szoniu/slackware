@@ -154,7 +154,8 @@ copy_installer_to_chroot() {
     fi
 
     local dest="${MOUNTPOINT}${CHROOT_INSTALLER_DIR}"
-    mkdir -p "${dest}"
+    rm -rf "${dest}"
+    ( umask 077; mkdir -p "${dest}" )
 
     # Only what runs: no .git, tests or docs
     local item

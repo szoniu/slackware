@@ -5,7 +5,7 @@ source "${LIB_DIR}/protection.sh"
 # Where the outer process leaves the configuration on the target disk. A fixed
 # name, not $(basename "${CONFIG_FILE}"): with `--config my.conf` the copy was
 # saved under that name and --resume never found it.
-readonly CONFIG_ON_TARGET="/tmp/slackware-installer.conf"
+readonly CONFIG_ON_TARGET="${TARGET_STATE_DIR}/config"
 
 # Results of the scan
 RESUME_FOUND_PARTITION=""
@@ -54,7 +54,10 @@ with_installed_root() {
 }
 
 # _has_checkpoints — does this root directory hold installer checkpoints?
+# Only a real directory of root's counts: what is read here steers the install.
 _has_checkpoints() {
+    local dir="$1${TARGET_STATE_DIR}"
+    [[ -d "${dir}" && ! -L "${dir}" && -O "${dir}" ]] || return 1
     compgen -G "$1${CHECKPOINT_DIR_SUFFIX}/*" >/dev/null
 }
 
@@ -114,26 +117,49 @@ try_resume_from_disk() {
     return 0
 }
 
-# _root_has_slackware — markers of an installed Slackware
-_root_has_slackware() {
-    [[ -d "$1/var/lib/pkgtools/packages" || -f "$1/etc/slackware-version" ]]
-}
+# rebase_on_found_partition — Make the recovered config describe THIS boot
+#
+# The config names devices as they were when the installation started. After a
+# reboot with a USB disk plugged in, /dev/sda can be a different disk — and the
+# config would point every later step at it. The partition the data was found on
+# is the only reliable anchor, so all names are recomputed from it.
+# Returns 1 when the config and the disk do not add up.
+rebase_on_found_partition() {
+    local found="${RESUME_FOUND_PARTITION:-}" old="${ROOT_PARTITION:-}"
+    [[ -n "${found}" ]] || return 1
 
-# resume_target_has_system — True if the planned root partition already holds
-# an installed Slackware. A missing 'disks' checkpoint does NOT mean the disk
-# is empty: an aborted re-run can drop it while a fully installed system still
-# sits there. Reformatting on that basis destroys hours of work, so this probes
-# read-only and lets the disks phase refuse the destructive plan.
-resume_target_has_system() {
-    [[ "${DRY_RUN:-0}" == "1" ]] && return 1
+    if [[ "${found}" == /dev/mapper/* ]]; then
+        LUKS_NAME="${found#/dev/mapper/}"
+        is_dm_name "${LUKS_NAME}" || return 1
+        found=$(luks_backing_device "${LUKS_NAME}")
+        old="${LUKS_PARTITION:-}"
+        ROOT_PARTITION="${RESUME_FOUND_PARTITION}"
+        export LUKS_NAME ROOT_PARTITION
+    elif [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
+        eerror "The config says the root is encrypted, but ${found} is not"
+        return 1
+    fi
 
-    local root="${ROOT_PARTITION:-}"
-    [[ -b "${root}" ]] || root="${RESUME_FOUND_PARTITION:-}"
-    [[ -b "${root}" ]] || return 1
+    local old_disk new_disk var num
+    old_disk=$(partition_to_disk "${old}")
+    new_disk=$(partition_to_disk "${found}")
+    if [[ -z "${old}" || -z "${found}" || "${old##*[!0-9]}" != "${found##*[!0-9]}" ]]; then
+        eerror "Config says the root is '${old:-unset}', the installation is on '${found:-unknown}'"
+        return 1
+    fi
 
-    local fstype
-    fstype=$(blkid -s TYPE -o value "${root}" 2>/dev/null) || fstype=""
-    with_installed_root "${root}" "${fstype}" _root_has_slackware
+    if [[ "${old_disk}" != "${new_disk}" ]]; then
+        ewarn "The disk is now ${new_disk} (it was ${old_disk} when the installation started)"
+        for var in ESP_PARTITION ROOT_PARTITION SWAP_PARTITION LUKS_PARTITION; do
+            [[ "$(partition_to_disk "${!var:-}")" == "${old_disk}" ]] || continue
+            num="${!var##*[!0-9]}"
+            printf -v "${var}" '%s' "$(partition_path "${new_disk}" "${num}")"
+            # shellcheck disable=SC2163  # eksport zmiennej o nazwie z ${var}
+            export "${var}"
+        done
+    fi
+    TARGET_DISK="${new_disk}"
+    export TARGET_DISK
 }
 
 # --- Config inference from an installed system ---

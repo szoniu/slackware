@@ -7,7 +7,12 @@ readonly INSTALLER_NAME="Slackware TUI Installer"
 
 # Paths (use defaults, allow override from environment)
 : "${MOUNTPOINT:=/mnt/slackware}"
-: "${CHROOT_INSTALLER_DIR:=/tmp/slackware-installer}"
+# The installer's own directory on the target disk: a copy of itself, the config
+# with password hashes, checkpoints. Root only, and not under /tmp: --resume
+# believes what it finds here, so an ordinary user of an installed system must
+# not be able to put it there.
+: "${TARGET_STATE_DIR:=/var/lib/slackware-installer}"
+: "${CHROOT_INSTALLER_DIR:=${TARGET_STATE_DIR}/run}"
 : "${LOG_FILE:=/tmp/slackware-installer.log}"
 : "${SKIPPED_LOG:=/tmp/slackware-installer-skipped.log}"
 # device-mapper name for the LUKS container (/dev/mapper/<name>)
@@ -19,8 +24,8 @@ readonly INSTALLER_NAME="Slackware TUI Installer"
 # their place on the target disk, relative to its root. Inside the chroot the
 # two are the same path — install.sh sets that explicitly, because the outer
 # process exports its own CHECKPOINT_DIR and the chroot would inherit it.
-: "${CHECKPOINT_DIR_SUFFIX:=/tmp/slackware-installer-checkpoints}"
-: "${CHECKPOINT_DIR:=${CHECKPOINT_DIR_SUFFIX}}"
+: "${CHECKPOINT_DIR_SUFFIX:=${TARGET_STATE_DIR}/checkpoints}"
+: "${CHECKPOINT_DIR:=/tmp/slackware-installer-checkpoints}"
 : "${CONFIG_FILE:=/tmp/slackware-installer.conf}"
 
 # bash sets HOSTNAME by itself (to the live medium's name), so "is it empty?"
