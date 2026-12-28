@@ -81,9 +81,10 @@ assert_eq "z katalogu głównego, z argumentami jak w oficjalnym instalatorze" "
 
 echo "=== Usługi ==="
 _system
-for s in rc.syslog rc.messagebus rc.elogind rc.networkmanager rc.sshd rc.httpd; do install -m 644 /dev/null "${R}/etc/rc.d/${s}"; done
+for s in rc.syslog rc.messagebus rc.elogind rc.networkmanager rc.httpd; do install -m 644 /dev/null "${R}/etc/rc.d/${s}"; done
+for s in rc.sshd rc.acpid; do install -m 755 /dev/null "${R}/etc/rc.d/${s}"; done    # tak przychodzą z pakietów
 services_enable >/dev/null 2>&1
-assert_eq "włączone potrzebne, reszta bez zmian" "rc.elogind rc.messagebus rc.networkmanager rc.syslog" \
+assert_eq "włączone potrzebne, sshd wyłączone, reszta bez zmian" "rc.acpid rc.elogind rc.messagebus rc.networkmanager rc.syslog" \
     "$(find "${R}/etc/rc.d" -type f -perm -u+x -printf '%f\n' | sort | paste -sd' ' -)"
 assert_eq "bez uwag" "" "$(cat "${SKIPPED_LOG}")"
 _system; services_enable >/dev/null 2>&1

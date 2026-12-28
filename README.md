@@ -26,6 +26,11 @@ Docelowo: `./install.sh` instaluje, a `./install.sh --resume` kończy przerwaną
 
 Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i osobno każdy pakiet, a niezgodność zatrzymuje instalację bez możliwości pominięcia. Lista starsza niż 30 dni wymaga potwierdzenia.
 
+## Po instalacji
+
+- Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
+- Aktualizacje: `slackpkg update`, potem `slackpkg install-new` i `slackpkg upgrade-all`. Serwer i klucz są już ustawione.
+
 ## Preset
 
 Kreator zapisuje ustawienia do pliku i wczytuje je na innej maszynie; przykład: [`presets/example.conf`](presets/example.conf). Haseł w presecie nie ma, instalator pyta o nie osobno. Wartości są czytane, nigdy wykonywane.

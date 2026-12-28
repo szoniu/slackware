@@ -59,8 +59,10 @@ czekaj() {
 }
 
 zimny() {
-    # Tylko dla testu: klucz do zainstalowanego systemu. Instalator już go odmontował.
+    vm ssh 'mount -o subvol=@,ro /dev/vda2 /mnt && test ! -x /mnt/etc/rc.d/rc.sshd; k=$?; umount /mnt; exit $k' || die "instalator zostawił włączone sshd"
+    # Tylko dla testu: klucz i sshd w zainstalowanym systemie. Instalator już go odmontował.
     vm ssh 'mount -o subvol=@ /dev/vda2 /mnt && mkdir -p -m 700 /mnt/root/.ssh && cat /root/.ssh/authorized_keys > /mnt/root/.ssh/authorized_keys &&
+            chmod 755 /mnt/etc/rc.d/rc.sshd &&
             mkdir -p /mnt/usr/local/share/ca-certificates && cp /root/serwer.crt /mnt/usr/local/share/ca-certificates/ && sync && umount /mnt'
     vm stop; vm disk "$1"
     czekaj_na_ssh 45 || { vm shot "${VM_DIR:-${HOME}/vm/slackware}/nie-wstal.png"; die "system nie wstał (zrzut: nie-wstal.png)"; }

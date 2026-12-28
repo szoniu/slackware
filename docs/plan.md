@@ -117,6 +117,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 
 - `lib/pkg.sh`, `lib/livetools.sh`, `lib/initrd.sh`, `lib/services.sh`, konfiguracja systemu w `lib/system.sh`. btrfs z subwolumenami, bez szyfrowania, krótka lista 115 pakietów (`data/packages-minimal.txt`).
 - **Decyzja Macieja (ankieta 28.12.2026):** brakujące `curl`, `xz` i `gpg` instalator doinstalowuje sam po jednym pytaniu. Sprawdzone na Voidzie; nazwy pakietów dla Debiana, Fedory, Archa, openSUSE i Alpine sprawdzone w ich spisach, ale nie uruchomione (etap 7).
+- **Decyzja Macieja (ankieta 28.12.2026):** `sshd` jest wyłączony, wbrew domyślnemu ustawieniu dystrybucji. Próba pokazała, że root nie loguje się hasłem, ale użytkownik z `sudo` tak. `instalacja.sh zimny` włącza go tylko na potrzeby testu.
 - **Test (zimny start):** system wstaje do logowania, root i użytkownik logują się na konsoli, sieć i DNS działają, `findmnt` pokazuje `@`, `@home`, `@var-log` i `@snapshots`, `slackpkg update` przechodzi. Całość robi `instalacja.sh calosc`.
 - **Awaria:** zasilanie odcięte po ok. 60 pakietach, potem nowe live ISO i `--resume`. System plików ten sam (UUID), instalacja się kończy, system wstaje. Dziennik po odcięciu miał 40 pozycji, więc 20 pakietów poszło drugi raz.
 - **Zepsuty most:** podmieniona lista sum zatrzymuje instalację przed ruszeniem dysku, podmieniony pakiet przed zainstalowaniem czegokolwiek. Pominąć się nie da.
@@ -188,4 +189,3 @@ Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test inst
 - **Znane ograniczenia:**
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
-  - `sshd` zostaje włączony, jak w dystrybucji (root bez logowania hasłem).
