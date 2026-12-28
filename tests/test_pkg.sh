@@ -179,7 +179,11 @@ assert_eq "z obsługą, odpowiedź nie: stop" "1" "$(ODP=1 NON_INTERACTIVE=0 _fa
 assert_contains "…po pytaniu" "signed 90 days ago" "$(cat "${T}/wy")"
 assert_contains "…w którym sam Enter znaczy nie" "(defaultno)" "$(cat "${T}/wy")"
 assert_eq "z obsługą, odpowiedź tak: dalej" "0" "$(ODP=0 NON_INTERACTIVE=0 _fazy pkg_probe)"
+assert_eq "…z jednym pytaniem na cały przebieg" "0 1" "$(ODP=0 NON_INTERACTIVE=0 _fazy "pkg_probe pkg_index") $(grep -c PYTANIE "${T}/wy")"
 unset -f dialog_yesno
+assert_eq "faza pyta o wiek także bez wcześniejszej próby" "1" "$(_fazy pkg_index)"
+mkdir -p "${P}"; : > "${P}/started"
+assert_eq "zacznij od nowa przy zamontowanym starym celu: próba nie jest pomijana" "1" "$(_KEEP_DISK=0 _fazy pkg_probe)"
 _cofnij() { _podpisana 5; }    # serwer po sprawdzeniu podaje listę starszą niż przed chwilą
 _od_nowa; assert_eq "lista starsza niż widziana przed chwilą: stop" "1" "$(_fazy "pkg_probe _cofnij pkg_index")"
 assert_contains "…z powodem" "older package list" "$(cat "${T}/wy")"
@@ -257,7 +261,7 @@ rm "${T}/zabij-przy-dracut-1-x86_64-1" "${T}/zadania"; rm -rf "${SRV}"; cp -a "$
 assert_eq "wznowienie przechodzi" "0" "$(_osobno)"
 assert_eq "…z tej samej wersji drzewa, choć serwer ma nowszą" "${WSZYSTKIE}" "$(_zainstalowane)"
 _od_nowa; _fazy "pkg_index pkg_download pkg_verify" >/dev/null; : > "${P}/started"; rm -rf "${SRV}" "${T}/zadania"
-assert_eq "wznowienie z kompletem na dysku nie potrzebuje serwera" "0" "$(_fazy "pkg_probe pkg_index pkg_download pkg_verify pkg_install")"
+assert_eq "wznowienie z kompletem na dysku nie potrzebuje serwera" "0" "$(_KEEP_DISK=1 _fazy "pkg_probe pkg_index pkg_download pkg_verify pkg_install")"
 assert_false "…ani jednego żądania" test -e "${T}/zadania"
 
 echo "=== installpkg kończy się zerem, choć nic nie rozpakował ==="

@@ -33,6 +33,7 @@ readonly -a PKG_ESSENTIAL=(aaa_base etc pkgtools kernel-generic grub dracut mkin
 : "${PKG_MAX_AGE_DAYS:=30}"
 
 PKG_MIRROR=""
+_PKG_AGE_ACCEPTED=0 # 1 = the user agreed to an old list
 _PKG_SIGNED_AT=0    # newest list accepted in this run, seconds since 1970
 _PKG_GPGHOME=""
 _PKG_TOOLS=""
@@ -238,8 +239,10 @@ _pkg_choose() {
 # clock sane, are the packages of the chosen set there.
 pkg_probe() {
     local dir
-    if [[ -f "$(_pkg_dir)/started" ]]; then
-        # Resuming: list and packages are on the disk and are verified again there
+    # Resuming: list and packages are on the disk and are verified again there. The
+    # file alone is not enough: a target of an earlier run can still be mounted when
+    # the user has chosen to start over, and that disk is about to be erased.
+    if [[ "${_KEEP_DISK:-0}" == "1" && -f "$(_pkg_dir)/started" ]]; then
         einfo "The package list is already on the target disk - not asking the server"
         _pkg_keyring
         return 0
@@ -252,8 +255,10 @@ pkg_probe() {
 }
 
 # _pkg_check_age — A signature says who, not when: ask before using an old list
+# Asks once per run; every newly downloaded list goes through here.
 _pkg_check_age() {
     local days
+    if [[ ${_PKG_AGE_ACCEPTED} -eq 1 ]]; then return 0; fi
     days=$(( ($(date +%s) - _PKG_SIGNED_AT) / 86400 ))
     if [[ ${days} -lt -1 ]]; then
         ewarn "The package list was signed in the future - the clock of this machine is wrong"
@@ -268,6 +273,7 @@ _pkg_check_age() {
 Slackware -current usually changes every few days. The server may be\n\
 abandoned, and the packages may have known security holes.\n\n\
 Install from it anyway?" "defaultno" || die "Aborted: old package list. Nothing was changed."
+    _PKG_AGE_ACCEPTED=1
 }
 
 # _pkg_load_journal — Read which packages are done into _PKG_DONE
@@ -338,6 +344,7 @@ pkg_index() {
     # with an older state of the tree
     if [[ -z "${PKG_MIRROR}" ]]; then try_must "Choosing the package server" _pkg_resolve_mirror; fi
     try_must "Downloading the signed package list" _pkg_refresh_index "${dir}/index"
+    _pkg_check_age
 }
 
 # --- Download ---

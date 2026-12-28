@@ -84,7 +84,7 @@ logowanie() {
 }
 
 DANE=/mnt/slackware/var/lib/slackware-installer
-ZAPIS='findmnt -no UUID /mnt/slackware; ls /mnt/slackware/var/lib/pkgtools/packages | wc -l; wc -l < '"${DANE}"'/packages/installed'
+ZAPIS='findmnt -no UUID /mnt/slackware; ls /mnt/slackware/var/lib/pkgtools/packages | wc -l; cat '"${DANE}"'/packages/installed 2>/dev/null | wc -l'
 
 awaria() {
     local ile="${2:-50}" jest
@@ -104,7 +104,7 @@ wznow() {
     local przed po
     live "$1"
     przed=$(cut -d' ' -f1 "${VM_DIR:-${HOME}/vm/slackware}/przed-awaria.txt")
-    vm ssh 'mount -o ro,subvol=@ /dev/vda2 /mnt && wc -l < /mnt/var/lib/slackware-installer/packages/installed; umount /mnt'
+    vm ssh 'mount -o ro,subvol=@ /dev/vda2 /mnt; cd /mnt/var/lib/slackware-installer/packages && ls -d started index files; cat installed 2>/dev/null | wc -l; cd /; umount /mnt'
     start --resume
     # Najpierw doinstalowuje narzędzia i szuka instalacji na dyskach
     for _ in $(seq 1 30); do ! vm ssh "test -s ${DANE}/packages/pending" || break; sleep 2; done
