@@ -8,13 +8,13 @@ screen_welcome() {
     local welcome_text
     welcome_text="Welcome to ${INSTALLER_NAME} v${INSTALLER_VERSION}
 
-This wizard will guide you through installing Void Linux
+This wizard will guide you through installing Slackware
 with KDE Plasma desktop.
 
 The installer will:
   * Detect hardware (CPU, GPU, disks)
   * Partition and format disk
-  * Install Void rootfs and configure XBPS
+  * Install Slackware rootfs and configure XBPS
   * Install kernel, set up KDE Plasma + SDDM
   * Configure GRUB bootloader (dual-boot supported)
 
@@ -41,7 +41,7 @@ This installer supports ONLY x86_64 / amd64.
 
 ARM/aarch64 machines — including the Microsoft Surface Laptop 7 and
 other Qualcomm Snapdragon X laptops, ARM laptops and SBCs — are NOT
-supported: the Void ROOTFS, XBPS packages, GRUB target and bundled
+supported: the Slackware ROOTFS, XBPS packages, GRUB target and bundled
 tools are all x86_64. Proceeding would wipe the disk and then fail.
 
 Installation aborted. No changes were made to any disk."

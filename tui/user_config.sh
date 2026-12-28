@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tui/user_config.sh — Root password, user creation, groups for Void Linux
+# tui/user_config.sh — Root password, user creation, groups for Slackware
 source "${LIB_DIR}/protection.sh"
 
 screen_user_config() {
@@ -74,7 +74,7 @@ screen_user_config() {
     USER_PASSWORD_HASH=$(generate_password_hash "${user_pass1}")
     export USER_PASSWORD_HASH
 
-    # Groups (Void Linux defaults)
+    # Groups (Slackware defaults)
     USER_GROUPS="${USER_GROUPS:-wheel,audio,video,input,storage,network}"
     local groups
     groups=$(dialog_inputbox "User Groups" \

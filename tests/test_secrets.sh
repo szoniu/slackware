@@ -2,13 +2,13 @@
 # tests/test_secrets.sh — hash hasła nie wycieka do logu ani do cudzych oczu.
 #
 # try() zapisuje do logu całe polecenie, więc hash podany w argumencie lądował
-# w /var/log/void-installer.log gotowego systemu, czytelnym dla każdego
+# w /var/log/slackware-installer.log gotowego systemu, czytelnym dla każdego
 # (prawdziwa instalacja, 30.10.2026).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
 export NON_INTERACTIVE=1

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # tests/test_hybrid_gpu.sh — GPU detection: iGPU/dGPU classification, hybrid
-# setups and driver recommendations (Forgejo #2).
+# setups and driver recommendations (void#2).
 #
 # Adapted from the Gentoo installer rather than copied: that version asserts on
-# VIDEO_CARDS strings parsed out of make.conf, neither of which exists on Void.
+# VIDEO_CARDS strings parsed out of make.conf, neither of which exists on Slackware.
 # What matters here is the classification itself — it decides whether a laptop
 # gets PRIME/hybrid handling at all, and it was silently wrong for AMD iGPU +
 # NVIDIA dGPU machines until the bus-based heuristic was replaced.
@@ -11,10 +11,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-hybrid-gpu.log"
+export LOG_FILE="/tmp/slackware-test-hybrid-gpu.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 : > "${LOG_FILE}"

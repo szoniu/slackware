@@ -137,15 +137,15 @@ disk_plan_auto() {
     case "${fs}" in
         ext4)
             disk_plan_add "Format root as ext4" \
-                mkfs.ext4 -L void "${ROOT_PARTITION}"
+                mkfs.ext4 -L slackware "${ROOT_PARTITION}"
             ;;
         btrfs)
             disk_plan_add "Format root as btrfs" \
-                mkfs.btrfs -f -L void "${ROOT_PARTITION}"
+                mkfs.btrfs -f -L slackware "${ROOT_PARTITION}"
             ;;
         xfs)
             disk_plan_add "Format root as XFS" \
-                mkfs.xfs -f -L void "${ROOT_PARTITION}"
+                mkfs.xfs -f -L slackware "${ROOT_PARTITION}"
             ;;
     esac
 
@@ -251,7 +251,7 @@ _plan_luks_setup() {
     # Only for a container we just created: re-running this on a resume would
     # burn a new key slot on every attempt.
     if [[ ${fresh_container} -eq 1 ]]; then
-        local keyfile="${LUKS_KEYFILE_STAGE:-/tmp/void-installer-luks.key}"
+        local keyfile="${LUKS_KEYFILE_STAGE:-/tmp/slackware-installer-luks.key}"
         disk_plan_add_secret_stdin "Add initramfs keyfile to the LUKS container" \
             "${passphrase}" \
             bash -c "umask 077 && dd if=/dev/urandom of='${keyfile}' bs=512 count=8 status=none && chmod 000 '${keyfile}' && cryptsetup luksAddKey --key-file - '${part}' '${keyfile}'"
@@ -284,8 +284,8 @@ luks_open_for_resume() {
         open_args+=(--allow-discards)
     fi
 
-    _VOID_SECRET_STDIN="${passphrase}" \
-        bash -c 'printf "%s" "${_VOID_SECRET_STDIN}" | cryptsetup "${@:3}" "$1" "$2"' \
+    _SLACKWARE_SECRET_STDIN="${passphrase}" \
+        bash -c 'printf "%s" "${_SLACKWARE_SECRET_STDIN}" | cryptsetup "${@:3}" "$1" "$2"' \
         -- "${part}" "${name}" "${open_args[@]}" || return 1
 
     einfo "Opened LUKS container ${part} as /dev/mapper/${name}"
@@ -475,7 +475,7 @@ disk_plan_shrink() {
             ;;
         btrfs)
             disk_plan_add "Shrink btrfs filesystem on ${part}" \
-                bash -c "tmp=\$(mktemp -d /tmp/void-shrink-XXXXXX) && mount ${part} \${tmp} && { btrfs filesystem resize ${new_size}M \${tmp}; rc=\$?; umount \${tmp}; rmdir \${tmp}; exit \${rc}; }"
+                bash -c "tmp=\$(mktemp -d /tmp/slackware-shrink-XXXXXX) && mount ${part} \${tmp} && { btrfs filesystem resize ${new_size}M \${tmp}; rc=\$?; umount \${tmp}; rmdir \${tmp}; exit \${rc}; }"
             ;;
     esac
 
@@ -556,15 +556,15 @@ disk_plan_dualboot() {
     case "${fs}" in
         ext4)
             disk_plan_add "Format root as ext4" \
-                mkfs.ext4 -L void "${ROOT_PARTITION}"
+                mkfs.ext4 -L slackware "${ROOT_PARTITION}"
             ;;
         btrfs)
             disk_plan_add "Format root as btrfs" \
-                mkfs.btrfs -f -L void "${ROOT_PARTITION}"
+                mkfs.btrfs -f -L slackware "${ROOT_PARTITION}"
             ;;
         xfs)
             disk_plan_add "Format root as XFS" \
-                mkfs.xfs -f -L void "${ROOT_PARTITION}"
+                mkfs.xfs -f -L slackware "${ROOT_PARTITION}"
             ;;
     esac
 
@@ -731,8 +731,8 @@ disk_execute_plan() {
                 # Secret payload (LUKS passphrase): goes through the
                 # environment, never the command line — `ps` shows argv to
                 # every user, /proc/PID/environ only to root.
-                _VOID_SECRET_STDIN="${stdin_data}" \
-                    try "${desc}" bash -c 'printf "%s" "${_VOID_SECRET_STDIN}" | '"${cmd}"
+                _SLACKWARE_SECRET_STDIN="${stdin_data}" \
+                    try "${desc}" bash -c 'printf "%s" "${_SLACKWARE_SECRET_STDIN}" | '"${cmd}"
             else
                 try "${desc}" bash -c "printf '%s' $(printf '%q' "${stdin_data}") | ${cmd}"
             fi

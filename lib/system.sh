@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# system.sh — System configuration for Void Linux
+# system.sh — System configuration for Slackware
 source "${LIB_DIR}/protection.sh"
 
 # system_set_timezone — Configure timezone
@@ -14,7 +14,7 @@ system_set_timezone() {
 
     einfo "Setting timezone: ${tz}"
 
-    # Void uses /etc/localtime symlink
+    # Slackware uses /etc/localtime symlink
     ln -sf "/usr/share/zoneinfo/${tz}" /etc/localtime
 
     # Also write to /etc/timezone for reference
@@ -60,12 +60,12 @@ system_set_locale() {
 
 # system_set_hostname — Configure hostname
 system_set_hostname() {
-    local hostname="${HOSTNAME:-void}"
+    local hostname="${HOSTNAME:-slackware}"
 
     # Validate hostname (RFC 1123: alphanumeric + hyphens, no leading/trailing hyphen)
     if [[ ! "${hostname}" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; then
-        ewarn "Invalid hostname '${hostname}', falling back to 'void'"
-        hostname="void"
+        ewarn "Invalid hostname '${hostname}', falling back to 'slackware'"
+        hostname="slackware"
     fi
 
     einfo "Setting hostname: ${hostname}"
@@ -89,7 +89,7 @@ system_set_keymap() {
     local keymap="${KEYMAP:-us}"
     einfo "Setting keymap: ${keymap}"
 
-    # Void uses /etc/rc.conf for keymap
+    # Slackware uses /etc/rc.conf for keymap
     if [[ -f /etc/rc.conf ]]; then
         if grep -q '^KEYMAP=' /etc/rc.conf; then
             sed -i "s/^KEYMAP=.*/KEYMAP=\"${keymap}\"/" /etc/rc.conf
@@ -127,7 +127,7 @@ _rc_conf_set() {
 
 # system_set_console_font — console font via FONT= in /etc/rc.conf
 #
-# Void reads FONT= from the same file as KEYMAP. On a 4K/Retina panel — every
+# Slackware reads FONT= from the same file as KEYMAP. On a 4K/Retina panel — every
 # MacBook this installer supports, among others — the default VGA font is
 # effectively unreadable, and that is precisely the screen you end up on when
 # the graphical session refuses to start.
@@ -149,7 +149,7 @@ system_set_console_font() {
         return 0
     fi
 
-    # terminus-font ships the ter-* faces; verified present in the Void index
+    # terminus-font ships the ter-* faces; verified present in the Slackware index
     # (terminus-font 4.49.1). Without the package the name in rc.conf would
     # point at nothing.
     if [[ ! -d "${root}/usr/share/kbd/consolefonts" ]] ||
@@ -466,7 +466,7 @@ _enable_service() {
     # on purpose ("Enable services at post-install time instead"). So inside a
     # chroot where xbps-reconfigure has not run yet, /var/service is a DANGLING
     # symlink and `ln` into it fails. Fall back to the physical directory, which
-    # is what the official Void installer links into anyway.
+    # is what the official Slackware installer links into anyway.
     local svcdir="${root}/var/service"
     if [[ ! -d "${svcdir}/" ]]; then
         svcdir="${root}/etc/runit/runsvdir/default"
@@ -501,7 +501,7 @@ _enable_service() {
 _ensure_cronie() {
     local root="${TRIM_ROOT:-}"
 
-    # Check for the SERVICE directory, not for a `crond` binary. Void ships the
+    # Check for the SERVICE directory, not for a `crond` binary. Slackware ships the
     # daemon as /usr/bin/cronie-crond and creates `crond` through
     # xbps-alternatives at package-configure time, so `command -v crond` can be
     # false inside a chroot where the package is installed but not yet
@@ -521,10 +521,10 @@ _ensure_cronie() {
 
 # _anacron_allow_on_battery — let weekly jobs run when unplugged
 #
-# /etc/cron.weekly on Void is driven by ANACRON, not cron directly: the cronie
+# /etc/cron.weekly on Slackware is driven by ANACRON, not cron directly: the cronie
 # package builds with --enable-anacron and ships /etc/cron.hourly/0anacron, which
 # runs `anacron -s` — and that script exits early when the machine is on battery
-# unless ANACRON_RUN_ON_BATTERY_POWER=yes. Void's /etc/default/anacron ships that
+# unless ANACRON_RUN_ON_BATTERY_POWER=yes. Slackware's /etc/default/anacron ships that
 # line COMMENTED OUT, so the default is "skip on battery".
 #
 # This installer targets laptops (MacBooks, GPD/UMPC, Surface). A laptop that
@@ -542,7 +542,7 @@ _anacron_allow_on_battery() {
     if grep -qE '^[[:space:]]*ANACRON_RUN_ON_BATTERY_POWER=' "${conf}"; then
         sed -i 's|^[[:space:]]*ANACRON_RUN_ON_BATTERY_POWER=.*|ANACRON_RUN_ON_BATTERY_POWER=yes|' "${conf}"
     else
-        printf '\n# Set by the Void installer: without this, anacron skips cron.weekly\n' >> "${conf}"
+        printf '\n# Set by the Slackware installer: without this, anacron skips cron.weekly\n' >> "${conf}"
         printf '# (and cron.daily) whenever the machine is on battery — on a laptop that\n' >> "${conf}"
         printf '# means periodic TRIM and snapshot cleanup would effectively never run.\n' >> "${conf}"
         printf 'ANACRON_RUN_ON_BATTERY_POWER=yes\n' >> "${conf}"
@@ -602,7 +602,7 @@ setup_periodic_trim() {
     mkdir -p "${root}/etc/cron.weekly"
     cat > "${root}/etc/cron.weekly/fstrim" << 'EOF'
 #!/bin/sh
-# Weekly TRIM — installed by the Void installer.
+# Weekly TRIM — installed by the Slackware installer.
 # runit has no fstrim.timer, so this is what keeps SSD write performance from
 # degrading. `-a` covers every mounted filesystem that supports discard.
 #
@@ -691,7 +691,7 @@ system_finalize() {
 
     # Clean up
     checkpoint_clear
-    rm -f /tmp/void-installer.conf
+    rm -f /tmp/slackware-installer.conf
 
     einfo "System finalization complete"
 }
@@ -702,7 +702,7 @@ _install_gum_to_target() {
     local target_bin="${MOUNTPOINT}/usr/local/bin"
 
     # Try cached gum first (already extracted during installer run)
-    if [[ -x "${GUM_CACHE_DIR:-/tmp/void-installer-gum}/gum" ]]; then
+    if [[ -x "${GUM_CACHE_DIR:-/tmp/slackware-installer-gum}/gum" ]]; then
         mkdir -p "${target_bin}"
         cp "${GUM_CACHE_DIR}/gum" "${target_bin}/gum" 2>/dev/null && \
             chmod +x "${target_bin}/gum" && \

@@ -93,7 +93,7 @@ try() {
                 ;;
             shell)
                 ewarn "Dropping to shell. Type 'exit' to return to installer."
-                PS1="(void-installer rescue) \w \$ " bash --norc --noprofile || true
+                PS1="(slackware-installer rescue) \w \$ " bash --norc --noprofile || true
                 [[ ${_stderr_redirected} -eq 1 ]] && exec 2>>"${LOG_FILE}"
                 continue
                 ;;
@@ -196,27 +196,27 @@ is_root() {
     [[ "$(id -u)" -eq 0 ]]
 }
 
-# void_mirror — Return the configured mirror, coerced to https://.
+# slackware_mirror — Return the configured mirror, coerced to https://.
 # The ROOTFS is authenticated only by a sha256sum.txt fetched from the SAME
 # mirror, so a plain-http mirror (or an http:// preset) is a MITM hole: an
 # attacker rewriting http traffic can swap both the tarball and its checksum.
 # Coerce http->https here; non-http(s) schemes are hard-rejected earlier by
 # validate_config (die in a $() subshell would not abort the parent, so this
 # helper never dies — it degrades safely to the default https base).
-void_mirror() {
-    local m="${MIRROR_URL:-${VOID_REPO_BASE}}"
+slackware_mirror() {
+    local m="${MIRROR_URL:-${DEFAULT_MIRROR}}"
     case "${m}" in
         https://*) printf '%s' "${m}" ;;
         http://*)
             ewarn "Mirror uses http:// — upgrading to https:// (MITM protection)"
             printf '%s' "https://${m#http://}" ;;
         *)
-            ewarn "Mirror '${m}' is not http(s) — falling back to ${VOID_REPO_BASE}"
-            printf '%s' "${VOID_REPO_BASE}" ;;
+            ewarn "Mirror '${m}' is not http(s) — falling back to ${DEFAULT_MIRROR}"
+            printf '%s' "${DEFAULT_MIRROR}" ;;
     esac
 }
 
-# is_supported_arch — This installer is hardwired for x86_64. The Void ROOTFS
+# is_supported_arch — This installer is hardwired for x86_64. The Slackware ROOTFS
 # URL, XBPS packages, grub-x86_64-efi target and bundled x86_64 gum binary are
 # all x86_64-only. On any other arch (e.g. aarch64 — Microsoft Surface Laptop 7
 # / Snapdragon X, ARM laptops/SBCs) it would download an x86_64 ROOTFS, WIPE
@@ -231,7 +231,7 @@ is_supported_arch() {
 
 # ensure_dns — Add fallback nameserver if DNS resolution fails
 ensure_dns() {
-    if ! ping -c 1 -W 3 voidlinux.org &>/dev/null && ! ping -c 1 -W 3 google.com &>/dev/null; then
+    if ! ping -c 1 -W 3 slackware.com &>/dev/null && ! ping -c 1 -W 3 google.com &>/dev/null; then
         # Ping failed — check if it's a DNS issue (raw IP works?)
         if ping -c 1 -W 3 8.8.8.8 &>/dev/null; then
             ewarn "DNS resolution failed, adding fallback nameserver 8.8.8.8"
@@ -244,7 +244,7 @@ ensure_dns() {
 
 # has_network — Check basic network connectivity
 has_network() {
-    ping -c 1 -W 3 voidlinux.org &>/dev/null || \
+    ping -c 1 -W 3 slackware.com &>/dev/null || \
     ping -c 1 -W 3 google.com &>/dev/null
 }
 
@@ -352,7 +352,7 @@ _scan_partition_for_resume() {
             _SCAN_HAS_CHECKPOINTS=1
             _SCAN_MOUNTPOINT="${fake_mp}"
         fi
-        if [[ -f "${fake_mp}/tmp/void-installer.conf" ]]; then
+        if [[ -f "${fake_mp}/tmp/slackware-installer.conf" ]]; then
             _SCAN_HAS_CONFIG=1
         fi
         return 0
@@ -368,7 +368,7 @@ _scan_partition_for_resume() {
                 _SCAN_HAS_CHECKPOINTS=1
                 _SCAN_MOUNTPOINT="${existing_mp}"
             fi
-            if [[ -f "${existing_mp}/tmp/void-installer.conf" ]]; then
+            if [[ -f "${existing_mp}/tmp/slackware-installer.conf" ]]; then
                 _SCAN_HAS_CONFIG=1
             fi
             return 0
@@ -376,7 +376,7 @@ _scan_partition_for_resume() {
     fi
 
     local mp
-    mp=$(mktemp -d "${TMPDIR:-/tmp}/void-resume-scan.XXXXXX")
+    mp=$(mktemp -d "${TMPDIR:-/tmp}/slackware-resume-scan.XXXXXX")
 
     local mounted=0
     if mount -o ro "${part}" "${mp}" 2>/dev/null; then
@@ -393,7 +393,7 @@ _scan_partition_for_resume() {
             _SCAN_HAS_CHECKPOINTS=1
             _SCAN_MOUNTPOINT="${mp}"
         fi
-        if [[ -f "${mp}/tmp/void-installer.conf" ]]; then
+        if [[ -f "${mp}/tmp/slackware-installer.conf" ]]; then
             _SCAN_HAS_CONFIG=1
         fi
         umount "${mp}" 2>/dev/null || true
@@ -414,14 +414,14 @@ _recover_resume_data() {
         local fake_mp="${_RESUME_TEST_DIR}/mnt/${part##*/}"
         mkdir -p "${CHECKPOINT_DIR}"
         cp -a "${fake_mp}${CHECKPOINT_DIR_SUFFIX}/"* "${CHECKPOINT_DIR}/" 2>/dev/null || true
-        if [[ -f "${fake_mp}/tmp/void-installer.conf" ]]; then
-            (umask 077; cp "${fake_mp}/tmp/void-installer.conf" "${CONFIG_FILE}")
+        if [[ -f "${fake_mp}/tmp/slackware-installer.conf" ]]; then
+            (umask 077; cp "${fake_mp}/tmp/slackware-installer.conf" "${CONFIG_FILE}")
         fi
         return 0
     fi
 
     local mp
-    mp=$(mktemp -d "${TMPDIR:-/tmp}/void-resume-recover.XXXXXX")
+    mp=$(mktemp -d "${TMPDIR:-/tmp}/slackware-resume-recover.XXXXXX")
     local mounted=0
 
     if findmnt -rn -S "${part}" &>/dev/null; then
@@ -448,8 +448,8 @@ _recover_resume_data() {
         cp -a "${mp}${CHECKPOINT_DIR_SUFFIX}/"* "${CHECKPOINT_DIR}/" 2>/dev/null || true
         einfo "Recovered checkpoints from ${part}"
 
-        if [[ -f "${mp}/tmp/void-installer.conf" ]]; then
-            (umask 077; cp "${mp}/tmp/void-installer.conf" "${CONFIG_FILE}")
+        if [[ -f "${mp}/tmp/slackware-installer.conf" ]]; then
+            (umask 077; cp "${mp}/tmp/slackware-installer.conf" "${CONFIG_FILE}")
             einfo "Recovered config from ${part}"
         fi
 
@@ -664,7 +664,7 @@ _infer_from_xbps_conf() {
                 fi
                 # Extract base mirror URL (strip /current, /current/nonfree etc.)
                 if [[ -z "${MIRROR_URL:-}" && "${url}" != *"/nonfree"* ]]; then
-                    # e.g. https://repo-default.voidlinux.org/current -> https://repo-default.voidlinux.org
+                    # e.g. https://repo-default.slackware.com/current -> https://repo-default.slackware.com
                     local base_url="${url%/current*}"
                     if [[ -n "${base_url}" ]]; then
                         MIRROR_URL="${base_url}"
@@ -769,7 +769,7 @@ _infer_from_timezone() {
     fi
 }
 
-# _infer_from_locale — Read locale from /etc/default/libc-locales (Void glibc)
+# _infer_from_locale — Read locale from /etc/default/libc-locales (Slackware glibc)
 _infer_from_locale() {
     local mp="$1"
     local localefile="${mp}/etc/default/libc-locales"
@@ -832,7 +832,7 @@ _infer_kernel_type() {
     done
 
     # Check for default linux package (e.g. .linux-6.x.y_1.x86_64.plist)
-    # Void's mainline kernel package is "linux" (no "mainline" suffix)
+    # Slackware's mainline kernel package is "linux" (no "mainline" suffix)
     if ls "${pkgdb}"/.linux-[0-9]* &>/dev/null 2>&1; then
         KERNEL_TYPE="mainline"
         export KERNEL_TYPE
@@ -847,7 +847,7 @@ _infer_swap_type() {
     # Already set from fstab?
     [[ -n "${SWAP_TYPE:-}" ]] && return 0
 
-    # zramen runit service (Void zram)
+    # zramen runit service (Slackware zram)
     if [[ -d "${mp}/etc/sv/zramen" ]]; then
         SWAP_TYPE="zram"
         export SWAP_TYPE
@@ -894,7 +894,7 @@ _infer_partition_scheme() {
 }
 
 # _infer_sufficient_config — Check if inferred config has minimum required vars
-# Void always uses runit — no INIT_SYSTEM requirement
+# Slackware always uses runit — no INIT_SYSTEM requirement
 _infer_sufficient_config() {
     [[ -n "${ROOT_PARTITION:-}" ]] || return 1
     [[ -n "${ESP_PARTITION:-}" ]] || return 1
@@ -926,7 +926,7 @@ _infer_secureboot_from_installed() {
     fi
 
     # Check for shim on ESP
-    if [[ -f "${mp}/boot/efi/EFI/Void/shimx64.efi" ]]; then
+    if [[ -f "${mp}/boot/efi/EFI/Slackware/shimx64.efi" ]]; then
         ENABLE_SECUREBOOT="yes"
         export ENABLE_SECUREBOOT
         return 0
@@ -1064,7 +1064,7 @@ infer_config_from_partition() {
             mp=$(findmnt -rn -o TARGET -S "${part}" | head -1) || true
         fi
         if [[ -z "${mp}" ]]; then
-            mp=$(mktemp -d "${TMPDIR:-/tmp}/void-infer.XXXXXX")
+            mp=$(mktemp -d "${TMPDIR:-/tmp}/slackware-infer.XXXXXX")
             if mount -o ro "${part}" "${mp}" 2>/dev/null; then
                 need_unmount=1
             elif [[ "${fstype}" == "btrfs" ]]; then
@@ -1136,7 +1136,7 @@ generate_password_hash() {
 }
 
 # _resume_target_has_system — True if the planned root partition already holds
-# an extracted Void system. A missing 'disks' checkpoint does NOT mean the disk
+# an extracted Slackware system. A missing 'disks' checkpoint does NOT mean the disk
 # is empty: checkpoint-migration glitches, checkpoint_validate pruning or an
 # aborted re-run can drop it while a fully installed system still sits there.
 # Reformatting on that basis destroys hours of work — this probes read-only
@@ -1156,7 +1156,7 @@ _resume_target_has_system() {
     # btrfs installs live under subvol=@; try that first, then a plain mount.
     for opt in "ro,subvol=@" "ro"; do
         if mount -o "${opt}" "${root}" "${probe}" 2>/dev/null; then
-            # Void markers: the XBPS package database and an ID=void os-release.
+            # Slackware markers: the XBPS package database and an ID=void os-release.
             if [[ -d "${probe}/var/db/xbps" ]] || \
                grep -q '^ID=void' "${probe}/etc/os-release" 2>/dev/null || \
                [[ -d "${probe}/@/var/db/xbps" ]]; then

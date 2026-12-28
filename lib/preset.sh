@@ -35,7 +35,7 @@ preset_export() {
 
     {
         echo "#!/usr/bin/env bash"
-        echo "# Void TUI Installer Preset"
+        echo "# Slackware TUI Installer Preset"
         echo "# Exported: $(date -Iseconds)"
         echo "# Version: ${INSTALLER_VERSION}"
         echo "# Host: $(hostname 2>/dev/null || echo unknown)"
@@ -113,7 +113,7 @@ preset_compare() {
 
     # Source preset into a subshell to get unquoted values
     local safe_file
-    safe_file=$(mktemp "${TMPDIR:-/tmp}/void-preset-cmp.XXXXXX")
+    safe_file=$(mktemp "${TMPDIR:-/tmp}/slackware-preset-cmp.XXXXXX")
 
     # Filter to known vars only (same logic as config_load)
     local line var_name

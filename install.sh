@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install.sh — Main entry point for the Void Linux TUI Installer
+# install.sh — Main entry point for the Slackware TUI Installer
 #
 # Usage:
 #   ./install.sh              — Run full installation (TUI wizard + install)
@@ -16,12 +16,12 @@ _err_handler() {
     # Restore stderr if redirected to log (fd 4 trick from screen_progress)
     if { true >&4; } 2>/dev/null; then exec 2>&4; fi
     echo "[ERR] ${src}:${line} (${func}) exit=${rc}" >&2
-    echo "[ERR] ${src}:${line} (${func}) exit=${rc}" >> "${LOG_FILE:-/tmp/void-installer.log}"
+    echo "[ERR] ${src}:${line} (${func}) exit=${rc}" >> "${LOG_FILE:-/tmp/slackware-installer.log}"
 }
 trap '_err_handler $? ${LINENO} "${BASH_SOURCE[0]:-?}" "${FUNCNAME[0]:-main}"' ERR
 
-# Mark as the Void installer (used by protection.sh)
-export _VOID_INSTALLER=1
+# Mark as the Slackware installer (used by protection.sh)
+export _SLACKWARE_INSTALLER=1
 
 # Determine script directory
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -119,7 +119,7 @@ export DRY_RUN FORCE NON_INTERACTIVE
 
 usage() {
     cat <<'EOF'
-Void Linux TUI Installer
+Slackware TUI Installer
 
 Usage:
   install.sh [OPTIONS] [COMMAND]
@@ -450,13 +450,13 @@ _do_chroot_phases() {
 run_post_install() {
     einfo "=== Post-installation ==="
 
-    # Copy bundled gum binary to target system (not in Void repos)
+    # Copy bundled gum binary to target system (not in Slackware repos)
     _install_gum_to_target
 
     # Steps the user chose to skip after a failure — the install may be
     # incomplete and nothing else would say so.
     local skipped_report=""
-    local target_skipped="${MOUNTPOINT}/var/log/void-installer-skipped.log"
+    local target_skipped="${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
     if [[ -s "${target_skipped}" ]]; then
         skipped_report=$(cut -f2 "${target_skipped}" 2>/dev/null | sort -u | sed 's/^/  - /') || true
     fi
@@ -465,16 +465,16 @@ run_post_install() {
     # installed system. Separate file so it cannot clobber the chroot log.
     if [[ "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         mkdir -p "${MOUNTPOINT}/var/log" 2>/dev/null || true
-        cp "${LOG_FILE}" "${MOUNTPOINT}/var/log/void-installer-outer.log" 2>/dev/null || true
+        cp "${LOG_FILE}" "${MOUNTPOINT}/var/log/slackware-installer-outer.log" 2>/dev/null || true
     fi
 
     if [[ -n "${skipped_report}" ]]; then
         dialog_msgbox "Installation Incomplete" \
             "SOME STEPS WERE SKIPPED after a failure (you chose 'continue').\n\n\
 The system may be INCOMPLETE — finish these manually\n\
-(full list in /var/log/void-installer-skipped.log):\n\n\
+(full list in /var/log/slackware-installer-skipped.log):\n\n\
 ${skipped_report}" || true
-        ewarn "Skipped steps recorded in /var/log/void-installer-skipped.log"
+        ewarn "Skipped steps recorded in /var/log/slackware-installer-skipped.log"
     fi
 
     # Unmount everything
@@ -531,7 +531,7 @@ preflight_checks() {
         fi
     fi
 
-    # Ensure required tools are available (Void base ISO is very minimal).
+    # Ensure required tools are available (Slackware base ISO is very minimal).
     # After the clock sync: xbps downloads over HTTPS.
     if [[ "${DRY_RUN}" != "1" ]]; then
         ensure_live_tools
@@ -546,9 +546,9 @@ main() {
     # tmpfs, so after a crash + reboot + --resume there was NO log left —
     # precisely when it is needed most. /var/log is on the target filesystem.
     if [[ "${MODE}" == "chroot" && "${DRY_RUN:-0}" != "1" ]]; then
-        LOG_FILE="/var/log/void-installer.log"
+        LOG_FILE="/var/log/slackware-installer.log"
         LOG_APPEND=1
-        SKIPPED_LOG="/var/log/void-installer-skipped.log"
+        SKIPPED_LOG="/var/log/slackware-installer-skipped.log"
     fi
 
     init_logging

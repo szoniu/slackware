@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/test_peripherals.sh — Peripheral opt-ins: config plumbing, validation,
-# and recovery from an installed system on --resume (Forgejo #4).
+# and recovery from an installed system on --resume (void#4).
 #
 # The failure this guards against is quiet: hardware is detected, but the
 # ENABLE_* flag defaults to "no", so the phase that installs fprintd/bolt/
@@ -10,17 +10,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-peripherals.log"
+export LOG_FILE="/tmp/slackware-test-peripherals.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 : > "${LOG_FILE}"
 
 TEST_TMPDIR="$(mktemp -d)"
 export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-export CONFIG_FILE="${TEST_TMPDIR}/void-installer.conf"
+export CONFIG_FILE="${TEST_TMPDIR}/slackware-installer.conf"
 export MOUNTPOINT="${TEST_TMPDIR}/mnt"
 
 source "${LIB_DIR}/constants.sh"
@@ -60,7 +60,7 @@ for var in BLUETOOTH_DETECTED FINGERPRINT_DETECTED ENABLE_FINGERPRINT \
 done
 
 TARGET_DISK="/dev/sda"; PARTITION_SCHEME="auto"; FILESYSTEM="ext4"
-HOSTNAME="void"; USERNAME="user"
+HOSTNAME="slackware"; USERNAME="user"
 BLUETOOTH_DETECTED=1
 FINGERPRINT_DETECTED=1; ENABLE_FINGERPRINT="yes"
 THUNDERBOLT_DETECTED=1; ENABLE_THUNDERBOLT="yes"

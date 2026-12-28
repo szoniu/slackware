@@ -5,10 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Setup mock environment
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-config.log"
+export LOG_FILE="/tmp/slackware-test-config.log"
 : > "${LOG_FILE}"
 
 source "${LIB_DIR}/constants.sh"
@@ -43,7 +43,7 @@ ENABLE_MANGO="yes"
 export FILESYSTEM HOSTNAME LOCALE BTRFS_SUBVOLUMES SWAP_TYPE EXTRA_PACKAGES ENABLE_NONFREE ENABLE_MANGO
 
 # Save
-TMPFILE="/tmp/void-test-config-$$.conf"
+TMPFILE="/tmp/slackware-test-config-$$.conf"
 config_save "${TMPFILE}"
 
 # Clear values
@@ -76,7 +76,7 @@ config_set "BTRFS_SUBVOLUMES" '@:/:@home:/home'
 assert_eq "Special chars (@/:)" "@:/:@home:/home" "$(config_get BTRFS_SUBVOLUMES)"
 
 # Test round-trip with special characters
-TMPFILE2="/tmp/void-test-config-special-$$.conf"
+TMPFILE2="/tmp/slackware-test-config-special-$$.conf"
 config_save "${TMPFILE2}"
 unset HOSTNAME EXTRA_PACKAGES BTRFS_SUBVOLUMES
 config_load "${TMPFILE2}"
@@ -90,7 +90,7 @@ assert_eq "Round-trip BTRFS_SUBVOLUMES" "@:/:@home:/home" "${BTRFS_SUBVOLUMES:-}
 # (real NUC install, 30.10.2026). An explicit empty layout is a choice and stays.
 echo ""
 echo "=== Test: btrfs layout fallback in config_load ==="
-TMPFILE3="/tmp/void-test-config-layout-$$.conf"
+TMPFILE3="/tmp/slackware-test-config-layout-$$.conf"
 printf "%s\n" "FILESYSTEM='btrfs'" "HOSTNAME='layout-host'" > "${TMPFILE3}"
 unset FILESYSTEM BTRFS_SUBVOLUMES
 config_load "${TMPFILE3}"

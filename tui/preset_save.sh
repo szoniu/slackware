@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tui/preset_save.sh — Optional preset export for Void Linux
+# tui/preset_save.sh — Optional preset export for Slackware
 source "${LIB_DIR}/protection.sh"
 
 screen_preset_save() {
@@ -19,7 +19,7 @@ No = continue without saving, ESC = go back." || yn_rc=$?
     local file
     file=$(dialog_inputbox "Preset File" \
         "Enter the path to save the preset:" \
-        "/root/void-preset-$(date +%Y%m%d).conf") || return "${TUI_BACK}"
+        "/root/slackware-preset-$(date +%Y%m%d).conf") || return "${TUI_BACK}"
 
     if [[ -z "${file}" ]]; then
         dialog_msgbox "Save Preset" "No path given — preset not saved."

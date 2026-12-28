@@ -4,18 +4,18 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-resume.log"
+export LOG_FILE="/tmp/slackware-test-resume.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 
 # Use temp dirs for testing (avoid touching real system)
 TEST_TMPDIR="$(mktemp -d)"
 export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-export CHECKPOINT_DIR_SUFFIX="/tmp/void-installer-checkpoints"
-export CONFIG_FILE="${TEST_TMPDIR}/void-installer.conf"
+export CHECKPOINT_DIR_SUFFIX="/tmp/slackware-installer-checkpoints"
+export CONFIG_FILE="${TEST_TMPDIR}/slackware-installer.conf"
 export MOUNTPOINT="${TEST_TMPDIR}/mnt"
 : > "${LOG_FILE}"
 
@@ -60,9 +60,9 @@ setup_fake_partition() {
         # Create a valid config file
         (
             umask 077
-            cat > "${fake_mp}/tmp/void-installer.conf" <<'CONF'
+            cat > "${fake_mp}/tmp/slackware-installer.conf" <<'CONF'
 #!/usr/bin/env bash
-# Void TUI Installer configuration
+# Slackware TUI Installer configuration
 TARGET_DISK='/dev/sda'
 FILESYSTEM='ext4'
 HOSTNAME='testhost'

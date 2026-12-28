@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# tests/test_infer_config.sh — Test config inference from installed Void system
+# tests/test_infer_config.sh — Test config inference from installed Slackware system
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-infer.log"
+export LOG_FILE="/tmp/slackware-test-infer.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 
 TEST_TMPDIR="$(mktemp -d)"
 export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-export CHECKPOINT_DIR_SUFFIX="/tmp/void-installer-checkpoints"
-export CONFIG_FILE="${TEST_TMPDIR}/void-installer.conf"
+export CHECKPOINT_DIR_SUFFIX="/tmp/slackware-installer-checkpoints"
+export CONFIG_FILE="${TEST_TMPDIR}/slackware-installer.conf"
 export MOUNTPOINT="${TEST_TMPDIR}/mnt"
 : > "${LOG_FILE}"
 
@@ -46,7 +46,7 @@ clear_config_vars() {
 }
 
 # ================================================================
-echo "=== Test 1: Full Void system (ext4, zram, LTS kernel, nonfree) ==="
+echo "=== Test 1: Full Slackware system (ext4, zram, LTS kernel, nonfree) ==="
 
 clear_config_vars
 export _RESUME_TEST_DIR="$(mktemp -d)"
@@ -71,12 +71,12 @@ UUID=aaaa-1111            /boot/efi  vfat  defaults  0 2
 FSTAB
 
 cat > "${local_root}/etc/rc.conf" <<'RCCONF'
-HOSTNAME="void-test"
+HOSTNAME="slackware-test"
 KEYMAP="pl"
 TIMEZONE="Europe/Warsaw"
 RCCONF
 
-echo "void-test" > "${local_root}/etc/hostname"
+echo "slackware-test" > "${local_root}/etc/hostname"
 
 cat > "${local_root}/etc/default/libc-locales" <<'LOCALE'
 # Supported locales
@@ -101,7 +101,7 @@ assert_eq "ROOT_PARTITION" "/dev/sda2" "${ROOT_PARTITION:-}"
 assert_eq "TARGET_DISK" "/dev/sda" "${TARGET_DISK:-}"
 assert_eq "FILESYSTEM" "ext4" "${FILESYSTEM:-}"
 assert_eq "ESP_PARTITION" "/dev/sda1" "${ESP_PARTITION:-}"
-assert_eq "HOSTNAME" "void-test" "${HOSTNAME:-}"
+assert_eq "HOSTNAME" "slackware-test" "${HOSTNAME:-}"
 assert_eq "TIMEZONE" "Europe/Warsaw" "${TIMEZONE:-}"
 assert_eq "LOCALE" "pl_PL.UTF-8" "${LOCALE:-}"
 assert_eq "KEYMAP" "pl" "${KEYMAP:-}"
@@ -503,7 +503,7 @@ FSTAB
 
 rc=0
 infer_config_from_partition "/dev/sda2" "ext4" || rc=$?
-assert_eq "Sufficient with just fstab (Void always uses runit)" "0" "${rc}"
+assert_eq "Sufficient with just fstab (Slackware always uses runit)" "0" "${rc}"
 
 rm -rf "${_RESUME_TEST_DIR}"
 
@@ -663,7 +663,7 @@ cat > "${local_root}/etc/default/libc-locales" <<'LOCALE'
 en_US.UTF-8 UTF-8
 LOCALE
 
-echo "repository=https://repo-default.voidlinux.org/current" > "${local_root}/etc/xbps.d/00-repository-main.conf"
+echo "repository=https://repo-default.slackware.com/current" > "${local_root}/etc/xbps.d/00-repository-main.conf"
 
 touch "${local_root}/var/db/xbps/.linux-6.9.0_1.x86_64.plist"
 
@@ -678,7 +678,7 @@ assert_eq "Full flow KEYMAP" "us" "${KEYMAP:-}"
 assert_eq "Full flow TIMEZONE" "US/Eastern" "${TIMEZONE:-}"
 assert_eq "Full flow LOCALE" "en_US.UTF-8" "${LOCALE:-}"
 assert_eq "Full flow KERNEL_TYPE" "mainline" "${KERNEL_TYPE:-}"
-assert_eq "Full flow MIRROR_URL" "https://repo-default.voidlinux.org" "${MIRROR_URL:-}"
+assert_eq "Full flow MIRROR_URL" "https://repo-default.slackware.com" "${MIRROR_URL:-}"
 assert_eq "Full flow SWAP_TYPE" "zram" "${SWAP_TYPE:-}"
 
 rm -rf "${_RESUME_TEST_DIR}"

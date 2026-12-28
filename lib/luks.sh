@@ -3,7 +3,7 @@
 #
 # The container itself is created in lib/disk.sh (outer process, where the
 # passphrase lives). This module makes the installed system able to open it at
-# boot, which on Void means three separate things:
+# boot, which on Slackware means three separate things:
 #
 #   1. /etc/crypttab — what dracut reads to know a container exists
 #   2. /etc/dracut.conf.d — the `crypt` module plus the keyfile, both of which
@@ -18,7 +18,7 @@
 source "${LIB_DIR}/protection.sh"
 
 # Where the outer process leaves the keyfile it already added to the container.
-: "${LUKS_KEYFILE_STAGE:=/tmp/void-installer-luks.key}"
+: "${LUKS_KEYFILE_STAGE:=/tmp/slackware-installer-luks.key}"
 : "${LUKS_KEYFILE_TARGET:=/boot/luks-keyfile}"
 # Overridable so the writers can be exercised outside a real chroot.
 : "${LUKS_CRYPTTAB:=/etc/crypttab}"
@@ -60,7 +60,7 @@ verify_luks_discards() {
         problems+=("${LUKS_CRYPTTAB} has no allow-discards option")
     fi
 
-    # 2. that file is inside the initramfs — Void builds a generic image, so
+    # 2. that file is inside the initramfs — Slackware builds a generic image, so
     #    it is there only because of our install_items line
     local img
     img=$(ls -1 /boot/initramfs-*.img 2>/dev/null | sort -V | tail -1) || true
@@ -132,8 +132,8 @@ _luks_write_crypttab() {
     fi
 
     # The token is `allow-discards`, NOT the `discard` that systemd's crypttab(5)
-    # documents — Void boots through dracut, and dracut's own parser is the one
-    # that reads this file. Verified in dracut-ng 112 (the version Void packages),
+    # documents — Slackware boots through dracut, and dracut's own parser is the one
+    # that reads this file. Verified in dracut-ng 112 (the version Slackware packages),
     # modules.d/70crypt/cryptroot-ask.sh: the options loop matches exactly
     # `noauto`, `swap`, `tmp`, `allow-discards` and `header=*`; anything else —
     # `discard` included — falls through the case with no branch and is silently
@@ -188,9 +188,9 @@ _luks_write_dracut_conf() {
     mkdir -p "$(dirname "${LUKS_DRACUT_CONF}")"
 
     {
-        echo "# LUKS support — written by the Void installer"
+        echo "# LUKS support — written by the Slackware installer"
         echo 'add_dracutmodules+=" crypt "'
-        # Void builds a GENERIC initramfs — its kernel hook runs plain
+        # Slackware builds a GENERIC initramfs — its kernel hook runs plain
         # `dracut --force` and the package ships no conf.d setting hostonly —
         # and dracut's crypt module copies /etc/crypttab into the image only
         # `if [[ $hostonly ]]`. Without this line the file the installer just
@@ -232,7 +232,7 @@ luks_grub_cmdline() {
         params+=" rd.luks.key=${LUKS_KEYFILE_TARGET}"
     fi
     # Deliberately the valueless form, not `rd.luks.allow-discards=${luks_uuid}`.
-    # dracut's per-UUID filter is broken on the non-systemd path Void boots
+    # dracut's per-UUID filter is broken on the non-systemd path Slackware boots
     # through: cryptroot-ask.sh compares the requested UUIDs against `$luksdev`
     # (dracut-ng 112, line 123), a variable that script never assigns — so the
     # match can never succeed, and because `getargs` did return a value the

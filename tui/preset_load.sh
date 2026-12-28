@@ -19,7 +19,7 @@ screen_preset_load() {
         file)
             local default_preset=""
             local latest
-            latest=$(ls -t "${SCRIPT_DIR}/presets/"custom-*.conf /root/void-preset*.conf 2>/dev/null | head -1) || true
+            latest=$(ls -t "${SCRIPT_DIR}/presets/"custom-*.conf /root/slackware-preset*.conf 2>/dev/null | head -1) || true
             [[ -n "${latest}" ]] && default_preset="${latest}"
             : "${default_preset:=${SCRIPT_DIR}/presets/custom.conf}"
 

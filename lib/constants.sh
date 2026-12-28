@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# constants.sh — Global constants for the Void installer
+# constants.sh — Global constants for the Slackware installer
 source "${LIB_DIR}/protection.sh"
 
 readonly INSTALLER_VERSION="1.0.0"
-readonly INSTALLER_NAME="Void Linux TUI Installer"
+readonly INSTALLER_NAME="Slackware TUI Installer"
 
 # Paths (use defaults, allow override from environment)
-: "${MOUNTPOINT:=/mnt/void}"
-: "${CHROOT_INSTALLER_DIR:=/tmp/void-installer}"
-: "${LOG_FILE:=/tmp/void-installer.log}"
-: "${SKIPPED_LOG:=/tmp/void-installer-skipped.log}"
+: "${MOUNTPOINT:=/mnt/slackware}"
+: "${CHROOT_INSTALLER_DIR:=/tmp/slackware-installer}"
+: "${LOG_FILE:=/tmp/slackware-installer.log}"
+: "${SKIPPED_LOG:=/tmp/slackware-installer-skipped.log}"
 # device-mapper name for the LUKS container (/dev/mapper/<name>)
 : "${LUKS_NAME:=cryptroot}"
 # Keyfile staged by the outer process, installed into the target by lib/luks.sh
-: "${LUKS_KEYFILE_STAGE:=/tmp/void-installer-luks.key}"
+: "${LUKS_KEYFILE_STAGE:=/tmp/slackware-installer-luks.key}"
 : "${LUKS_KEYFILE_TARGET:=/boot/luks-keyfile}"
-: "${CHECKPOINT_DIR:=/tmp/void-installer-checkpoints}"
-: "${CHECKPOINT_DIR_SUFFIX:=/tmp/void-installer-checkpoints}"
-: "${CONFIG_FILE:=/tmp/void-installer.conf}"
+: "${CHECKPOINT_DIR:=/tmp/slackware-installer-checkpoints}"
+: "${CHECKPOINT_DIR_SUFFIX:=/tmp/slackware-installer-checkpoints}"
+: "${CONFIG_FILE:=/tmp/slackware-installer.conf}"
 
-# Void ROOTFS URLs
-readonly VOID_REPO_BASE="https://repo-default.voidlinux.org"
-readonly ROOTFS_BASE_URL="${VOID_REPO_BASE}/live/current"
+# Slackware ROOTFS URLs
+readonly DEFAULT_MIRROR="https://repo-default.slackware.com"
+readonly ROOTFS_BASE_URL="${DEFAULT_MIRROR}/live/current"
 readonly ROOTFS_FILENAME_PATTERN="void-x86_64-ROOTFS-*.tar.xz"
 readonly ROOTFS_SHA256_URL="${ROOTFS_BASE_URL}/sha256sum.txt"
 
@@ -32,7 +32,7 @@ readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log:@snapshots:
 # Partition sizes (MiB)
 readonly ESP_SIZE_MIB=512
 readonly SWAP_DEFAULT_SIZE_MIB=4096
-readonly VOID_MIN_SIZE_MIB=10240  # 10 GiB minimum for Void
+readonly MIN_DISK_MIB=10240  # 10 GiB minimum for Slackware
 
 # GPT partition type GUIDs (for sfdisk)
 readonly GPT_TYPE_EFI="C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
@@ -46,7 +46,7 @@ readonly DIALOG_TIMEOUT=0
 
 # Gum (bundled TUI backend)
 : "${GUM_VERSION:=0.17.0}"
-: "${GUM_CACHE_DIR:=/tmp/void-installer-gum}"
+: "${GUM_CACHE_DIR:=/tmp/slackware-installer-gum}"
 
 # Exit codes for TUI screens
 readonly TUI_NEXT=0

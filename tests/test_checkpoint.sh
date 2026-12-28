@@ -4,17 +4,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-checkpoint.log"
+export LOG_FILE="/tmp/slackware-test-checkpoint.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 
 # Use temp dirs for testing (avoid touching real system)
 TEST_TMPDIR="$(mktemp -d)"
 export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-export CHECKPOINT_DIR_SUFFIX="/tmp/void-installer-checkpoints"
+export CHECKPOINT_DIR_SUFFIX="/tmp/slackware-installer-checkpoints"
 export MOUNTPOINT="${TEST_TMPDIR}/mnt"
 : > "${LOG_FILE}"
 

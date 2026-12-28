@@ -4,10 +4,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-disk.log"
+export LOG_FILE="/tmp/slackware-test-disk.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 : > "${LOG_FILE}"
@@ -150,13 +150,13 @@ assert_eq "Dry-run succeeds" "0" "$?"
 rm -f "${LOG_FILE}"
 
 echo ""
-echo "=== wait_for_block_device: wait for udev instead of guessing (Forgejo #19) ==="
+echo "=== wait_for_block_device: wait for udev instead of guessing (void#19) ==="
 
 # A path that will never become a block device must fail — and fail within the
 # timeout, not hang. The point of the helper is that the caller can abort.
 start=$(date +%s)
 rc=0
-wait_for_block_device "/nonexistent/void-test-device" 2 || rc=$?
+wait_for_block_device "/nonexistent/slackware-test-device" 2 || rc=$?
 elapsed=$(( $(date +%s) - start ))
 assert_eq "missing device reports failure" "1" "${rc}"
 # Both bounds matter: too long is a hang, too short means the loop is not

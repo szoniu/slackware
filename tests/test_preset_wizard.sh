@@ -10,7 +10,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export SCRIPT_DIR
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export TUI_DIR="${SCRIPT_DIR}/tui"

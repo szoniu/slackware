@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# swap.sh — Swap configuration for Void Linux (zram, partition, file)
+# swap.sh — Swap configuration for Slackware (zram, partition, file)
 source "${LIB_DIR}/protection.sh"
 
 # swap_setup — Configure swap based on SWAP_TYPE

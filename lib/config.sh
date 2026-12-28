@@ -14,7 +14,7 @@ config_save() {
         umask 077
         {
             echo "#!/usr/bin/env bash"
-            echo "# Void TUI Installer configuration"
+            echo "# Slackware TUI Installer configuration"
             echo "# Generated: $(date -Iseconds)"
             echo "# Version: ${INSTALLER_VERSION}"
             echo ""
@@ -43,7 +43,7 @@ config_load() {
 
     # Build a filtered file with only known CONFIG_VARS assignments
     local safe_file
-    safe_file=$(mktemp "${TMPDIR:-/tmp}/void-config-safe.XXXXXX")
+    safe_file=$(mktemp "${TMPDIR:-/tmp}/slackware-config-safe.XXXXXX")
 
     local line_num=0
     while IFS= read -r line; do
@@ -324,7 +324,7 @@ validate_config() {
 
     # Mirror must be https:// — the ROOTFS is authenticated only by a checksum
     # file fetched from the same mirror, so plain http is a MITM hole. http://
-    # is auto-upgraded by void_mirror() at runtime; any other scheme is fatal.
+    # is auto-upgraded by slackware_mirror() at runtime; any other scheme is fatal.
     if [[ -n "${MIRROR_URL:-}" ]] && \
        [[ ! "${MIRROR_URL}" =~ ^https?:// ]]; then
         errors+=("MIRROR_URL='${MIRROR_URL}' — must be an http(s):// URL (https strongly preferred)")
@@ -401,7 +401,7 @@ validate_config() {
 # so `--install` (config file straight to screen_progress) and the inferred
 # `--resume` path ran with NO gate at all: a hand-edited preset or a value
 # recovered from a half-installed system went to the destructive phases with its
-# enums, block devices and cross-field consistency unchecked (Forgejo #27).
+# enums, block devices and cross-field consistency unchecked (void#27).
 #
 # Called from screen_progress() before anything touches the disk. On the wizard
 # path this repeats the summary screen's check, which is free and keeps the gate

@@ -6,7 +6,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 
 PASS=0
@@ -99,7 +99,7 @@ echo "=== Skipped steps and logs survive ==="
 assert_true "try() records skipped steps" \
     grep -q 'SKIPPED_LOG' "${SCRIPT_DIR}/lib/utils.sh"
 assert_true "chroot phase logs to /var/log" \
-    grep -q '/var/log/void-installer.log' "${SCRIPT_DIR}/install.sh"
+    grep -q '/var/log/slackware-installer.log' "${SCRIPT_DIR}/install.sh"
 assert_true "post-install surfaces skipped steps" \
     grep -q "Installation Incomplete" "${SCRIPT_DIR}/install.sh"
 
@@ -112,9 +112,9 @@ assert_true "AMD is classified from the vendor set" \
     grep -q "amd_idxs" "${SCRIPT_DIR}/lib/hardware.sh"
 
 echo ""
-echo "=== Void package names that silently resolve to nothing ==="
+echo "=== Slackware package names that silently resolve to nothing ==="
 
-# The Void package is `Waybar` (capital W); `waybar` resolves to nothing and
+# The Slackware package is `Waybar` (capital W); `waybar` resolves to nothing and
 # xbps just skips it. The binary it installs is lowercase, so only package
 # lists are checked here — not the compositor configs that spawn it.
 assert_false "no lowercase 'waybar' in package lists" \

@@ -6,10 +6,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-luks.log"
+export LOG_FILE="/tmp/slackware-test-luks.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 : > "${LOG_FILE}"
@@ -132,7 +132,7 @@ assert_not_contains "passphrase absent from the log" "correct horse battery stap
 assert_contains "log says the payload was withheld" "secret withheld" "${log_text}"
 
 echo ""
-echo "=== TRIM on the encrypted root (Forgejo #25) ==="
+echo "=== TRIM on the encrypted root (void#25) ==="
 
 # The mapping the installer itself works through: with discard off, mkfs must
 # not be handed an allow-discards mapping, and with it on it must be.
@@ -381,7 +381,7 @@ STUB
 
     LUKS_ENABLED="yes"
     LUKS_PARTITION="${resume_dev}"
-    LUKS_NAME="void-test-mapper-absent"
+    LUKS_NAME="slackware-test-mapper-absent"
     _LUKS_PASSPHRASE="correct horse battery staple"
 
     LUKS_ALLOW_DISCARDS="no"
@@ -412,7 +412,7 @@ fi
 
 # --- dracut configuration ---
 #
-# Void builds a GENERIC initramfs, and dracut's crypt module only copies
+# Slackware builds a GENERIC initramfs, and dracut's crypt module only copies
 # /etc/crypttab into the image when hostonly is on — so without an explicit
 # install_items the options written above never reach early boot at all.
 dr_root=$(mktemp -d)
@@ -446,8 +446,8 @@ rm -rf "${dr_root}"
     _luks_write_crypttab >/dev/null 2>&1
     printf '%s|%s' "$(cat "${tmp}/crypttab")" "$(luks_grub_cmdline)"
     rm -rf "${tmp}"
-) > /tmp/void-test-luks-default.$$ 2>/dev/null
-unset_out=$(cat "/tmp/void-test-luks-default.$$"); rm -f "/tmp/void-test-luks-default.$$"
+) > /tmp/slackware-test-luks-default.$$ 2>/dev/null
+unset_out=$(cat "/tmp/slackware-test-luks-default.$$"); rm -f "/tmp/slackware-test-luks-default.$$"
 assert_not_contains "an unset LUKS_ALLOW_DISCARDS never enables discard" \
     "discard" "${unset_out}"
 assert_contains "…but the rest of the wiring is still written" "luks" "${unset_out}"
@@ -459,12 +459,12 @@ assert_eq "verification is silent when TRIM was not requested" "" "${vd_out}"
 vd_tmp=$(mktemp -d)
 printf 'cryptroot UUID=x none luks\n' > "${vd_tmp}/crypttab"
 vd_out=$(LUKS_ALLOW_DISCARDS="yes" LUKS_CRYPTTAB="${vd_tmp}/crypttab" \
-    LUKS_NAME="void-test-mapper-absent" verify_luks_discards 2>&1)
+    LUKS_NAME="slackware-test-mapper-absent" verify_luks_discards 2>&1)
 assert_contains "a crypttab without the option is reported" "allow-discards" "${vd_out}"
 
 printf 'cryptroot UUID=x none luks,allow-discards\n' > "${vd_tmp}/crypttab"
 vd_out=$(LUKS_ALLOW_DISCARDS="yes" LUKS_CRYPTTAB="${vd_tmp}/crypttab" \
-    LUKS_NAME="void-test-mapper-absent" verify_luks_discards 2>&1)
+    LUKS_NAME="slackware-test-mapper-absent" verify_luks_discards 2>&1)
 assert_not_contains "a correct crypttab raises no complaint about itself" \
     "has no allow-discards" "${vd_out}"
 rm -rf "${vd_tmp}"
@@ -571,7 +571,7 @@ echo "=== Validation gates ==="
 
 _valid_base() {
     TARGET_DISK="/dev/sda"; PARTITION_SCHEME="auto"; FILESYSTEM="ext4"
-    SWAP_TYPE="zram"; HOSTNAME="void"; TIMEZONE="Europe/Warsaw"
+    SWAP_TYPE="zram"; HOSTNAME="slackware"; TIMEZONE="Europe/Warsaw"
     LOCALE="en_US.UTF-8"; KEYMAP="us"; KERNEL_TYPE="mainline"
     GPU_VENDOR="intel"; DESKTOP_TYPE="kde"; USERNAME="user"
     ROOT_PASSWORD_HASH='$6$x$y'; USER_PASSWORD_HASH='$6$x$y'

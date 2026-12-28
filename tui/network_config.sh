@@ -7,7 +7,7 @@ screen_network_config() {
     local hostname
     hostname=$(dialog_inputbox "Hostname" \
         "Enter the hostname for your system:" \
-        "${HOSTNAME:-void}") || return "${TUI_BACK}"
+        "${HOSTNAME:-slackware}") || return "${TUI_BACK}"
 
     HOSTNAME="${hostname}"
     export HOSTNAME
@@ -17,7 +17,7 @@ screen_network_config() {
     readarray -t mirror_items < <(get_mirror_list_for_dialog)
 
     local mirror
-    mirror=$(dialog_menu "Void Linux Mirror" "${mirror_items[@]}") || return "${TUI_BACK}"
+    mirror=$(dialog_menu "Slackware Mirror" "${mirror_items[@]}") || return "${TUI_BACK}"
 
     MIRROR_URL="${mirror}"
     export MIRROR_URL

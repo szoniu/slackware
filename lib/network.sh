@@ -35,7 +35,7 @@ install_network_manager() {
 # and copied into the chroot with the installer; it holds only the derived
 # PSK, never the typed passphrase.
 _install_staged_wifi_profile() {
-    local staged="${WIFI_PROFILE_STAGE:-/tmp/void-installer-wifi.nmconnection}"
+    local staged="${WIFI_PROFILE_STAGE:-/tmp/slackware-installer-wifi.nmconnection}"
     [[ -f "${staged}" ]] || return 0
 
     mkdir -p /etc/NetworkManager/system-connections
@@ -54,7 +54,7 @@ select_fastest_mirror() {
 
     einfo "Testing mirror speeds..."
 
-    for url in "${VOID_MIRRORS[@]}"; do
+    for url in "${SLACKWARE_MIRRORS[@]}"; do
         # Test download speed against the current/ index
         local start_time end_time elapsed
         start_time=$(date +%s%N)
@@ -67,7 +67,7 @@ select_fastest_mirror() {
 
     if [[ ${#results[@]} -eq 0 ]]; then
         ewarn "No mirrors responded, using default"
-        echo "${VOID_MIRRORS[0]}"
+        echo "${SLACKWARE_MIRRORS[0]}"
         return
     fi
 

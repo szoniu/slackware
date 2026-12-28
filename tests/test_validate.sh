@@ -5,10 +5,10 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Setup mock environment
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-validate.log"
+export LOG_FILE="/tmp/slackware-test-validate.log"
 export DRY_RUN=1
 : > "${LOG_FILE}"
 
@@ -41,13 +41,13 @@ assert_contains() {
     fi
 }
 
-# Helper: set all required vars to valid defaults (Void config schema)
+# Helper: set all required vars to valid defaults (Slackware config schema)
 set_valid_config() {
     export TARGET_DISK="/dev/sda"
     export PARTITION_SCHEME="auto"
     export FILESYSTEM="ext4"
     export SWAP_TYPE="zram"
-    export HOSTNAME="voidbox"
+    export HOSTNAME="slackbox"
     export TIMEZONE="Europe/Warsaw"
     export LOCALE="pl_PL.UTF-8"
     export KEYMAP="pl"
@@ -208,7 +208,7 @@ assert_contains "Output mentions MIRROR_URL" "MIRROR_URL" "${output}"
 
 clear_config
 set_valid_config
-export MIRROR_URL="https://repo-default.voidlinux.org"
+export MIRROR_URL="https://repo-default.slackware.com"
 
 rc=0
 output=$(validate_config) || rc=$?
@@ -309,7 +309,7 @@ output=$(validate_config) || rc=$?
 assert_eq "DRY_RUN=1 skips block device check" "0" "${rc}"
 
 echo ""
-echo "=== Forgejo #27: the gate on entry points that skip the summary ==="
+echo "=== void#27: the gate on entry points that skip the summary ==="
 
 # validate_config gained a mode argument. "resume" drops ONLY the account
 # fields, which an inferred config cannot recover; everything else still bites.
@@ -362,7 +362,7 @@ echo "=== …and the gate runs BEFORE anything touches the disk ==="
 # first two disk-touching steps of screen_progress so they leave a trace, then
 # check the trace. A mutation that drops validate_config_gate from progress.sh
 # turns the first assertion red.
-TRACE="${TMPDIR:-/tmp}/void-test-validate-trace.$$"
+TRACE="${TMPDIR:-/tmp}/slackware-test-validate-trace.$$"
 
 _run_progress_with_stubs() {
     # Subshell: validate_config_gate dies via exit, and the positive case bails
@@ -447,14 +447,14 @@ assert_contains "…naming the field" "LUKS_PARTITION is empty" "${output}"
 clear_config
 set_valid_config
 export DRY_RUN=0
-export PARTITION_SCHEME="dual-boot" ESP_PARTITION="/dev/void-test-esp" ESP_REUSE="yes"
-export LUKS_ENABLED="yes" LUKS_PARTITION="/dev/void-test-luks"
+export PARTITION_SCHEME="dual-boot" ESP_PARTITION="/dev/slackware-test-esp" ESP_REUSE="yes"
+export LUKS_ENABLED="yes" LUKS_PARTITION="/dev/slackware-test-luks"
 export ROOT_PARTITION="/dev/mapper/cryptroot"
 rc=0
 output=$(validate_config resume) || rc=$?
 assert_eq "the closed mapper node is not reported as a missing device" "" \
     "$(grep -o "ROOT_PARTITION='/dev/mapper/cryptroot'" <<< "${output}" || true)"
-assert_contains "…the raw partition underneath is checked instead" "LUKS_PARTITION='/dev/void-test-luks'" "${output}"
+assert_contains "…the raw partition underneath is checked instead" "LUKS_PARTITION='/dev/slackware-test-luks'" "${output}"
 export DRY_RUN=1
 
 # (3) GPU_VENDOR has no inference path at all, so demanding it in resume mode
@@ -471,7 +471,7 @@ assert_eq "resume still asks for GPU_VENDOR while the desktop phase is ahead" "1
 # and leave the run without a Results block — a failure that reads like a pass
 # if only the FAIL lines are scanned. So: subshell, and the stub reports back
 # through a file rather than a variable the subshell cannot export upwards.
-GPU_TRACE="${TMPDIR:-/tmp}/void-test-validate-gpu.$$"
+GPU_TRACE="${TMPDIR:-/tmp}/slackware-test-validate-gpu.$$"
 : > "${GPU_TRACE}"
 detect_gpu() { echo "called" >> "${GPU_TRACE}"; GPU_VENDOR="amd"; export GPU_VENDOR; return 0; }
 export NON_INTERACTIVE=1 MODE="resume"
@@ -544,7 +544,7 @@ echo "=== The interactive half of the gate ==="
 # Everything above runs with NON_INTERACTIVE=1, so the msgbox -> wizard ->
 # re-validate branch was never executed once. It is the branch a person meets
 # mid-recovery, which makes it the worst one to leave unexercised.
-GATE_TRACE="${TMPDIR:-/tmp}/void-test-validate-gate.$$"
+GATE_TRACE="${TMPDIR:-/tmp}/slackware-test-validate-gate.$$"
 
 _run_gate_interactive() {
     # $1 — answer to "open the wizard?" (0 = yes), $2 — does the wizard fix it?

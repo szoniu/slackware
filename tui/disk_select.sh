@@ -35,7 +35,7 @@ _get_partition_info_for_dialog() {
     done < <(lsblk -lno NAME,SIZE,FSTYPE,LABEL "${disk}" 2>/dev/null | tail -n +2)
 }
 
-# _shrink_wizard — Interactive wizard for shrinking a partition to make room for Void
+# _shrink_wizard — Interactive wizard for shrinking a partition to make room for Slackware
 # Sets: SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
 # Returns: TUI_NEXT on success, TUI_BACK on cancel
 _shrink_wizard() {
@@ -43,7 +43,7 @@ _shrink_wizard() {
 
     # Step 1: Warning about backup
     dialog_msgbox "No Free Space" \
-        "There is not enough free space on ${disk} to create a Void partition.\n\n\
+        "There is not enough free space on ${disk} to create a Slackware partition.\n\n\
 To proceed, an existing partition must be shrunk.\n\n\
 !!! IMPORTANT: BACK UP YOUR DATA FIRST !!!\n\n\
 Shrinking a partition carries a risk of data loss.\n\
@@ -137,7 +137,7 @@ Make sure you have a full backup before continuing." || true
         if [[ ${has_macos_fs} -eq 0 && ${has_bitlocker_fs} -eq 1 ]]; then
             dialog_msgbox "Cannot Shrink a BitLocker Partition" \
                 "${disk} holds a BitLocker-ENCRYPTED Windows partition and\n\
-there is not enough free space for Void.\n\n\
+there is not enough free space for Slackware.\n\n\
 No Linux tool can resize an encrypted volume — ntfsresize\n\
 sees ciphertext, not a filesystem.\n\n\
 Do this instead, in Windows:\n\
@@ -155,7 +155,7 @@ IMPORTANT: back up your recovery key before repartitioning."
         if [[ ${has_macos_fs} -eq 1 ]]; then
             dialog_msgbox "Cannot Shrink macOS Partition" \
                 "${disk} holds an APFS/HFS+ (macOS) partition and there is not\n\
-enough free space for Void.\n\n\
+enough free space for Slackware.\n\n\
 APFS CANNOT be resized from Linux — no tool exists.\n\n\
 Do this instead:\n\
   1. Reboot into macOS\n\
@@ -229,7 +229,7 @@ Failure to do so may cause data loss." || true
 Total: ${total_mib} MiB\n\
 Used:  ${used_mib} MiB\n\
 Minimum (used + 1 GiB safety): ${min_part_size} MiB\n\n\
-There is not enough room to free space for Void."
+There is not enough room to free space for Slackware."
         return "${TUI_BACK}"
     fi
 
@@ -241,20 +241,20 @@ There is not enough room to free space for Void."
         default_void=$(( max_void_mib / 2 ))
     fi
     # Clamp to minimum
-    if [[ ${default_void} -lt ${VOID_MIN_SIZE_MIB} ]]; then
-        default_void=${VOID_MIN_SIZE_MIB}
+    if [[ ${default_void} -lt ${MIN_DISK_MIB} ]]; then
+        default_void=${MIN_DISK_MIB}
     fi
 
-    # Step 6: Ask for Void size
+    # Step 6: Ask for Slackware size
     local void_size_mib
     while true; do
-        void_size_mib=$(dialog_inputbox "Space for Void (MiB)" \
-            "How much space to free for Void?\n\n\
+        void_size_mib=$(dialog_inputbox "Space for Slackware (MiB)" \
+            "How much space to free for Slackware?\n\n\
 Partition: ${selected_part} (${selected_fstype})\n\
 Total:     ${total_mib} MiB\n\
 Used:      ${used_mib} MiB\n\
 Maximum:   ${max_void_mib} MiB\n\
-Minimum:   ${VOID_MIN_SIZE_MIB} MiB (10 GiB)\n\n\
+Minimum:   ${MIN_DISK_MIB} MiB (10 GiB)\n\n\
 Enter size in MiB:" \
             "${default_void}") || return "${TUI_BACK}"
 
@@ -264,9 +264,9 @@ Enter size in MiB:" \
             continue
         fi
 
-        if [[ ${void_size_mib} -lt ${VOID_MIN_SIZE_MIB} ]]; then
+        if [[ ${void_size_mib} -lt ${MIN_DISK_MIB} ]]; then
             dialog_msgbox "Too Small" \
-                "Minimum size for Void is ${VOID_MIN_SIZE_MIB} MiB (10 GiB)." || true
+                "Minimum size for Slackware is ${MIN_DISK_MIB} MiB (10 GiB)." || true
             continue
         fi
 
@@ -288,7 +288,7 @@ Enter size in MiB:" \
   Partition:    ${selected_part} (${selected_fstype})\n\
   Current size: ${total_mib} MiB\n\
   New size:     ${new_part_size} MiB\n\
-  Freed space:  ${void_size_mib} MiB (for Void)\n\n\
+  Freed space:  ${void_size_mib} MiB (for Slackware)\n\n\
 Proceed with shrink?" \
         || return "${TUI_BACK}"
 
@@ -421,7 +421,7 @@ Type ERASE in the next dialog to confirm."
                     # "Create new" — check free space, launch shrink wizard if needed
                     local free_mib
                     free_mib=$(disk_get_free_space_mib "${TARGET_DISK}")
-                    if [[ ${free_mib} -lt ${VOID_MIN_SIZE_MIB} ]]; then
+                    if [[ ${free_mib} -lt ${MIN_DISK_MIB} ]]; then
                         _shrink_wizard "${TARGET_DISK}" "${ESP_PARTITION}" \
                             || return "${TUI_BACK}"
                     fi
@@ -480,7 +480,7 @@ Required partitions:\n\
 After partitioning, type 'exit' to return.\n\
 You will then be asked to specify partition paths."
 
-            PS1="(void-partition) \w \$ " bash --norc --noprofile || true
+            PS1="(slackware-partition) \w \$ " bash --norc --noprofile || true
 
             ESP_PARTITION=$(dialog_inputbox "ESP Partition" \
                 "Enter the path to the ESP partition:" \

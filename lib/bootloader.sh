@@ -27,7 +27,7 @@ bootloader_install() {
 
     # Install GRUB to ESP
     local grub_target="/boot/efi"
-    local grub_id="Void"
+    local grub_id="Slackware"
 
     # Apple firmware rebuilds its boot list from its own bless database and
     # does not reliably persist UEFI NVRAM entries, so a normal grub-install
@@ -138,7 +138,7 @@ _configure_grub() {
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
-GRUB_DISTRIBUTOR="Void"
+GRUB_DISTRIBUTOR="Slackware"
 
 GRUB_CMDLINE_LINUX_DEFAULT="${default_params}"
 GRUB_CMDLINE_LINUX="${extra_params}${luks_params:+${extra_params:+ }${luks_params}}"
@@ -349,11 +349,11 @@ _verify_efi_entries() {
 
     elog "EFI boot entries:\n${efi_output}"
 
-    # Check for Void entry
-    if ! echo "${efi_output}" | grep -qi 'void'; then
-        ewarn "No Void EFI boot entry found — boot may fail"
+    # Check for Slackware entry
+    if ! echo "${efi_output}" | grep -qi 'slackware'; then
+        ewarn "No Slackware EFI boot entry found — boot may fail"
     else
-        einfo "Void EFI boot entry present"
+        einfo "Slackware EFI boot entry present"
     fi
 
     # Check for Windows Boot Manager if Windows was detected

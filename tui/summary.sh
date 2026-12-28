@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tui/summary.sh — Full summary + confirmation + countdown for Void Linux
+# tui/summary.sh — Full summary + confirmation + countdown for Slackware
 source "${LIB_DIR}/protection.sh"
 
 screen_summary() {
@@ -22,7 +22,7 @@ screen_summary() {
     [[ -n "${SWAP_SIZE_MIB:-}" ]] && summary+=" (${SWAP_SIZE_MIB} MiB)"
     summary+="\n"
     summary+="\n"
-    summary+="Hostname:     ${HOSTNAME:-void}\n"
+    summary+="Hostname:     ${HOSTNAME:-slackware}\n"
     summary+="Mirror:       ${MIRROR_URL:-auto}\n"
     summary+="Timezone:     ${TIMEZONE:-UTC}\n"
     summary+="Locale:       ${LOCALE:-en_US.UTF-8}\n"

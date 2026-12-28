@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# mirrors.sh — Void Linux mirror list
+# mirrors.sh — Slackware mirror list
 source "${LIB_DIR}/protection.sh"
 
-# Void Linux mirrors
+# Slackware mirrors
 # Format: URL
-readonly -a VOID_MIRRORS=(
-    "https://repo-default.voidlinux.org"
-    "https://repo-fi.voidlinux.org"
-    "https://repo-de.voidlinux.org"
-    "https://repo-us.voidlinux.org"
+readonly -a SLACKWARE_MIRRORS=(
+    "https://repo-default.slackware.com"
+    "https://repo-fi.slackware.com"
+    "https://repo-de.slackware.com"
+    "https://repo-us.slackware.com"
     "https://mirrors.servercentral.com/voidlinux"
     "https://void.sakamoto.pl"
     "https://mirror.clarkson.edu/voidlinux"
@@ -22,7 +22,7 @@ readonly -a VOID_MIRRORS=(
 # get_mirror_list_for_dialog — Return mirror list formatted for dialog menu
 get_mirror_list_for_dialog() {
     local url
-    for url in "${VOID_MIRRORS[@]}"; do
+    for url in "${SLACKWARE_MIRRORS[@]}"; do
         local label
         case "${url}" in
             *repo-default*) label="Default (auto)" ;;

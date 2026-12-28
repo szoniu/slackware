@@ -140,7 +140,7 @@ _screen_luks_prompt() {
         return 0
     fi
 
-    # Void's live ISO ships cryptsetup in every flavour, but the installer
+    # Slackware's live ISO ships cryptsetup in every flavour, but the installer
     # also runs from other live media.
     if [[ "${DRY_RUN:-0}" != "1" ]] && ! command -v cryptsetup >/dev/null 2>&1; then
         LUKS_ENABLED="no"
@@ -193,7 +193,7 @@ _luks_discards_off() {
     return 0
 }
 
-# _screen_luks_discards_prompt — TRIM on the encrypted root (Forgejo #25).
+# _screen_luks_discards_prompt — TRIM on the encrypted root (void#25).
 #
 # dm-crypt does not pass discard through unless the mapping is opened with
 # allow-discards, so on an encrypted install the weekly fstrim job trims

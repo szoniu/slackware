@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gpu_database.sh — GPU vendor detection and NVIDIA generation database for Void Linux
+# gpu_database.sh — GPU vendor detection and NVIDIA generation database for Slackware
 source "${LIB_DIR}/protection.sh"
 
 # PCI Vendor IDs
@@ -67,7 +67,7 @@ nvidia_prefers_open_kernel() {
 # Usage: get_gpu_recommendation <vendor_id> <device_id>
 # Prints: "driver_package|use_open_kernel(yes/no)"
 #
-# Void driver packages:
+# Slackware driver packages:
 #   nvidia  — proprietary NVIDIA driver (from nonfree repo)
 #   mesa-dri — Mesa DRI drivers for AMD/Intel (already in base)
 get_gpu_recommendation() {

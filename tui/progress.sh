@@ -91,7 +91,7 @@ screen_progress() {
     # can touch the disk (LUKS unlock, early mount, then the phases), and the
     # entry points that reach screen_progress directly — `--install` and the
     # inferred `--resume` — never pass the summary screen, so this is their
-    # only validation (Forgejo #27).
+    # only validation (void#27).
     validate_config_gate
 
     # Mount filesystems early so checkpoint validation can inspect target disk
@@ -172,7 +172,7 @@ screen_progress() {
     exec 4>&-
 
     local complete_msg=""
-    complete_msg+="Void Linux has been successfully installed!\n\n"
+    complete_msg+="Slackware has been successfully installed!\n\n"
     complete_msg+="You can now reboot into your new system.\n"
     complete_msg+="Remember to remove the installation media.\n"
 
@@ -201,7 +201,7 @@ _run_chroot_with_live_output() {
 
     clear 2>/dev/null || true
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
-    echo -e "\033[1;37m  Void Linux TUI Installer — Installing system                    \033[0m"
+    echo -e "\033[1;37m  Slackware TUI Installer — Installing system                    \033[0m"
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
     echo -e "\033[0;33m  Live output below. This may take a while.                       \033[0m"
     echo -e "\033[0;33m  Full log: ${LOG_FILE}                    \033[0m"
@@ -268,7 +268,7 @@ _show_phase_status() {
         fi
     done
 
-    dialog_infobox "Installing Void Linux  [${current}/${total}]" \
+    dialog_infobox "Installing Slackware  [${current}/${total}]" \
         "${bar}\n\n${desc}...\n\nPlease wait. See ${LOG_FILE} for details."
 }
 
@@ -286,12 +286,12 @@ _execute_phase() {
             preflight_checks
             ;;
         disks)
-            # Resume onto a disk that already holds a Void install but lost its
+            # Resume onto a disk that already holds a Slackware install but lost its
             # 'disks' checkpoint: repartitioning here would wipe it. Refuse the
             # destructive plan, mount what is there, carry on.
             if [[ "${MODE:-}" == "resume" ]] && _resume_target_has_system; then
                 ewarn "Resume: ${ROOT_PARTITION:-${RESUME_FOUND_PARTITION:-?}} already holds an"
-                ewarn "installed Void system but the 'disks' checkpoint is missing."
+                ewarn "installed Slackware system but the 'disks' checkpoint is missing."
                 ewarn "Refusing to reformat — mounting the existing system instead."
             else
                 disk_execute_plan

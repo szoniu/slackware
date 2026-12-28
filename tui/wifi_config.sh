@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tui/wifi_config.sh — Wi-Fi setup on the live medium (Forgejo issue #11).
+# tui/wifi_config.sh — Wi-Fi setup on the live medium (void#11).
 #
 # Needed because machines like the 12" MacBook have a single USB-C port and no
 # ethernet at all: without Wi-Fi the installer cannot fetch the ROOTFS, let
@@ -7,7 +7,7 @@
 # wired setups never see it.
 #
 # Two backends, picked at runtime:
-#   - NetworkManager, when the live medium runs it (every desktop-flavour Void
+#   - NetworkManager, when the live medium runs it (every desktop-flavour Slackware
 #     ISO: xfce, gnome, kde...). Fighting NM with a hand-started wpa_supplicant
 #     breaks the link instead of creating one, so there we write a keyfile and
 #     let NM bring it up.
@@ -21,7 +21,7 @@
 source "${LIB_DIR}/protection.sh"
 
 # Where the NetworkManager profile is staged for the installed system.
-: "${WIFI_PROFILE_STAGE:=/tmp/void-installer-wifi.nmconnection}"
+: "${WIFI_PROFILE_STAGE:=/tmp/slackware-installer-wifi.nmconnection}"
 
 screen_wifi_config() {
     # Already online (ethernet, tethering, or a previous pass) — nothing to do.
@@ -100,7 +100,7 @@ WPA passphrases must be 8-63 characters."
             "Could not connect to \"${ssid}\".\n\n\
 Common causes: wrong passphrase, 5 GHz-only network the\n\
 card's firmware does not support, or a captive portal.\n\n\
-Log: ${LOG_FILE:-/tmp/void-installer.log}"
+Log: ${LOG_FILE:-/tmp/slackware-installer.log}"
         return "${TUI_BACK}"
     fi
 
@@ -198,7 +198,7 @@ _wifi_connect() {
         return $?
     fi
 
-    local conf="/tmp/void-installer-wpa-${iface}.conf"
+    local conf="/tmp/slackware-installer-wpa-${iface}.conf"
     local old_umask
     old_umask=$(umask)
     umask 077
@@ -267,7 +267,7 @@ _wifi_stage_nm_profile() {
 }
 
 # _wifi_nm_active — True when NetworkManager is running on the live medium.
-# Desktop-flavour Void ISOs (xfce, gnome, kde, ...) enable it by default; the
+# Desktop-flavour Slackware ISOs (xfce, gnome, kde, ...) enable it by default; the
 # base flavour does not ship it at all.
 _wifi_nm_active() {
     command -v nmcli >/dev/null 2>&1 || return 1

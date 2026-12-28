@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# tests/test_hardware.sh — Test GPU database with mock data (no CPU march for Void)
+# tests/test_hardware.sh — Test GPU database with mock data (no CPU march for Slackware)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-hardware.log"
+export LOG_FILE="/tmp/slackware-test-hardware.log"
 : > "${LOG_FILE}"
 
 source "${LIB_DIR}/constants.sh"
@@ -53,7 +53,7 @@ nvidia_prefers_open_kernel "1e82" && result="yes" || result="no"
 assert_eq "Turing doesn't prefer open kernel" "no" "${result}"
 
 echo ""
-echo "=== Test: GPU Recommendation (Void packages — 2-field output) ==="
+echo "=== Test: GPU Recommendation (Slackware packages — 2-field output) ==="
 
 # NVIDIA → "nvidia|use_open"
 rec=$(get_gpu_recommendation "10de" "2704")

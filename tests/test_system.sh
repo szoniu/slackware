@@ -11,10 +11,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-export _VOID_INSTALLER=1
+export _SLACKWARE_INSTALLER=1
 export LIB_DIR="${SCRIPT_DIR}/lib"
 export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/void-test-system.log"
+export LOG_FILE="/tmp/slackware-test-system.log"
 export DRY_RUN=1
 export NON_INTERACTIVE=1
 : > "${LOG_FILE}"
@@ -61,7 +61,7 @@ assert_false() {
     fi
 }
 
-TMP_ROOT=$(mktemp -d /tmp/void-test-system.XXXXXX)
+TMP_ROOT=$(mktemp -d /tmp/slackware-test-system.XXXXXX)
 cleanup() { rm -rf "${TMP_ROOT}"; }
 trap cleanup EXIT
 
@@ -80,7 +80,7 @@ assert_true "service linked into /var/service when it exists" \
 root2="${TMP_ROOT}/dangling"
 mkdir -p "${root2}/etc/sv/zramen" "${root2}/var"
 # The link target must be resolved INSIDE the fake root, not against the host:
-# on an actual Void box /etc/runit/runsvdir/current exists, the fallback branch
+# on an actual Slackware box /etc/runit/runsvdir/current exists, the fallback branch
 # would never run and this assertion would silently invert — on the one platform
 # where anyone would really verify this code.
 ln -s "${root2}/etc/runit/runsvdir/current" "${root2}/var/service"
@@ -169,7 +169,7 @@ done
 echo ""
 echo "=== _configure_sudo_wheel: drop-in, verified, not a blind sed ==="
 
-# Case 1: normal Void layout — /etc/sudoers pulls in the directory.
+# Case 1: normal Slackware layout — /etc/sudoers pulls in the directory.
 sroot1="${TMP_ROOT}/sudo-ok"
 mkdir -p "${sroot1}/etc"
 printf 'Defaults env_reset\n#includedir /etc/sudoers.d\n' > "${sroot1}/etc/sudoers"
@@ -265,7 +265,7 @@ assert_true "runs after run_chroot_phase (hook keeps DNS)" test "${drop_line}" -
 assert_true "runs before chroot_teardown (target still mounted)" test "${drop_line}" -lt "${tear_line}"
 
 echo ""
-echo "=== setup_periodic_trim: runit has no fstrim.timer (Forgejo #23) ==="
+echo "=== setup_periodic_trim: runit has no fstrim.timer (void#23) ==="
 
 # Stub the two things that would touch the real system. _ensure_cronie is
 # exercised separately below; here we only care about the cron job itself.
@@ -348,7 +348,7 @@ assert_true "...and is told it will not trim the encrypted root" \
 assert_true "...and specifically that it will NOT trim it" \
     grep -q 'NOT trim' <<< "${luks_out}"
 
-# With discard allowed (Forgejo #25) the same install DOES trim the root, so
+# With discard allowed (void#25) the same install DOES trim the root, so
 # the warning must go — repeating it would send the user chasing a setting
 # they already made.
 troot5b="${TMP_ROOT}/trim-luks-discard"
@@ -386,7 +386,7 @@ source "${LIB_DIR}/system.sh"
 # because printf/>> are builtins, they work with an empty PATH.
 _cronie_log="${TMP_ROOT}/cronie.log"
 
-# Presence is detected by the SERVICE DIRECTORY, not a `crond` binary: Void ships
+# Presence is detected by the SERVICE DIRECTORY, not a `crond` binary: Slackware ships
 # the daemon as /usr/bin/cronie-crond and creates `crond` through
 # xbps-alternatives at configure time, so `command -v crond` is false in a chroot
 # where the package is installed but not yet reconfigured — and true on a live
@@ -424,8 +424,8 @@ _XBPS_RC=0
 assert_false "failed cronie install does not enable a service that is not there" \
     grep -q '^enabled:' "${_cronie_log}"
 
-# anacron gate: /etc/cron.weekly on Void is driven by anacron, whose 0anacron
-# skips everything on battery unless this is set — and Void ships the line
+# anacron gate: /etc/cron.weekly on Slackware is driven by anacron, whose 0anacron
+# skips everything on battery unless this is set — and Slackware ships the line
 # commented out. On a laptop installer that is a silent no-op.
 aroot="${TMP_ROOT}/anacron-commented"
 mkdir -p "${aroot}/etc/default"
@@ -479,7 +479,7 @@ assert_true "and the TRIM path does too" \
     grep -q '_ensure_cronie' <<< "$(declare -f setup_periodic_trim)"
 
 echo ""
-echo "=== console font: FONT= in /etc/rc.conf (Forgejo #21) ==="
+echo "=== console font: FONT= in /etc/rc.conf (void#21) ==="
 
 # Stub the COMMAND, not try(): asserting on the description passed to try() would
 # pass for any command at all. This also mirrors the real code, which no longer
