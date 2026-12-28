@@ -11,6 +11,8 @@ readonly CONFIG_ON_TARGET="${TARGET_STATE_DIR}/config"
 RESUME_FOUND_PARTITION=""
 RESUME_FOUND_FSTYPE=""
 RESUME_HAS_CONFIG=0
+# Encrypted partitions that nobody could look into
+RESUME_LOCKED=""
 
 # _mount_installed_root — Mount the root of an installed system read-only
 #
@@ -75,23 +77,18 @@ _copy_resume_data() {
 
     RESUME_HAS_CONFIG=0
     if [[ -f "${root}${CONFIG_ON_TARGET}" ]]; then
-        # The file carries password hashes; chmod covers a pre-existing one.
+        # It carries password hashes. A new file, never one that is already there:
+        # that could belong to somebody else, or be a link to another place.
+        rm -f "${CONFIG_FILE}"
         ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
-        chmod 600 "${CONFIG_FILE}"
         RESUME_HAS_CONFIG=1
     fi
     return 0
 }
 
-# try_resume_from_disk — Scan all partitions for resume data (checkpoints + config)
-# Returns: 0 = config + checkpoints found, 1 = only checkpoints, 2 = nothing found
-try_resume_from_disk() {
-    RESUME_FOUND_PARTITION=""
-    RESUME_FOUND_FSTYPE=""
-    RESUME_HAS_CONFIG=0
-
-    einfo "Scanning partitions for previous installation data..."
-
+# _scan_filesystems [device] — Look at every filesystem the kernel can see now,
+# or only at those on this device
+_scan_filesystems() {
     local part fstype
     while IFS=' ' read -r part fstype; do
         case "${fstype}" in
@@ -101,13 +98,67 @@ try_resume_from_disk() {
         if with_installed_root "${part}" "${fstype}" _copy_resume_data; then
             RESUME_FOUND_PARTITION="${part}"
             RESUME_FOUND_FSTYPE="${fstype}"
-            break
+            return 0
         fi
+    done < <(lsblk -lno PATH,FSTYPE "$@" 2>/dev/null || true)
+    return 1
+}
+
+# _closed_luks_partitions — LUKS containers nobody has opened yet
+_closed_luks_partitions() {
+    local part fstype
+    while IFS=' ' read -r part fstype; do
+        [[ "${fstype}" == "crypto_LUKS" ]] || continue
+        if lsblk -lno TYPE "${part}" 2>/dev/null | grep -x 'crypt' >/dev/null; then continue; fi
+        echo "${part}"
     done < <(lsblk -lno PATH,FSTYPE 2>/dev/null || true)
+}
+
+# resume_open_luks — Unlock closed containers one by one and look inside (void#44)
+#
+# A closed container is all a reboot leaves of an encrypted installation. "Not
+# here" is said only about containers that were really opened; the others end up
+# in RESUME_LOCKED. The right one stays open, the rest is closed again.
+resume_open_luks() {
+    local part
+    local -a parts=()
+    readarray -t parts < <(_closed_luks_partitions)
+    for part in "${parts[@]}"; do
+        [[ -n "${part}" ]] || continue
+        if ! _resume_unlock "${part}"; then
+            RESUME_LOCKED+="${RESUME_LOCKED:+ }${part}"
+            continue
+        fi
+        if _scan_filesystems "${part}"; then return 0; fi
+        luks_close
+    done
+    return 1
+}
+
+# _resume_unlock <partition> — ask, open, wait until lsblk knows what is inside
+_resume_unlock() {
+    LUKS_ENABLED=yes LUKS_PARTITION="$1" luks_open_for_resume \
+        "$1 is encrypted. If the interrupted installation is on it,\nenter its passphrase. Cancel = leave it alone." || return 1
+    udevadm settle --timeout=5 >/dev/null 2>&1 || true
+}
+
+# try_resume_from_disk — Scan all partitions for resume data (checkpoints + config)
+# Returns: 0 = config + checkpoints found, 1 = only checkpoints, 2 = nothing found,
+#          3 = nothing found, but some encrypted partitions stayed locked
+try_resume_from_disk() {
+    RESUME_FOUND_PARTITION=""
+    RESUME_FOUND_FSTYPE=""
+    RESUME_HAS_CONFIG=0
+    RESUME_LOCKED=""
+
+    einfo "Scanning partitions for previous installation data..."
+
+    _scan_filesystems || resume_open_luks || true
     export RESUME_FOUND_PARTITION RESUME_FOUND_FSTYPE RESUME_HAS_CONFIG
 
     if [[ -z "${RESUME_FOUND_PARTITION}" ]]; then
         ewarn "No previous installation data found on any partition"
+        if [[ -n "${RESUME_LOCKED}" ]]; then return 3; fi
         return 2
     fi
     if [[ ${RESUME_HAS_CONFIG} -eq 0 ]]; then

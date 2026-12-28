@@ -36,17 +36,31 @@ for mode in "" --install --resume "--install --force --non-interactive"; do
     assert_contains "…mówi, czego brakuje i w którym etapie" "desktop_install (desktop, stage 4)" "${out}"
     assert_not_contains "…nie zaczyna żadnej fazy" "Phase:" "${out}"
 done
-# Mały zestaw bez migawek i LUKS ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
+# Mały zestaw bez migawek ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
 cp "${T}/run.conf" "${T}/pelny.conf"
 _brama() { cp "${T}/pelny.conf" "${T}/run.conf"; printf '%s\n' "PACKAGE_SET='minimal'" "$@" >> "${T}/run.conf"
            _run --install --non-interactive || true; }
 out=$(_brama)
 assert_not_contains "mały zestaw przechodzi przez bramkę" "NOT finished yet" "${out}"
 assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not exist" "${out}"
-assert_contains "LUKS bez kodu etapu 2: odmowa" "(luks, stage 2)" "$(_brama "LUKS_ENABLED='yes'")"
+assert_not_contains "…z LUKS też" "NOT finished yet" "$(_brama "LUKS_ENABLED='yes'")"
 assert_contains "migawki bez kodu etapu 3: odmowa" "snapshots_setup (snapshots, stage 3)" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
 cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
+
+echo "=== Hasło LUKS tylko z klawiatury albo ze standardowego wejścia ==="
+out=$(_run --install --passphrase-stdin 2>&1 || true)
+assert_contains "--passphrase-stdin wymaga --non-interactive" "only works together with --non-interactive" "${out}"
+# Prawdziwy install.sh, w którym zamiast main jest pytanie, co wie o haśle
+mkdir -p "${T}/kopia"; cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data,hooks} "${T}/kopia/"
+sed -i '$d' "${T}/kopia/install.sh"
+cat >> "${T}/kopia/install.sh" <<'KONIEC'
+printf '[%s] potomek:%s wejscie:%s\n' "${_LUKS_PASSPHRASE}" "$(env | grep -c _LUKS_PASSPHRASE || true)" "$(cat)"
+KONIEC
+_haslo() { _LUKS_PASSPHRASE="ze srodowiska" bash "${T}/kopia/install.sh" --install --non-interactive "$@" 2>/dev/null; }
+assert_eq "pierwsza linia wejścia; reszta przepada, potomkowie hasła nie widzą" \
+    "[ze spacja i \\ ' ] potomek:0 wejscie:" "$(printf '%s\n' "ze spacja i \\ ' " druga | _haslo --passphrase-stdin)"
+assert_eq "hasło ze środowiska jest pomijane" "[] potomek:0 wejscie:" "$(_haslo < /dev/null)"
 
 echo "=== Faza w chroocie (próba na sucho) ==="
 rc=0

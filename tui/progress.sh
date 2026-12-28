@@ -63,6 +63,8 @@ _detect_and_handle_resume() {
             die "'${ROOT_PARTITION:-unset}' with the interrupted installation cannot be mounted. Nothing was changed. To install from scratch, run ./install.sh"
         fi
         _assert_config_matches_target
+        # Here and not in the disks phase: it may have to ask for the passphrase
+        if [[ "${_KEEP_DISK}" == "1" ]]; then luks_ensure_keyfile; fi
         _validate_and_clean_checkpoints
         return 0
     fi
@@ -148,8 +150,8 @@ screen_progress() {
 
     # Ask now, while the terminal is still ours: below, stderr goes to the log,
     # and whiptail draws on stderr. The config never carries the passphrase.
-    if [[ "${LUKS_ENABLED:-no}" == "yes" && "${_KEEP_DISK}" == "0" && "${DRY_RUN:-0}" != "1" && \
-          -z "${_LUKS_PASSPHRASE:-}" ]]; then
+    if [[ "${LUKS_ENABLED:-no}" == "yes" && "${_KEEP_DISK}" == "0" && "${DRY_RUN:-0}" != "1" ]] && \
+       [[ -z "${_LUKS_PASSPHRASE:-}" || "${NON_INTERACTIVE:-0}" == "1" ]]; then
         luks_prompt_passphrase || die "Encryption is on, but no passphrase was given. Nothing was changed."
     fi
 
@@ -293,6 +295,7 @@ _execute_phase() {
                 disk_execute_plan
             fi
             mount_filesystems
+            if [[ "${_KEEP_DISK}" != "1" ]]; then luks_ensure_keyfile; fi
             checkpoint_migrate_to_target
             _save_config_to_target
             ;;

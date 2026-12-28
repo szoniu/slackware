@@ -13,11 +13,11 @@
 #
 # The two-passphrase problem: GRUB asks once to read /boot, then the initrd asks
 # again to mount root. A keyfile embedded in the initrd removes the second
-# prompt. That is only safe because the initrd itself sits on the encrypted root.
+# prompt. That is only safe because the initrd itself sits on the encrypted root
+# and only root can read it; both are checked, not assumed.
 #
 # Only writes configuration. The initrd is built once, in its own phase, after
-# all of this is in place. Stage 2 of docs/plan.md tests it against geninitrd
-# and rc.luks; until then nothing here has booted a Slackware.
+# all of this is in place. What was measured on real starts: docs/luks.md.
 source "${LIB_DIR}/protection.sh"
 
 # Overridable so the writers can be exercised outside a real chroot.
@@ -30,8 +30,8 @@ luks_configure_system() {
 
     einfo "Configuring LUKS support in the installed system..."
 
-    # The keyfile first: crypttab names it only if it is really there
-    _luks_install_keyfile
+    # The key first: crypttab names it only if it is there and fits
+    _luks_check_keyfile
     _luks_write_crypttab
     _luks_write_dracut_conf
 
@@ -148,18 +148,50 @@ _luks_write_crypttab() {
     einfo "  /etc/crypttab: ${name} -> UUID=${luks_uuid} (key: ${keyfile_field}, opts: ${options})"
 }
 
-# _luks_install_keyfile — Move the staged keyfile into the target system.
-_luks_install_keyfile() {
-    [[ -f "${LUKS_KEYFILE_STAGE}" ]] || {
-        einfo "  No keyfile staged - the passphrase will be asked twice at boot"
+# _luks_check_keyfile — May the key go into the initrd?
+#
+# luks_ensure_keyfile (lib/disk.sh) has put it here. In the initrd it lies in
+# /boot, so /boot outside the container would hand it to anyone with the disk.
+_luks_check_keyfile() {
+    if [[ ! -e "${LUKS_KEYFILE_TARGET}" ]]; then
+        record_problem "There is no key for the initrd - the passphrase will be asked twice at every start"
         return 0
-    }
+    fi
+    on_luks_container "${LUKS_KEYFILE_TARGET%/*}" || \
+        die "${LUKS_KEYFILE_TARGET%/*} is not on the encrypted partition - refusing to put its key into the initrd"
+    chown 0:0 "${LUKS_KEYFILE_TARGET}" && chmod 000 "${LUKS_KEYFILE_TARGET}" || \
+        die "Cannot restrict ${LUKS_KEYFILE_TARGET} to root"
+    if ! cryptsetup open --test-passphrase --key-file "${LUKS_KEYFILE_TARGET}" "${LUKS_PARTITION}" 2>/dev/null; then
+        rm -f "${LUKS_KEYFILE_TARGET}"
+        record_problem "The key for the initrd does not open ${LUKS_PARTITION} - the passphrase will be asked twice at every start"
+    fi
+    return 0
+}
 
-    install -m 000 "${LUKS_KEYFILE_STAGE}" "${LUKS_KEYFILE_TARGET}" \
-        || { ewarn "Could not install LUKS keyfile"; return 0; }
+# luks_check_initrd <image> <output of lsinitrd> — can it open the root, and is
+# the key inside it safe? Runs for every initrd the installer builds.
+luks_check_initrd() {
+    local image="$1" list="$2" item
+    [[ "${LUKS_ENABLED:-no}" == "yes" ]] || return 0
 
-    shred -u "${LUKS_KEYFILE_STAGE}" 2>/dev/null || rm -f "${LUKS_KEYFILE_STAGE}"
-    einfo "  Keyfile installed at ${LUKS_KEYFILE_TARGET} (mode 000, on encrypted root)"
+    # The key is in it, so only root may read it. dracut writes it that way; this
+    # is about the day it does not.
+    chown 0:0 "${image}" && chmod 600 "${image}" || return 1
+    if [[ "$(command ls -ld "${image}" | cut -c5-10)" != "------" ]]; then
+        eerror "${image} can be read by other users, and it holds the key to the disk"
+        return 1
+    fi
+
+    for item in 'sbin/cryptroot-ask' 'sbin/cryptsetup' 'etc/crypttab'; do
+        if ! grep -qE " (usr/)?${item}( |\$)" <<< "${list}"; then
+            eerror "${image} has no ${item} - it could not open the encrypted root"
+            return 1
+        fi
+    done
+    if [[ -f "${LUKS_KEYFILE_TARGET}" ]] && ! grep -qF " ${LUKS_KEYFILE_TARGET#/}" <<< "${list}"; then
+        eerror "${image} does not contain ${LUKS_KEYFILE_TARGET} - the passphrase would be asked twice"
+        return 1
+    fi
 }
 
 # _luks_write_dracut_conf — Pull the crypt module and the keyfile into every

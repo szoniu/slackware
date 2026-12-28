@@ -17,9 +17,14 @@ readonly INSTALLER_NAME="Slackware TUI Installer"
 : "${SKIPPED_LOG:=/tmp/slackware-installer-skipped.log}"
 # device-mapper name for the LUKS container (/dev/mapper/<name>)
 : "${LUKS_NAME:=cryptroot}"
-# Keyfile staged by the outer process, installed into the target by lib/luks.sh
-: "${LUKS_KEYFILE_STAGE:=/tmp/slackware-installer-luks.key}"
+# Random key in the second slot of the container: it spares the second question
+# for the passphrase. A path on the installed system; the key is created right
+# there, on the encrypted root, and never exists anywhere else.
 : "${LUKS_KEYFILE_TARGET:=/boot/luks-keyfile}"
+# How the container is made. GRUB has to open it, so the default is the first of
+# these that started a powered-off machine (docs/luks.md).
+readonly -a LUKS_VARIANTS=(luks2-argon2id luks2-pbkdf2 luks1)
+readonly LUKS_VARIANT_DEFAULT="luks2-argon2id"
 # CHECKPOINT_DIR is where THIS process keeps its checkpoints; the SUFFIX is
 # their place on the target disk, relative to its root. Inside the chroot the
 # two are the same path — install.sh sets that explicitly, because the outer
@@ -165,6 +170,7 @@ readonly -a CONFIG_VARS=(
     SENSORS_DETECTED
     WEBCAM_DETECTED
     LUKS_ENABLED
+    LUKS_VARIANT
     LUKS_NAME
     LUKS_PARTITION
     LUKS_ALLOW_DISCARDS

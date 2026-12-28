@@ -151,7 +151,12 @@ DRY_RUN=0
 FORCE=0
 NON_INTERACTIVE=0
 CONFIG_GIVEN=0
+PASSPHRASE_STDIN=0
 export DRY_RUN FORCE NON_INTERACTIVE
+# Only from the keyboard or --passphrase-stdin. One inherited from the environment
+# would be passed on to every program the installer starts.
+unset _LUKS_PASSPHRASE
+_LUKS_PASSPHRASE=""
 
 usage() {
     cat <<'EOF'
@@ -172,6 +177,8 @@ Options:
   --dry-run       Simulate installation without destructive operations
   --force         Continue past failed prerequisite checks
   --non-interactive  Abort on any error (no recovery menu)
+  --passphrase-stdin  With --non-interactive: read the LUKS passphrase from the
+                  first line of standard input
   --help          Show this help message
 EOF
 }
@@ -214,6 +221,10 @@ while [[ $# -gt 0 ]]; do
             NON_INTERACTIVE=1
             shift
             ;;
+        --passphrase-stdin)
+            PASSPHRASE_STDIN=1
+            shift
+            ;;
         --help|-h)
             usage
             exit 0
@@ -229,6 +240,13 @@ done
 if [[ "${MODE}" == "resume" && ${CONFIG_GIVEN} -eq 1 ]]; then
     # --resume writes the config it finds on the disk to CONFIG_FILE
     die "--resume reads the configuration from the disk; it cannot be combined with --config"
+fi
+
+if [[ ${PASSPHRASE_STDIN} -eq 1 ]]; then
+    [[ "${NON_INTERACTIVE}" == "1" ]] || die "--passphrase-stdin only works together with --non-interactive"
+    IFS= read -r _LUKS_PASSPHRASE || true
+    # Nothing started later may read what is left of it
+    exec < /dev/null
 fi
 
 # --- Main functions ---
@@ -432,8 +450,8 @@ run_post_install() {
 
     unmount_filesystems
 
-    # Keys that are on the installed system now; the live copy has no more use
-    rm -f "${LUKS_KEYFILE_STAGE}" "${WIFI_PROFILE_STAGE}"
+    # It is on the installed system now; the live copy has no more use
+    rm -f "${WIFI_PROFILE_STAGE}"
 
     if [[ -n "${skipped_report}" ]]; then
         ewarn "Some steps were skipped or did not work - see /var/log/slackware-installer-skipped.log on the installed system"
@@ -579,6 +597,8 @@ main() {
             ;;
         resume)
             local resume_rc=0
+            # First, because an encrypted disk needs its passphrase
+            init_dialog
             try_resume_from_disk || resume_rc=$?
 
             case ${resume_rc} in
@@ -589,7 +609,6 @@ main() {
                     rebase_on_found_partition || \
                         die "The recovered configuration does not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
                     deserialize_detected_oses
-                    init_dialog
 
                     local completed_list
                     completed_list=$(completed_checkpoints)
@@ -601,8 +620,6 @@ main() {
                     ;;
                 1)
                     # Only checkpoints, no config — try inference from partition
-                    init_dialog
-
                     local infer_rc=0
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
 
@@ -644,13 +661,17 @@ main() {
                 2)
                     # Nothing found — fall back to full mode
                     assert_phases_implemented
-                    init_dialog
                     notify "Resume: Nothing Found" \
                         "No previous installation data found on any partition.\n\nStarting full installation."
 
                     run_configuration_wizard
                     screen_progress
                     run_post_install
+                    ;;
+                3)
+                    # A new installation offered here would be a guess: the
+                    # interrupted one may well be behind the passphrase
+                    die "No interrupted installation on the unencrypted partitions, and these encrypted ones were not unlocked: ${RESUME_LOCKED}. Nothing was changed. Run --resume again with the passphrase, or ./install.sh to install from scratch."
                     ;;
             esac
             ;;

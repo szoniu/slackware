@@ -5,7 +5,7 @@
 # void miał w kodzie osobną gałąź dla testów, która omijała montowanie, więc
 # usterka w samym montowaniu była dla nich niewidoczna (void#36).
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
-load_libs constants logging utils resume config
+load_libs constants logging utils resume config disk
 DRY_RUN=0
 
 # Udawane dyski: ${T}/dev/<partycja>/ to najwyższy poziom systemu plików, więc
@@ -87,6 +87,71 @@ for x in checkpoints config; do
     ln -s "../../../podlozone" "${DEV}/sda2${TARGET_STATE_DIR}/${x}"
     assert_eq "…ani dowiązanie w środku (${x})" "2" "$(_resume)"
 done
+
+_reset; _part sda2 ext4 "" 1
+echo cudze > "${T}/cudze"; ln -s "${T}/cudze" "${CONFIG_FILE}"
+_resume >/dev/null
+assert_eq "dowiązanie czekające pod nazwą konfiguracji jest zastąpione, nie użyte" "cudze" "$(cat "${T}/cudze")"
+
+echo "=== Zamknięte kontenery LUKS (void#44) ==="
+# _luks <partycja> <hasło> [instalacja 0/1] — kontener; w środku ext4, z instalacją albo bez
+_luks() {
+    local otwarte="${PARTS}"
+    PARTS=""; _part "mapper-$1" ext4 "" 1; PARTS="${otwarte}/dev/$1 crypto_LUKS"$'\n'
+    [[ "${3:-1}" == "1" ]] || rm -rf "${DEV:?}/mapper-$1${TARGET_STATE_DIR}"
+    HASLA[$1]="$2"
+}
+declare -A HASLA=()
+# _skan <odpowiedzi na pytanie o hasło...> — kod, znaleziona partycja, nieotwarte, co zostało otwarte
+_skan() {
+    (
+        printf '%s\n' "$@" > "${T}/odpowiedzi"; : > "${T}/pytania"; : > "${T}/otwarte"
+        NON_INTERACTIVE="${BEZ_OBSLUGI:-0}" _LUKS_PASSPHRASE="${Z_WEJSCIA:-}" LUKS_NAME=cryptroot
+        dialog_passwordbox() {
+            local wpis; echo "$2" >> "${T}/pytania"
+            wpis=$(head -1 "${T}/odpowiedzi"); sed -i 1d "${T}/odpowiedzi"
+            [[ -n "${wpis}" ]] && echo "${wpis}"
+        }
+        cryptsetup() {
+            local podane cel; podane=$(cat)
+            case "$*" in
+                *--test-passphrase*) cel="${*: -1}"; [[ "${podane}" == "${HASLA[${cel##*/}]}" ]] ;;
+            esac
+        }
+        # Otwieranie wymaga prawdziwego urządzenia, więc zaślepione jest tylko ono
+        luks_open_for_resume() {
+            luks_ask_passphrase "${LUKS_PARTITION}" "$1" || return 1
+            echo "${LUKS_PARTITION##*/}" > "${T}/otwarte"
+        }
+        luks_close() { : > "${T}/otwarte"; }
+        lsblk() {
+            local ostatni="${*: -1}"
+            if [[ "$*" == *TYPE\ /dev/* && "$*" != *FSTYPE* ]]; then
+                echo part; if [[ "${ostatni##*/}" == "${JUZ_OTWARTY:-}" ]]; then echo crypt; fi
+            elif [[ "${ostatni}" == /dev/* ]]; then
+                echo "${ostatni} crypto_LUKS"; echo "/dev/mapper-${ostatni##*/} ext4"
+            else printf '%s' "${PARTS}"; fi
+        }
+        rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?
+        echo "${rc} [${RESUME_FOUND_PARTITION}] [${RESUME_LOCKED}] [$(cat "${T}/otwarte")]"
+    )
+}
+_pytan() { wc -l < "${T}/pytania" | tr -d ' '; }
+_reset; _luks sda2 "dobre haslo"
+assert_eq "dobre hasło: instalacja znaleziona, kontener zostaje otwarty" "0 [/dev/mapper-sda2] [] [sda2]" "$(_skan "dobre haslo")"
+assert_eq "dwie pomyłki, potem dobre" "0 [/dev/mapper-sda2] [] [sda2]" "$(_skan zle1 zle2 "dobre haslo")"
+assert_eq "trzy pomyłki: kod 3, nie 'nic nie ma'" "3 [] [/dev/sda2] []" "$(_skan zle1 zle2 zle3 "dobre haslo")"
+assert_eq "Cancel: kod 3" "3 [] [/dev/sda2] []" "$(_skan "")"
+assert_eq "hasło ze standardowego wejścia: bez pytań" "0 [/dev/mapper-sda2] [] [sda2] 0" "$(Z_WEJSCIA="dobre haslo" BEZ_OBSLUGI=1 _skan "") $(_pytan)"
+assert_eq "bez obsługi i bez hasła: kod 3, bez pytań" "3 [] [/dev/sda2] [] 0" "$(BEZ_OBSLUGI=1 _skan "dobre haslo") $(_pytan)"
+_reset; _luks sda2 "cudze haslo" 0; _luks sdb2 "dobre haslo"
+assert_eq "dwa kontenery: cudzy zamknięty z powrotem, szuka dalej" "0 [/dev/mapper-sdb2] [] [sdb2]" "$(_skan "cudze haslo" zle1 "dobre haslo")"
+assert_eq "cudzy pominięty: szuka dalej" "0 [/dev/mapper-sdb2] [/dev/sda2] [sdb2]" "$(_skan "" "dobre haslo")"
+_reset; _luks sda2 "cudze haslo" 0
+assert_eq "otwarty, ale bez instalacji: kod 2 i zamknięty" "2 [] [] []" "$(_skan "cudze haslo")"
+assert_eq "już otwarty przez kogoś innego: bez pytania" "2 [] [] [] 0" "$(JUZ_OTWARTY=sda2 _skan "cudze haslo") $(_pytan)"
+_reset; _part sda2 ext4 "" 1; _luks sdb2 "cudze haslo" 0
+assert_eq "instalacja na jawnej partycji: o hasło nie pyta" "0 [/dev/sda2] [] [] 0" "$(_skan "cudze haslo") $(_pytan)"
 
 echo "=== Nazwy dysków po restarcie ==="
 # _rebase <znaleziona partycja> — konfiguracja pisana, gdy dysk był /dev/sda
