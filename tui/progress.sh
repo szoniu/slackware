@@ -6,17 +6,17 @@ source "${LIB_DIR}/protection.sh"
 readonly -a INSTALL_PHASES=(
     "preflight|Preflight checks"
     "disks|Disk operations"
-    "rootfs_download|Downloading ROOTFS"
-    "rootfs_verify|Verifying ROOTFS"
-    "rootfs_extract|Extracting ROOTFS"
-    "xbps_preconfig|XBPS pre-configuration"
-    "chroot|Chroot phases"
+    "pkg_index|Reading the package list"
+    "pkg_download|Downloading packages"
+    "pkg_verify|Verifying signatures"
+    "pkg_install|Installing packages"
+    "chroot|Configuring the system"
 )
 
 # _save_config_to_target — Persist config file to target disk for --resume recovery
 _save_config_to_target() {
     if [[ -n "${MOUNTPOINT:-}" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
-        config_save "${MOUNTPOINT}/tmp/$(basename "${CONFIG_FILE}")"
+        config_save "${MOUNTPOINT}${CONFIG_ON_TARGET}"
     fi
 }
 
@@ -25,34 +25,21 @@ _save_config_to_target() {
 _detect_and_handle_resume() {
     local has_checkpoints=0
 
-    # Check /tmp checkpoints
-    if [[ -d "${CHECKPOINT_DIR}" ]] && ls "${CHECKPOINT_DIR}/"* &>/dev/null 2>&1; then
+    # The working set first; the one on the target disk only when there is none
+    if compgen -G "${CHECKPOINT_DIR}/*" >/dev/null; then
         has_checkpoints=1
-    fi
-
-    # Check target disk checkpoints
-    local target_checkpoint_dir="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
-    if [[ -d "${target_checkpoint_dir}" ]] && ls "${target_checkpoint_dir}/"* &>/dev/null 2>&1; then
+    elif compgen -G "$(_target_checkpoint_dir)/*" >/dev/null; then
         has_checkpoints=1
-        # Adopt target checkpoints if they exist and /tmp ones don't
-        if [[ ! -d "${CHECKPOINT_DIR}" ]] || ! ls "${CHECKPOINT_DIR}/"* &>/dev/null 2>&1; then
-            CHECKPOINT_DIR="${target_checkpoint_dir}"
-            export CHECKPOINT_DIR
-        fi
+        CHECKPOINT_DIR="$(_target_checkpoint_dir)"
+        export CHECKPOINT_DIR
     fi
 
     if [[ "${has_checkpoints}" -eq 0 ]]; then
         return 1  # no previous progress
     fi
 
-    # List completed checkpoints for display
-    local completed_list=""
-    local cp_name
-    for cp_name in "${CHECKPOINTS[@]}"; do
-        if checkpoint_reached "${cp_name}"; then
-            completed_list+="  - ${cp_name}\n"
-        fi
-    done
+    local completed_list
+    completed_list=$(completed_checkpoints)
 
     if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
         # Non-interactive: default to resume
@@ -77,7 +64,7 @@ _validate_and_clean_checkpoints() {
     for cp_name in "${CHECKPOINTS[@]}"; do
         if checkpoint_reached "${cp_name}" && ! checkpoint_validate "${cp_name}"; then
             ewarn "Checkpoint '${cp_name}' failed validation — will re-run"
-            rm -f "${CHECKPOINT_DIR}/${cp_name}"
+            checkpoint_forget "${cp_name}"
         fi
     done
 }
@@ -94,29 +81,28 @@ screen_progress() {
     # only validation (void#27).
     validate_config_gate
 
-    # Mount filesystems early so checkpoint validation can inspect target disk
-    # contents. Best-effort, but NOT silenced: a failure here (e.g. a stale or
-    # wrong ROOT_PARTITION from an inferred --resume config) must be visible in
-    # the log. We only attempt when ROOT_PARTITION is a real block device;
-    # checkpoint_validate "disks" then invalidates the disks checkpoint when
-    # the mount did not succeed, so the disks phase safely re-runs instead of
-    # the installer proceeding onto an unmounted/wrong target.
-    # An encrypted root has to be unlocked before anything can be mounted —
-    # ROOT_PARTITION points at /dev/mapper/<name>, which does not exist until
-    # the container is open.
-    if [[ "${LUKS_ENABLED:-no}" == "yes" ]] && declare -F luks_open_for_resume >/dev/null; then
-        luks_open_for_resume || ewarn "Could not open the LUKS container"
-    fi
+    # Only an installation that already got past the disks phase has anything to
+    # look at on the disk.
+    if checkpoint_reached "disks" || [[ "${MODE:-}" == "resume" ]]; then
+        # An encrypted root has to be unlocked first. Failing here (a mistyped
+        # passphrase) must STOP: going on, the disks checkpoint would fail
+        # validation and the disks phase would format the installation that was
+        # supposed to be resumed.
+        if [[ "${LUKS_ENABLED:-no}" == "yes" ]] && ! luks_open_for_resume; then
+            die "Could not unlock ${LUKS_PARTITION:-the encrypted partition}. Nothing was changed — run --resume again."
+        fi
 
-    if ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null && \
-       { checkpoint_reached "disks" || \
-         { [[ "${MODE:-}" == "resume" ]] && _resume_target_has_system; }; }; then
-        if [[ -b "${ROOT_PARTITION:-}" ]]; then
-            if ! mount_filesystems; then
-                ewarn "Early mount of ${ROOT_PARTITION} failed — disks checkpoint will be re-validated"
+        # Mount early so checkpoint validation can inspect the target.
+        # Best-effort but not silent: checkpoint_validate "disks" catches a
+        # mount that did not succeed.
+        if ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null && \
+           { checkpoint_reached "disks" || resume_target_has_system; }; then
+            if [[ -b "${ROOT_PARTITION:-}" ]]; then
+                mount_filesystems || \
+                    ewarn "Early mount of ${ROOT_PARTITION} failed — disks checkpoint will be re-validated"
+            else
+                ewarn "ROOT_PARTITION '${ROOT_PARTITION:-unset}' is not a block device — skipping early mount"
             fi
-        else
-            ewarn "ROOT_PARTITION '${ROOT_PARTITION:-unset}' is not a block device — skipping early mount"
         fi
     fi
 
@@ -149,11 +135,6 @@ screen_progress() {
                 exec 2>>"${LOG_FILE}"
             fi
 
-            # Re-setup chroot if skipped (pseudo-FS mounts needed for later phases)
-            if [[ "${phase_name}" == "xbps_preconfig" ]]; then
-                chroot_setup
-            fi
-
             continue
         fi
 
@@ -175,17 +156,6 @@ screen_progress() {
     complete_msg+="Slackware has been successfully installed!\n\n"
     complete_msg+="You can now reboot into your new system.\n"
     complete_msg+="Remember to remove the installation media.\n"
-
-    if [[ "${ENABLE_SECUREBOOT:-no}" == "yes" ]]; then
-        complete_msg+="\n--- SECURE BOOT ---\n"
-        if is_secureboot_active 2>/dev/null; then
-            complete_msg+="At first reboot, MokManager will appear.\n"
-        else
-            complete_msg+="After installation, enable Secure Boot in BIOS/UEFI.\n"
-            complete_msg+="Then reboot — MokManager will appear.\n"
-        fi
-        complete_msg+="Select 'Enroll MOK' -> verify key -> password: void\n"
-    fi
 
     complete_msg+="\nLog file: ${LOG_FILE}"
 
@@ -210,12 +180,8 @@ _run_chroot_with_live_output() {
 
     einfo "=== Phase: Chroot installation ==="
 
-    # On --resume the xbps_preconfig phase (which mounts the ESP and copies the
-    # installer into the target) may already be checkpointed and thus skipped.
-    # Re-entering chroot with a stale installer copy or an unmounted ESP would
-    # run old code / fail the bootloader install. Make both idempotent here so
-    # the chroot phase is always entered with a fresh copy and a mounted ESP —
-    # mirrors Gentoo's _execute_chroot_phase.
+    # Always enter with a fresh copy of the installer and a mounted ESP: on
+    # --resume the copy on the disk may be older than the one running now.
     if [[ -n "${ESP_PARTITION:-}" && "${DRY_RUN:-0}" != "1" ]]; then
         local esp_mount="${MOUNTPOINT}/boot/efi"
         mkdir -p "${esp_mount}"
@@ -286,13 +252,17 @@ _execute_phase() {
             preflight_checks
             ;;
         disks)
-            # Resume onto a disk that already holds a Slackware install but lost its
+            # Resume onto a disk that already holds a Slackware but lost its
             # 'disks' checkpoint: repartitioning here would wipe it. Refuse the
             # destructive plan, mount what is there, carry on.
-            if [[ "${MODE:-}" == "resume" ]] && _resume_target_has_system; then
+            if [[ "${MODE:-}" == "resume" ]] && resume_target_has_system; then
                 ewarn "Resume: ${ROOT_PARTITION:-${RESUME_FOUND_PARTITION:-?}} already holds an"
-                ewarn "installed Slackware system but the 'disks' checkpoint is missing."
+                ewarn "installed Slackware but the 'disks' checkpoint is missing."
                 ewarn "Refusing to reformat — mounting the existing system instead."
+            elif [[ "${MODE:-}" == "resume" && -n "${RESUME_FOUND_PARTITION:-}" ]] && \
+                 ! with_installed_root "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE:-}" test -d; then
+                # It was readable a moment ago, when --resume found it
+                die "${RESUME_FOUND_PARTITION} holds an interrupted installation but cannot be mounted now. Refusing to partition the disk."
             else
                 disk_execute_plan
             fi
@@ -300,20 +270,8 @@ _execute_phase() {
             checkpoint_migrate_to_target
             _save_config_to_target
             ;;
-        rootfs_download)
-            rootfs_download
-            ;;
-        rootfs_verify)
-            rootfs_verify
-            ;;
-        rootfs_extract)
-            rootfs_extract
-            ;;
-        xbps_preconfig)
-            xbps_configure_mirror
-            xbps_configure_nonfree
-            copy_dns_info
-            copy_installer_to_chroot
+        pkg_index|pkg_download|pkg_verify|pkg_install)
+            run_step "${phase_name}"
             ;;
     esac
 

@@ -47,7 +47,10 @@ eerror() {
 }
 
 # die — print error and exit
+# While phases run, stderr goes to the log file and the terminal is kept on fd 4;
+# the reason for stopping has to reach the person, not only the log.
 die() {
+    if { true >&4; } 2>/dev/null; then exec 2>&4; fi
     eerror "$@"
     exit 1
 }

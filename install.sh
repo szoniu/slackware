@@ -34,23 +34,16 @@ export DATA_DIR="${SCRIPT_DIR}/data"
 source "${LIB_DIR}/constants.sh"
 source "${LIB_DIR}/logging.sh"
 source "${LIB_DIR}/utils.sh"
+source "${LIB_DIR}/resume.sh"
 source "${LIB_DIR}/dialog.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/hardware.sh"
 source "${LIB_DIR}/disk.sh"
 source "${LIB_DIR}/network.sh"
-source "${LIB_DIR}/rootfs.sh"
-source "${LIB_DIR}/xbps.sh"
-source "${LIB_DIR}/kernel.sh"
 source "${LIB_DIR}/bootloader.sh"
-source "${LIB_DIR}/secureboot.sh"
 source "${LIB_DIR}/system.sh"
-source "${LIB_DIR}/desktop.sh"
 source "${LIB_DIR}/swap.sh"
-source "${LIB_DIR}/umpc.sh"
-source "${LIB_DIR}/apple.sh"
 source "${LIB_DIR}/luks.sh"
-source "${LIB_DIR}/snapper.sh"
 source "${LIB_DIR}/chroot.sh"
 source "${LIB_DIR}/hooks.sh"
 source "${LIB_DIR}/preset.sh"
@@ -65,19 +58,13 @@ source "${TUI_DIR}/filesystem_select.sh"
 source "${TUI_DIR}/swap_config.sh"
 source "${TUI_DIR}/network_config.sh"
 source "${TUI_DIR}/locale_config.sh"
-source "${TUI_DIR}/kernel_select.sh"
-source "${TUI_DIR}/secureboot_config.sh"
-source "${TUI_DIR}/gpu_config.sh"
 source "${TUI_DIR}/desktop_select.sh"
-source "${TUI_DIR}/desktop_config.sh"
 source "${TUI_DIR}/user_config.sh"
-source "${TUI_DIR}/extra_packages.sh"
 source "${TUI_DIR}/preset_save.sh"
 source "${TUI_DIR}/summary.sh"
 source "${TUI_DIR}/progress.sh"
 
 # --- Source data files ---
-source "${DATA_DIR}/gpu_database.sh"
 source "${DATA_DIR}/mirrors.sh"
 
 # --- Cleanup trap ---
@@ -86,6 +73,8 @@ cleanup() {
 
     # Restore terminal echo (gum backend may disable it)
     stty echo </dev/tty 2>/dev/null || true
+
+    remove_bundled_gum
 
     # Restore stderr if it was redirected to log file (fd 4 saved by screen_progress)
     if { true >&4; } 2>/dev/null; then
@@ -128,7 +117,7 @@ Commands:
   (default)       Run full installation (wizard + install)
   --configure     Run only the TUI configuration wizard
   --install       Run only the installation phase (requires config)
-  --resume        Resume interrupted installation (scan disks for checkpoints)
+  --resume        Resume an interrupted installation (looks for it on the disks)
   __chroot_phase  Internal: execute chroot phase
 
 Options:
@@ -205,13 +194,8 @@ run_configuration_wizard() {
         screen_swap_config \
         screen_network_config \
         screen_locale_config \
-        screen_kernel_select \
-        screen_secureboot_config \
-        screen_gpu_config \
         screen_desktop_select \
-        screen_desktop_config \
         screen_user_config \
-        screen_extra_packages \
         screen_preset_save \
         screen_summary
 
@@ -226,232 +210,116 @@ run_chroot_phase() {
     if [[ "${_IN_CHROOT:-0}" == "1" ]]; then
         _do_chroot_phases
     else
-        # Re-invoke ourselves inside chroot
-        chroot_exec "${CHROOT_INSTALLER_DIR}/install.sh" __chroot_phase \
-            --config "${CHROOT_INSTALLER_DIR}/$(basename "${CONFIG_FILE}")"
+        # Re-invoke ourselves inside chroot. Options go along as arguments: the
+        # new process resets their variables before it parses its command line.
+        local -a args=(__chroot_phase --config "${CHROOT_INSTALLER_DIR}/$(basename "${CONFIG_FILE}")")
+        if [[ "${NON_INTERACTIVE}" == "1" ]]; then args+=(--non-interactive); fi
+        chroot_exec "${CHROOT_INSTALLER_DIR}/install.sh" "${args[@]}"
     fi
 }
 
-# _do_chroot_phases — Actual chroot work
+# run_inner_phase — One checkpointed phase inside the chroot, with its hooks
+# Usage: run_inner_phase <checkpoint> <function>...
+run_inner_phase() {
+    local name="$1" step
+    shift
+    if checkpoint_reached "${name}"; then
+        einfo "Skipping ${name} (checkpoint reached)"
+        return 0
+    fi
+    einfo "--- Phase: ${name} ---"
+    maybe_exec "before_${name}"
+    for step in "$@"; do
+        run_step "${step}"
+    done
+    maybe_exec "after_${name}"
+    checkpoint_set "${name}"
+}
+
+# run_step — Call one function of a phase; in a dry run only name it
+#
+# The functions write to /etc of the system they run in. A dry run happens on
+# the live medium (or on a developer's machine), where that is the wrong /etc.
+run_step() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        if declare -F "$1" >/dev/null; then
+            einfo "[DRY-RUN] Would run $1"
+        else
+            ewarn "[DRY-RUN] $1 is not implemented yet"
+        fi
+        return 0
+    fi
+    # assert_phases_implemented has already refused a run with gaps
+    declare -F "$1" >/dev/null || die "Internal error: $1 is not implemented"
+    "$1"
+}
+
+# in_chroot — is / different from the root of PID 1?
+# PROC1_ROOT is overridable for tests. Unreadable (not root) counts as "no".
+in_chroot() {
+    local here outside
+    here=$(stat -Lc '%d:%i' / 2>/dev/null) || return 1
+    outside=$(stat -Lc '%d:%i' "${PROC1_ROOT:-/proc/1/root}" 2>/dev/null) || return 1
+    [[ "${here}" != "${outside}" ]]
+}
+
+# _do_chroot_phases — Actual chroot work, in this order on purpose:
+#   users first — a failure further on must not leave a system nobody can log
+#     into, and desktop files copied later need an existing home directory;
+#   initrd after fstab and crypttab, which end up inside it;
+#   desktop_build almost last — when a source build fails, the rest is a
+#     working system with Plasma.
 _do_chroot_phases() {
     export _IN_CHROOT=1
     einfo "=== Chroot installation phases ==="
 
-    # Phase 5: XBPS update + base-system
-    if ! checkpoint_reached "xbps_update"; then
-        einfo "--- Phase: XBPS update ---"
-        maybe_exec 'before_xbps_update'
-        xbps_update
-        maybe_exec 'after_xbps_update'
-        checkpoint_set "xbps_update"
-    else
-        einfo "Skipping xbps update (checkpoint reached)"
-    fi
-
-    # Phase 6: System config
-    if ! checkpoint_reached "system_config"; then
-        einfo "--- Phase: System configuration ---"
-        maybe_exec 'before_system_config'
-        system_set_timezone
-        system_set_locale
-        system_set_hostname
-        system_set_keymap
-        maybe_exec 'after_system_config'
-        checkpoint_set "system_config"
-    else
-        einfo "Skipping system config (checkpoint reached)"
-    fi
-
-    # Phase 6b: Users — deliberately BEFORE kernel/desktop.
-    # These are the longest and most failure-prone phases; when one of them
-    # failed the users phase never ran, leaving root with the ROOTFS's locked
-    # '*' password and no user account: an unloginnable system (no user for
-    # SDDM/GDM, SSH root blocked). This locked out a real GPD Pocket 4 in the
-    # Gentoo installer. Creating accounts first also means /etc/skel configs
-    # written later by the desktop phase can be copied into a real home.
-    if ! checkpoint_reached "users"; then
-        einfo "--- Phase: Users ---"
-        maybe_exec 'before_users'
-        system_create_users
-        maybe_exec 'after_users'
-        checkpoint_set "users"
-    else
-        einfo "Skipping users (checkpoint reached)"
-    fi
-
-    # Phase 7: Kernel
-    if ! checkpoint_reached "kernel"; then
-        einfo "--- Phase: Kernel ---"
-        maybe_exec 'before_kernel'
-        kernel_install
-        maybe_exec 'after_kernel'
-        checkpoint_set "kernel" "${KERNEL_TYPE:-mainline}"
-    else
-        einfo "Skipping kernel (checkpoint reached)"
-    fi
-
-    # Phase 8: Filesystem tools + fstab
-    if ! checkpoint_reached "fstab"; then
-        einfo "--- Phase: Filesystem tools and fstab ---"
-        maybe_exec 'before_fstab'
-        install_filesystem_tools
-        generate_fstab
-        # crypttab + dracut + keyfile: after the kernel (dracut needs modules),
-        # before the bootloader (GRUB config reads the LUKS UUID).
-        luks_configure_system
-        # LAST in this phase, deliberately: it is the only step here that hits the
-        # network (xbps-install cronie), and an abort between generate_fstab and
-        # luks_configure_system would leave the target without /etc/fstab or
-        # /etc/crypttab — i.e. unbootable — for the sake of a maintenance job.
-        setup_periodic_trim
-        maybe_exec 'after_fstab'
-        checkpoint_set "fstab"
-    else
-        einfo "Skipping fstab (checkpoint reached)"
-    fi
-
-    # Phase 9: Networking
-    if ! checkpoint_reached "networking"; then
-        einfo "--- Phase: Networking ---"
-        maybe_exec 'before_networking'
-        install_network_manager
-        maybe_exec 'after_networking'
-        checkpoint_set "networking"
-    else
-        einfo "Skipping networking (checkpoint reached)"
-    fi
-
-    # Phase 10: Bootloader
-    if ! checkpoint_reached "bootloader"; then
-        einfo "--- Phase: Bootloader ---"
-        maybe_exec 'before_bootloader'
-        bootloader_install
-        maybe_exec 'after_bootloader'
-        checkpoint_set "bootloader"
-    else
-        einfo "Skipping bootloader (checkpoint reached)"
-    fi
-
-    # Phase 10a: Btrfs snapshots — after the bootloader, because grub-btrfs
-    # generates GRUB menu entries and needs GRUB already installed.
-    if ! checkpoint_reached "snapshots"; then
-        einfo "--- Phase: Snapshots ---"
-        maybe_exec 'before_snapshots'
-        snapper_setup
-        maybe_exec 'after_snapshots'
-        checkpoint_set "snapshots"
-    else
-        einfo "Skipping snapshots (checkpoint reached)"
-    fi
-
-    # Phase 10b: Secure Boot
-    if ! checkpoint_reached "secureboot"; then
-        einfo "--- Phase: Secure Boot ---"
-        maybe_exec 'before_secureboot'
-        secureboot_setup
-        maybe_exec 'after_secureboot'
-        checkpoint_set "secureboot"
-    else
-        einfo "Skipping secureboot (checkpoint reached)"
-    fi
-
-    # Phase 11: Swap
-    if ! checkpoint_reached "swap_setup"; then
-        einfo "--- Phase: Swap ---"
-        maybe_exec 'before_swap'
-        swap_setup
-        maybe_exec 'after_swap'
-        checkpoint_set "swap_setup"
-    else
-        einfo "Skipping swap setup (checkpoint reached)"
-    fi
-
-    # Phase 12: Desktop
-    if ! checkpoint_reached "desktop"; then
-        einfo "--- Phase: Desktop ---"
-        maybe_exec 'before_desktop'
-        desktop_install
-        maybe_exec 'after_desktop'
-        checkpoint_set "desktop"
-    else
-        einfo "Skipping desktop (checkpoint reached)"
-    fi
-
-    # Phase 14: Extras
-    if ! checkpoint_reached "extras"; then
-        einfo "--- Phase: Extra packages ---"
-        maybe_exec 'before_extras'
-        xbps_install_base
-        install_extra_packages
-        install_power_management
-        configure_flatpak
-        # After extras: a package chosen there can still pull in Xorg,
-        # so the Wayland-only claim is verified, not assumed.
-        verify_wayland_only
-        install_hyprland_ecosystem
-        install_niri_ecosystem
-        install_mango_ecosystem
-        install_noctalia_shell
-        install_gaming
-        install_fingerprint_tools
-        install_thunderbolt_tools
-        install_sensor_tools
-        install_wwan_tools
-        install_asusctl_tools
-        install_surface_tools
-        maybe_exec 'after_extras'
-        checkpoint_set "extras"
-    else
-        einfo "Skipping extras (checkpoint reached)"
-    fi
-
-    # Phase 15: UMPC quirks (panel rotation cmdline already set in bootloader;
-    # this phase installs runtime services like ALC287 unmute, SDDM greeter
-    # rotation, and the POST-INSTALL note for gpd-fan-daemon). Skipped silently
-    # when no UMPC is detected, so cost is zero for normal hardware.
-    if ! checkpoint_reached "umpc_quirks"; then
-        einfo "--- Phase: UMPC quirks ---"
-        maybe_exec 'before_umpc_quirks'
-        umpc_apply_quirks
-        maybe_exec 'after_umpc_quirks'
-        checkpoint_set "umpc_quirks"
-    else
-        einfo "Skipping UMPC quirks (checkpoint reached)"
-    fi
-
-    # Phase 15b: Apple quirks (Broadcom bluetooth firmware, Wi-Fi profile
-    # carry-over, post-install notes). The module/dracut config is written
-    # earlier, inside kernel_install, because it has to precede the initramfs.
-    if ! checkpoint_reached "apple_quirks"; then
-        einfo "--- Phase: Apple quirks ---"
-        maybe_exec 'before_apple_quirks'
-        apple_apply_quirks
-        maybe_exec 'after_apple_quirks'
-        checkpoint_set "apple_quirks"
-    else
-        einfo "Skipping Apple quirks (checkpoint reached)"
-    fi
-
-    # Phase 16: Finalize
-    if ! checkpoint_reached "finalize"; then
-        einfo "--- Phase: Finalization ---"
-        maybe_exec 'before_finalize'
-        system_finalize
-        maybe_exec 'after_finalize'
-        checkpoint_set "finalize"
-    else
-        einfo "Skipping finalization (checkpoint reached)"
-    fi
+    run_inner_phase "system_config" system_configure install_staged_wifi_profile
+    run_inner_phase "users"         system_create_users
+    run_inner_phase "fstab"         generate_fstab luks_configure_system setup_periodic_trim
+    run_inner_phase "initrd"        initrd_build verify_luks_discards
+    run_inner_phase "bootloader"    bootloader_install
+    run_inner_phase "swap"          swap_setup
+    run_inner_phase "services"      services_enable
+    run_inner_phase "desktop"       desktop_install
+    run_inner_phase "desktop_build" desktop_build
+    run_inner_phase "snapshots"     snapshots_setup
+    run_inner_phase "finalize"      system_finalize
 
     einfo "=== All chroot phases complete ==="
+}
+
+# missing_phase_functions — "function (stage N)" lines for what is not written yet
+missing_phase_functions() {
+    local entry
+    for entry in "${PLANNED_FUNCTIONS[@]}"; do
+        declare -F "${entry%%:*}" >/dev/null || echo "${entry%%:*} (stage ${entry##*:})"
+    done
+}
+
+# assert_phases_implemented — Refuse a real installation while phases are missing
+#
+# Called before the wizard and before anything touches a disk. Without it this
+# skeleton would happily partition the disk and then have nothing to put on it.
+# --force does not get around it.
+assert_phases_implemented() {
+    local missing
+    missing=$(missing_phase_functions)
+    [[ -z "${missing}" ]] && return 0
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        ewarn "This installer is not finished — the dry run skips what is missing"
+        return 0
+    fi
+    eerror "This installer is NOT finished yet and will not touch any disk."
+    eerror "Missing (see docs/plan.md):"
+    local line
+    while IFS= read -r line; do eerror "  - ${line}"; done <<< "${missing}"
+    eerror "What works: ./install.sh --configure and ./install.sh --dry-run"
+    exit 1
 }
 
 # run_post_install — Final steps after chroot
 run_post_install() {
     einfo "=== Post-installation ==="
-
-    # Copy bundled gum binary to target system (not in Slackware repos)
-    _install_gum_to_target
 
     # Steps the user chose to skip after a failure — the install may be
     # incomplete and nothing else would say so.
@@ -461,7 +329,7 @@ run_post_install() {
         skipped_report=$(cut -f2 "${target_skipped}" 2>/dev/null | sort -u | sed 's/^/  - /') || true
     fi
 
-    # The outer process (disks/ROOTFS/mount) logs to tmpfs — keep a copy on the
+    # The outer process (disks, packages) logs to tmpfs — keep a copy on the
     # installed system. Separate file so it cannot clobber the chroot log.
     if [[ "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         mkdir -p "${MOUNTPOINT}/var/log" 2>/dev/null || true
@@ -499,7 +367,9 @@ preflight_checks() {
 
     if [[ "${DRY_RUN}" != "1" ]]; then
         is_root || die "Must run as root"
+        is_supported_arch || die "Only x86_64 machines are supported"
         is_efi || die "UEFI boot mode required"
+        ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never boot — nothing was changed."
         ensure_dns
         has_network || die "Network connectivity required"
     fi
@@ -524,17 +394,21 @@ preflight_checks() {
 
         local _year
         _year=$(date -u +%Y 2>/dev/null || echo 0)
-        if [[ "${_year}" -lt 2024 ]]; then
+        if [[ "${_year}" -lt 2026 ]]; then
             ewarn "System clock looks wrong (year=${_year}). HTTPS downloads"
-            ewarn "(ROOTFS, mirrors, shim) may fail TLS validation. Set the"
-            ewarn "clock manually: date -u MMDDhhmmYYYY"
+            ewarn "may fail TLS validation. Set the clock manually:"
+            ewarn "date -u MMDDhhmmYYYY"
         fi
     fi
 
-    # Ensure required tools are available (Slackware base ISO is very minimal).
-    # After the clock sync: xbps downloads over HTTPS.
-    if [[ "${DRY_RUN}" != "1" ]]; then
-        ensure_live_tools
+    local missing
+    missing=$(missing_live_tools)
+    if [[ -n "${missing}" ]]; then
+        eerror "This live medium lacks tools the installation needs:"
+        eerror "  ${missing//$'\n'/ }"
+        if [[ "${DRY_RUN}" != "1" ]]; then
+            die "Install them with the live medium's package manager, then run ./install.sh --install"
+        fi
     fi
 
     einfo "Preflight checks passed"
@@ -549,6 +423,17 @@ main() {
         LOG_FILE="/var/log/slackware-installer.log"
         LOG_APPEND=1
         SKIPPED_LOG="/var/log/slackware-installer-skipped.log"
+    elif [[ "${MODE}" == "resume" ]]; then
+        LOG_APPEND=1
+    fi
+
+    # The outer process exports CHECKPOINT_DIR as seen from the live medium
+    # (/mnt/slackware/tmp/...). Inherited in here, it put the inner checkpoints
+    # into a nested /mnt/slackware/mnt/slackware/... on the target, where
+    # neither the outer process nor --resume ever looked (void#36, gentoo#12).
+    if [[ "${MODE}" == "chroot" ]]; then
+        CHECKPOINT_DIR="${CHECKPOINT_DIR_SUFFIX}"
+        export CHECKPOINT_DIR
     fi
 
     init_logging
@@ -558,6 +443,10 @@ main() {
     einfo "========================================="
     einfo "Mode: ${MODE}"
     [[ "${DRY_RUN}" == "1" ]] && ewarn "DRY-RUN mode enabled"
+
+    if [[ "${MODE}" != "configure" ]]; then
+        assert_phases_implemented
+    fi
 
     case "${MODE}" in
         full)
@@ -586,14 +475,8 @@ main() {
                     deserialize_detected_oses
                     init_dialog
 
-                    # Show recovered checkpoints
-                    local completed_list=""
-                    local cp_name
-                    for cp_name in "${CHECKPOINTS[@]}"; do
-                        if checkpoint_reached "${cp_name}"; then
-                            completed_list+="  - ${cp_name}\n"
-                        fi
-                    done
+                    local completed_list
+                    completed_list=$(completed_checkpoints)
                     dialog_msgbox "Resume: Data Recovered" \
                         "Found previous installation on ${RESUME_FOUND_PARTITION}.\n\nRecovered config and checkpoints:\n\n${completed_list}\nResuming installation..."
 
@@ -619,17 +502,9 @@ main() {
                         [[ -n "${HOSTNAME:-}" ]] && inferred_summary+="Hostname: ${HOSTNAME}\n"
                         [[ -n "${TIMEZONE:-}" ]] && inferred_summary+="Timezone: ${TIMEZONE}\n"
                         [[ -n "${LOCALE:-}" ]] && inferred_summary+="Locale: ${LOCALE}\n"
-                        [[ -n "${KERNEL_TYPE:-}" ]] && inferred_summary+="Kernel: ${KERNEL_TYPE}\n"
-                        [[ -n "${GPU_VENDOR:-}" ]] && inferred_summary+="GPU: ${GPU_VENDOR}\n"
 
-                        local completed_list=""
-                        local cp_name
-                        for cp_name in "${CHECKPOINTS[@]}"; do
-                            if checkpoint_reached "${cp_name}"; then
-                                completed_list+="  - ${cp_name}\n"
-                            fi
-                        done
-
+                        local completed_list
+                        completed_list=$(completed_checkpoints)
                         dialog_msgbox "Resume: Config Inferred" \
                             "Found checkpoints on ${RESUME_FOUND_PARTITION} (no config file).\n\nInferred configuration:\n${inferred_summary}\nCompleted phases:\n${completed_list}\nResuming installation..."
 
@@ -658,7 +533,10 @@ main() {
             esac
             ;;
         chroot)
-            # Running inside chroot
+            # The phases below rewrite /etc and the boot loader of whatever / is
+            if [[ "${DRY_RUN}" != "1" ]] && ! in_chroot; then
+                die "__chroot_phase is internal and must run inside the target's chroot — nothing was changed"
+            fi
             export _IN_CHROOT=1
             config_load "${CONFIG_FILE}"
             deserialize_detected_oses

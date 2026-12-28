@@ -1,58 +1,8 @@
 #!/usr/bin/env bash
-# tests/test_luks.sh — LUKS planning, secret handling and system wiring.
-# The passphrase must never reach the log or a command line; the container
-# must never be re-formatted on a resume. Both are asserted here.
-set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-export _SLACKWARE_INSTALLER=1
-export LIB_DIR="${SCRIPT_DIR}/lib"
-export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/slackware-test-luks.log"
-export DRY_RUN=1
-export NON_INTERACTIVE=1
-: > "${LOG_FILE}"
-
-source "${LIB_DIR}/constants.sh"
-source "${LIB_DIR}/logging.sh"
-source "${LIB_DIR}/utils.sh"
-source "${LIB_DIR}/dialog.sh"
-source "${LIB_DIR}/config.sh"
-source "${DATA_DIR}/gpu_database.sh"
-source "${LIB_DIR}/hardware.sh"
-source "${LIB_DIR}/disk.sh"
-source "${LIB_DIR}/luks.sh"
-
-PASS=0
-FAIL=0
-
-assert_eq() {
-    local desc="$1" expected="$2" actual="$3"
-    if [[ "${expected}" == "${actual}" ]]; then
-        echo "  PASS: ${desc}"; (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — expected '${expected}', got '${actual}'"; (( FAIL++ )) || true
-    fi
-}
-
-assert_contains() {
-    local desc="$1" needle="$2" haystack="$3"
-    if [[ "${haystack}" == *"${needle}"* ]]; then
-        echo "  PASS: ${desc}"; (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — '${needle}' not in output"; (( FAIL++ )) || true
-    fi
-}
-
-assert_not_contains() {
-    local desc="$1" needle="$2" haystack="$3"
-    if [[ "${haystack}" != *"${needle}"* ]]; then
-        echo "  PASS: ${desc}"; (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — '${needle}' WAS found (must not be)"; (( FAIL++ )) || true
-    fi
-}
+# tests/test_luks.sh — plan LUKS, ochrona hasła, crypttab, dracut i GRUB.
+# Hasło nie może trafić do logu ani na wiersz poleceń.
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs
 
 # _save_fn / _restore_fn — stub a library function and put the original back.
 #
@@ -262,7 +212,6 @@ dialog_yesno() {
 }
 
 _run_luks_screen() {
-    PARTITION_SCHEME="${1:-auto}"
     _TRIM_ASKED=0
     _TRIM_DEFAULT_ARG=""
     _screen_luks_prompt >/dev/null 2>&1
@@ -270,43 +219,46 @@ _run_luks_screen() {
 
 # user says yes to encryption, yes to TRIM
 LUKS_ALLOW_DISCARDS="no"; _ANS_LUKS=0; _ANS_TRIM=0
-_run_luks_screen auto
+_run_luks_screen
 assert_eq "screen asks about TRIM when encryption is on" "1" "${_TRIM_ASKED}"
 assert_eq "…and a yes answer reaches LUKS_ALLOW_DISCARDS" "yes" "${LUKS_ALLOW_DISCARDS}"
 assert_eq "…asked with the selection parked on No" "defaultno" "${_TRIM_DEFAULT_ARG}"
 
 # user says yes to encryption, no to TRIM
 LUKS_ALLOW_DISCARDS="yes"; _ANS_LUKS=0; _ANS_TRIM=1
-_run_luks_screen auto
+_run_luks_screen
 assert_eq "a no answer reaches LUKS_ALLOW_DISCARDS" "no" "${LUKS_ALLOW_DISCARDS}"
 
 # encryption declined — a stale yes from a preset must not survive, or
 # validate_config rejects the config on a screen the user cannot get back to
 LUKS_ALLOW_DISCARDS="yes"; _ANS_LUKS=1; _ANS_TRIM=0
-_run_luks_screen auto
+_run_luks_screen
 assert_eq "no TRIM question when encryption is declined" "0" "${_TRIM_ASKED}"
 assert_eq "…and a stale preset yes is cleared" "no" "${LUKS_ALLOW_DISCARDS}"
 assert_eq "…encryption itself stays off" "no" "${LUKS_ENABLED}"
 
 # a spinning disk: no cron job is ever written for it, so a "yes" would buy
 # nothing and the question must not be asked at all
-# `unset -f` is safe HERE and only here: this file never sources lib/system.sh,
-# so the stub has no library original to destroy (the screen guards the call
-# with `declare -F`, which is why every assertion above ran without it).
+_save_fn _disk_is_rotational
 _disk_is_rotational() { return 0; }
 LUKS_ALLOW_DISCARDS="yes"; _ANS_LUKS=0; _ANS_TRIM=0
 TARGET_DISK="/dev/sda"
-_run_luks_screen auto
+_run_luks_screen
 assert_eq "no TRIM question on a rotational disk" "0" "${_TRIM_ASKED}"
 assert_eq "…and the answer is forced to no" "no" "${LUKS_ALLOW_DISCARDS}"
-unset -f _disk_is_rotational
-assert_eq "the stub is gone again" "" "$(declare -F _disk_is_rotational || true)"
+_restore_fn _disk_is_rotational
 
-# manual partitioning — the installer never creates this container
+# a preset that already said yes keeps it under the cursor
 LUKS_ALLOW_DISCARDS="yes"; _ANS_LUKS=0; _ANS_TRIM=0
-_run_luks_screen manual
-assert_eq "manual scheme asks nothing about TRIM" "0" "${_TRIM_ASKED}"
-assert_eq "…and clears a stale preset yes" "no" "${LUKS_ALLOW_DISCARDS}"
+_run_luks_screen
+assert_eq "a preset yes is not flipped by Enter" "" "${_TRIM_DEFAULT_ARG}"
+
+# Esc (255 from dialog, 128 from gum) is not an answer: going on without
+# encryption has to be a decision
+LUKS_ENABLED="yes"; _ANS_LUKS=255
+rc=0; _screen_luks_prompt >/dev/null 2>&1 || rc=$?
+assert_eq "Esc goes back" "1" "${rc}"
+assert_eq "…and does not switch encryption off" "yes" "${LUKS_ENABLED}"
 
 _restore_fn dialog_yesno
 _restore_fn luks_prompt_passphrase
@@ -412,24 +364,19 @@ fi
 
 # --- dracut configuration ---
 #
-# Slackware builds a GENERIC initramfs, and dracut's crypt module only copies
-# /etc/crypttab into the image when hostonly is on — so without an explicit
-# install_items the options written above never reach early boot at all.
-dr_root=$(mktemp -d)
-_save_fn try
-try() { :; }   # the writer ends with a dracut run we must not perform here
-(
-    LUKS_DRACUT_CONF="${dr_root}/10-luks.conf"
-    LUKS_KEYFILE_TARGET="/nonexistent-keyfile"
-    _luks_write_dracut_conf
-) >/dev/null 2>&1
-_restore_fn try
-dracut_conf=$(cat "${dr_root}/10-luks.conf" 2>/dev/null)
+# dracut's crypt module only copies /etc/crypttab into the image when hostonly is
+# on — without an explicit install_items it could be missing at boot.
+dracut_conf=$(
+    LUKS_DRACUT_CONF="${T}/dr/10-luks.conf" LUKS_KEYFILE_TARGET="${T}/klucz"
+    : > "${T}/klucz"
+    _luks_write_dracut_conf >/dev/null 2>&1
+    cat "${T}/dr/10-luks.conf"
+)
 assert_contains "dracut config pulls /etc/crypttab into the image" \
     'install_items+=" /etc/crypttab "' "${dracut_conf}"
 assert_contains "…and still adds the crypt module" \
     'add_dracutmodules+=" crypt "' "${dracut_conf}"
-rm -rf "${dr_root}"
+assert_contains "…and the keyfile" "${T}/klucz" "${dracut_conf}"
 
 # --- the default really is "no" ---
 #
@@ -446,8 +393,8 @@ rm -rf "${dr_root}"
     _luks_write_crypttab >/dev/null 2>&1
     printf '%s|%s' "$(cat "${tmp}/crypttab")" "$(luks_grub_cmdline)"
     rm -rf "${tmp}"
-) > /tmp/slackware-test-luks-default.$$ 2>/dev/null
-unset_out=$(cat "/tmp/slackware-test-luks-default.$$"); rm -f "/tmp/slackware-test-luks-default.$$"
+) > "${T}/default" 2>/dev/null
+unset_out=$(cat "${T}/default")
 assert_not_contains "an unset LUKS_ALLOW_DISCARDS never enables discard" \
     "discard" "${unset_out}"
 assert_contains "…but the rest of the wiring is still written" "luks" "${unset_out}"
@@ -519,36 +466,30 @@ LUKS_ALLOW_DISCARDS="no"
 DRY_RUN=0
 
 echo ""
-echo "=== Resume: an existing container is opened, never re-formatted ==="
+echo "=== A header left by a previous system does not survive a new partition table ==="
 
-# blkid stub: partition already carries a LUKS header
+# The plan rewrites the partition table, so the partition is new even when blkid
+# still sees the old LUKS header at the same offset. Opening it instead asked for
+# the OLD passphrase, after the table was already gone.
 blkid() { echo "crypto_LUKS"; return 0; }
-
 _setup_config
 disk_plan_auto
 plan_text=$(printf '%s\n' "${DISK_ACTIONS[@]}")
-
-assert_not_contains "no luksFormat on an existing container" "luksFormat" "${plan_text}"
-assert_contains     "still opens the container"              "luksOpen"   "${plan_text}"
-assert_not_contains "no extra key slot burned on resume"     "luksAddKey" "${plan_text}"
-
+assert_contains "the container is created anew" "luksFormat" "${plan_text}"
 unset -f blkid
-DRY_RUN=1
 
 echo ""
-echo "=== Dual-boot uses the same path ==="
+echo "=== Values never become code ==="
 
-blkid() { return 1; }
-DRY_RUN=0
+# The mapping name of a resumed install comes from a crypttab on the disk.
 _setup_config
-PARTITION_SCHEME="dual-boot"
-ESP_PARTITION="/dev/sda1"
-ROOT_PARTITION="/dev/sda3"
-disk_plan_dualboot
-
-assert_eq "dual-boot records the container partition" "/dev/sda3" "${LUKS_PARTITION}"
-assert_eq "dual-boot root is the mapper" "/dev/mapper/cryptroot" "${ROOT_PARTITION}"
-unset -f blkid
+LUKS_NAME="x'; touch ${T}/wykonane; '"
+disk_plan_auto
+open_cmd=""
+for a in "${DISK_ACTIONS[@]}"; do [[ "${a}" == *luksOpen* ]] && open_cmd="${a#*|||}"; done
+( cryptsetup() { :; }; export -f cryptsetup; bash -c "${open_cmd}" ) >/dev/null 2>&1 || true
+assert_false "a quote in the mapping name does not run a command" test -e "${T}/wykonane"
+LUKS_NAME="cryptroot"
 DRY_RUN=1
 
 echo ""
@@ -572,11 +513,11 @@ echo "=== Validation gates ==="
 _valid_base() {
     TARGET_DISK="/dev/sda"; PARTITION_SCHEME="auto"; FILESYSTEM="ext4"
     SWAP_TYPE="zram"; HOSTNAME="slackware"; TIMEZONE="Europe/Warsaw"
-    LOCALE="en_US.UTF-8"; KEYMAP="us"; KERNEL_TYPE="mainline"
-    GPU_VENDOR="intel"; DESKTOP_TYPE="kde"; USERNAME="user"
+    LOCALE="en_US.UTF-8"; KEYMAP="us"; USERNAME="user"
     ROOT_PASSWORD_HASH='$6$x$y'; USER_PASSWORD_HASH='$6$x$y'
     ESP_PARTITION="/dev/sda1"; ROOT_PARTITION="/dev/sda2"
-    LUKS_ENABLED="no"; LUKS_PARTITION=""; LUKS_ALLOW_DISCARDS="no"
+    LUKS_ENABLED="no"; LUKS_PARTITION=""; LUKS_ALLOW_DISCARDS="no"; LUKS_NAME="cryptroot"
+    ENABLE_SNAPSHOTS="no"; unset BTRFS_SUBVOLUMES SWAP_SIZE_MIB
 }
 
 _valid_base
@@ -585,7 +526,7 @@ out=$(validate_config 2>&1) && rc=0 || rc=$?
 assert_eq "bad LUKS_ENABLED rejected" "1" "${rc}"
 assert_contains "message names LUKS_ENABLED" "LUKS_ENABLED" "${out}"
 
-# LUKS_PARTITION is assigned by disk_plan_auto/disk_plan_dualboot, which run
+# LUKS_PARTITION is assigned by disk_plan_auto, which runs
 # AFTER every caller of validate_config — the summary screen included. So an
 # empty value before the disks phase is the normal state of a fresh encrypted
 # install, and demanding it here rejected every such install at the summary
@@ -619,13 +560,18 @@ out=$(validate_config 2>&1) && rc=0 || rc=$?
 assert_eq "bad LUKS_ALLOW_DISCARDS rejected" "1" "${rc}"
 LUKS_ALLOW_DISCARDS="no"
 
+# Memory pages, keys included, would land on the disk in the clear.
 _valid_base
-LUKS_ENABLED="yes"
-PARTITION_SCHEME="manual"
-LUKS_PARTITION="/dev/sda2"
+LUKS_ENABLED="yes"; ROOT_PARTITION=""; SWAP_TYPE="partition"; SWAP_SIZE_MIB="4096"
 out=$(validate_config 2>&1) && rc=0 || rc=$?
-assert_eq "LUKS + manual partitioning rejected" "1" "${rc}"
-assert_contains "message explains manual is unsupported" "manual partitioning" "${out}"
+assert_eq "a plaintext swap partition next to an encrypted root rejected" "1" "${rc}"
+assert_contains "message explains why" "not encrypted" "${out}"
+
+_valid_base
+LUKS_ENABLED="yes"; ROOT_PARTITION=""; LUKS_NAME="a b;c"
+out=$(validate_config 2>&1) && rc=0 || rc=$?
+assert_eq "an unusable mapping name rejected" "1" "${rc}"
+LUKS_NAME="cryptroot"
 
 echo ""
 echo "=== Config plumbing ==="
@@ -647,45 +593,67 @@ assert_eq "no passphrase variable in CONFIG_VARS" "0" "${found}"
 
 echo ""
 echo "=== GRUB: cryptodisk configured before grub-install ==="
-# grub-install refuses an encrypted /boot unless /etc/default/grub already has
-# GRUB_ENABLE_CRYPTODISK=y, and _configure_grub is what writes it. Running it
-# after grub-install aborted the real NUC install (30.10.2026). The order is
-# asserted on behaviour: every step bootloader_install takes is recorded and
-# nothing real runs (FILESYSTEM=ext4 keeps the btrfs fix-up off the host's
-# /etc/default/grub; grub-install itself is stubbed for the Apple path).
-_bootloader_steps() {
+# grub-install refuses an encrypted /boot unless GRUB_ENABLE_CRYPTODISK=y is
+# already configured. Asserted on what is on the disk at the moment grub-install
+# runs, not on the order of lines in the source.
+_bootloader() {
     (
-        source "${LIB_DIR}/bootloader.sh"
-        _steps=()
-        try() { _steps+=("try:$1"); }
-        grub-install() { _steps+=("grub-install-direct"); }
-        _configure_grub() { _steps+=("configure_grub"); }
-        _mount_other_oses_for_osprober() { :; }
-        _verify_grub_config() { :; }
-        _unmount_osprober_mounts() { :; }
-        _verify_efi_entries() { :; }
-        FILESYSTEM=ext4 WINDOWS_DETECTED=0 LINUX_DETECTED=0 ESP_REUSE=no APPLE_DETECTED="$1"
-        bootloader_install >/dev/null 2>&1
-        printf '%s\n' "${_steps[@]}"
-    )
+        GRUB_DROPIN="${T}/grub.d/i.cfg" GRUB_CFG="${T}/grub.cfg"
+        rm -rf "${T}/grub.d"; : > "${GRUB_CFG}"
+        get_uuid() { echo "${FAKE_UUID-1234abcd}"; }
+        LUKS_PARTITION=/dev/sda2 LUKS_KEYFILE_TARGET=/nonexistent
+        try() {
+            shift
+            case "$1" in
+                grub-install)  echo "install:$(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${GRUB_DROPIN}" 2>/dev/null)" ;;
+                grub-mkconfig) echo "mkconfig" ;;
+            esac >> "${T}/grub.steps"
+        }
+        efibootmgr() { echo "Boot0001* Slackware"; }
+        : > "${T}/grub.steps"
+        DRY_RUN=0
+        bootloader_install >/dev/null 2>&1 || echo "stop" >> "${T}/grub.steps"
+    ) || true
+    paste -sd'|' "${T}/grub.steps"
 }
-for _apple in 0 1; do
-    _order=$(_bootloader_steps "${_apple}")
-    _conf=$(grep -n '^configure_grub$' <<< "${_order}" | cut -d: -f1 || true)
-    _inst=$(grep -n '^try:Installing GRUB to ESP' <<< "${_order}" | head -1 | cut -d: -f1 || true)
-    assert_eq "APPLE_DETECTED=${_apple}: GRUB is configured once" \
-        "1" "$(grep -c '^configure_grub$' <<< "${_order}" || true)"
-    assert_eq "APPLE_DETECTED=${_apple}: grub-install runs" \
-        "yes" "$([[ -n "${_inst}" ]] && echo yes || echo no)"
-    assert_eq "APPLE_DETECTED=${_apple}: GRUB is configured BEFORE grub-install" \
-        "yes" "$([[ -n "${_conf}" && -n "${_inst}" && "${_conf}" -lt "${_inst}" ]] && echo yes || echo no)"
-done
+# grub-mkconfig sources the drop-in as shell, so the test does the same.
+_cmdline() { ( unset GRUB_CMDLINE_LINUX; source "${T}/grub.d/i.cfg"; echo "${GRUB_CMDLINE_LINUX:-}" ); }
 
-rm -f "${LOG_FILE}"
+FILESYSTEM=ext4 LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=no
+assert_eq "LUKS: cryptodisk is on when grub-install runs" "install:1|mkconfig" "$(_bootloader)"
+assert_eq "LUKS parameters reach the cmdline" "rd.luks.uuid=1234abcd" "$(_cmdline)"
+assert_eq "no UUID: stop instead of a system that cannot boot" "" "$(FAKE_UUID="" _bootloader)"
+LUKS_ENABLED=no
+assert_eq "no LUKS: no cryptodisk" "install:0|mkconfig" "$(_bootloader)"
 
 echo ""
-echo "=== Results ==="
-echo "Passed: ${PASS}"
-echo "Failed: ${FAIL}"
+echo "=== GRUB: the btrfs safety net keeps the LUKS parameters (void#35) ==="
+FILESYSTEM=btrfs LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=yes; unset BTRFS_SUBVOLUMES
+assert_eq "10_linux added no rootflags: regenerated" "install:1|mkconfig|mkconfig" "$(_bootloader)"
+assert_eq "both are there" "rd.luks.uuid=1234abcd rd.luks.allow-discards rootflags=subvol=@" "$(_cmdline)"
+_grub_add_btrfs_rootflags "${T}/grub.d/i.cfg"
+assert_eq "a second call does not duplicate it" "1" "$(_cmdline | grep -o 'rootflags=' | wc -l | tr -d ' ')"
+BTRFS_SUBVOLUMES=""
+assert_eq "btrfs without subvolumes: no safety net" "install:1|mkconfig" "$(_bootloader)"
+LUKS_ALLOW_DISCARDS=no
 
-[[ ${FAIL} -eq 0 ]] && exit 0 || exit 1
+echo ""
+echo "=== A passphrase that does not fit stops a resume (never formats) ==="
+source "${TUI_DIR}/progress.sh"
+_resume_wrong_pass() {
+    ( MODE=resume DRY_RUN=0 LUKS_ENABLED=yes LUKS_PARTITION=/dev/sda2
+      validate_config_gate() { :; }
+      luks_open_for_resume() { return 1; }
+      mountpoint() { return 1; }
+      disk_execute_plan() { echo FORMAT >> "${T}/format"; }
+      _execute_phase() { [[ "$1" == "disks" ]] && disk_execute_plan; return 0; }
+      _run_chroot_with_live_output() { :; }
+      dialog_msgbox() { :; }; dialog_infobox() { :; }; dialog_yesno() { :; }
+      screen_progress ) >/dev/null 2>&1
+}
+rm -f "${T}/format"
+rc=0; _resume_wrong_pass || rc=$?
+assert_eq "exit code 1" "1" "${rc}"
+assert_false "the disk was not formatted" test -e "${T}/format"
+
+finish

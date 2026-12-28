@@ -1,308 +1,178 @@
 #!/usr/bin/env bash
-# tests/test_resume.sh — Test --resume disk scanning and recovery
-set -euo pipefail
+# tests/test_resume.sh — szukanie przerwanej instalacji i odczyt jej ustawień
+#
+# Zaślepione są polecenia (mount, lsblk, findmnt, blkid), nie funkcje instalatora.
+# void miał w kodzie osobną gałąź dla testów, która omijała montowanie, więc
+# usterka w samym montowaniu była dla nich niewidoczna (void#36).
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils resume config
+DRY_RUN=0
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# Udawane dyski: ${T}/dev/<partycja>/ to najwyższy poziom systemu plików, więc
+# subwolumin @ leży w ${T}/dev/<partycja>/@.
+DEV="${T}/dev"
+PARTS=""
+lsblk() { printf '%s' "${PARTS}"; }
+findmnt() { [[ -n "${MOUNTED:-}" && "${*: -1}" == "${MOUNTED%%=*}" ]] && echo "${MOUNTED#*=}"; }
+mount() {
+    local opts="$2" src="${DEV}/${3##*/}"
+    [[ "${opts}" == *ro* ]] || { echo "MONTOWANIE DO ZAPISU: $*" >> "${T}/mount.log"; return 1; }
+    [[ "${opts}" == *subvol=@* ]] && src+="/@"
+    [[ -d "${src}" ]] || return 32
+    cp -a "${src}/." "$4/"
+}
+umount() { [[ "$1" == "${T}"* ]] && find "$1" -mindepth 1 -delete; }
+export TMPDIR="${T}"
 
-export _SLACKWARE_INSTALLER=1
-export LIB_DIR="${SCRIPT_DIR}/lib"
-export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/slackware-test-resume.log"
-export DRY_RUN=1
-export NON_INTERACTIVE=1
-
-# Use temp dirs for testing (avoid touching real system)
-TEST_TMPDIR="$(mktemp -d)"
-export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-export CHECKPOINT_DIR_SUFFIX="/tmp/slackware-installer-checkpoints"
-export CONFIG_FILE="${TEST_TMPDIR}/slackware-installer.conf"
-export MOUNTPOINT="${TEST_TMPDIR}/mnt"
-: > "${LOG_FILE}"
-
-source "${LIB_DIR}/constants.sh"
-source "${LIB_DIR}/logging.sh"
-source "${LIB_DIR}/utils.sh"
-source "${LIB_DIR}/config.sh"
-
-PASS=0
-FAIL=0
-
-assert_eq() {
-    local desc="$1" expected="$2" actual="$3"
-    if [[ "${expected}" == "${actual}" ]]; then
-        echo "  PASS: ${desc}"
-        (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — expected '${expected}', got '${actual}'"
-        (( FAIL++ )) || true
+# _part <nazwa> <fs> <katalog roota: "" albo /@> <konfiguracja 0/1>
+_part() {
+    local root="${DEV}/$1$3"
+    PARTS+="/dev/$1 $2"$'\n'
+    mkdir -p "${root}/etc"
+    mkdir -p "${root}${CHECKPOINT_DIR_SUFFIX}"
+    touch "${root}${CHECKPOINT_DIR_SUFFIX}"/{disks,pkg_install}
+    if [[ "$4" == "1" ]]; then
+        printf "TARGET_DISK='/dev/sda'\nHOSTNAME='z-dysku'\n" > "${root}${CONFIG_ON_TARGET}"
+        chmod 644 "${root}${CONFIG_ON_TARGET}"
     fi
 }
-
-# --- Helper: create fake partition with checkpoints + config ---
-setup_fake_partition() {
-    local part_name="$1"
-    local has_checkpoints="${2:-0}"
-    local has_config="${3:-0}"
-
-    local fake_mp="${_RESUME_TEST_DIR}/mnt/${part_name}"
-    mkdir -p "${fake_mp}"
-
-    if [[ ${has_checkpoints} -eq 1 ]]; then
-        local cp_dir="${fake_mp}${CHECKPOINT_DIR_SUFFIX}"
-        mkdir -p "${cp_dir}"
-        touch "${cp_dir}/disks"
-        touch "${cp_dir}/rootfs_extract"
-        touch "${cp_dir}/xbps_preconfig"
-    fi
-
-    if [[ ${has_config} -eq 1 ]]; then
-        mkdir -p "${fake_mp}/tmp"
-        # Create a valid config file
-        (
-            umask 077
-            cat > "${fake_mp}/tmp/slackware-installer.conf" <<'CONF'
-#!/usr/bin/env bash
-# Slackware TUI Installer configuration
-TARGET_DISK='/dev/sda'
-FILESYSTEM='ext4'
-HOSTNAME='testhost'
-CONF
-        )
-    fi
-}
-
-# ================================================================
-echo "=== Test: _scan_partition_for_resume — partition with checkpoints + config ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-setup_fake_partition "sda2" 1 1
-echo "/dev/sda2 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-_scan_partition_for_resume "/dev/sda2" "ext4"
-assert_eq "Checkpoints detected" "1" "${_SCAN_HAS_CHECKPOINTS}"
-assert_eq "Config detected" "1" "${_SCAN_HAS_CONFIG}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: _scan_partition_for_resume — partition with checkpoints only ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-setup_fake_partition "sda2" 1 0
-echo "/dev/sda2 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-_scan_partition_for_resume "/dev/sda2" "ext4"
-assert_eq "Checkpoints detected" "1" "${_SCAN_HAS_CHECKPOINTS}"
-assert_eq "Config not detected" "0" "${_SCAN_HAS_CONFIG}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: _scan_partition_for_resume — empty partition ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-setup_fake_partition "sdb1" 0 0
-echo "/dev/sdb1 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-_scan_partition_for_resume "/dev/sdb1" "ext4"
-assert_eq "No checkpoints on empty partition" "0" "${_SCAN_HAS_CHECKPOINTS}"
-assert_eq "No config on empty partition" "0" "${_SCAN_HAS_CONFIG}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — returns 0 with config + checkpoints ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test1"
-CONFIG_FILE="${TEST_TMPDIR}/config-test1.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "nvme0n1p2" 1 1
-echo "/dev/nvme0n1p2 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 0 (config + checkpoints)" "0" "${rc}"
-assert_eq "RESUME_FOUND_PARTITION set" "/dev/nvme0n1p2" "${RESUME_FOUND_PARTITION}"
-assert_eq "RESUME_HAS_CONFIG is 1" "1" "${RESUME_HAS_CONFIG}"
-assert_eq "Checkpoint disks recovered" "true" "$([[ -f "${CHECKPOINT_DIR}/disks" ]] && echo true || echo false)"
-assert_eq "Checkpoint rootfs_extract recovered" "true" "$([[ -f "${CHECKPOINT_DIR}/rootfs_extract" ]] && echo true || echo false)"
-assert_eq "Config file recovered" "true" "$([[ -f "${CONFIG_FILE}" ]] && echo true || echo false)"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — returns 1 with checkpoints only ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test2"
-CONFIG_FILE="${TEST_TMPDIR}/config-test2.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sda3" 1 0
-echo "/dev/sda3 btrfs" > "${_RESUME_TEST_DIR}/partitions.list"
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 1 (checkpoints only)" "1" "${rc}"
-assert_eq "RESUME_FOUND_PARTITION set" "/dev/sda3" "${RESUME_FOUND_PARTITION}"
-assert_eq "RESUME_HAS_CONFIG is 0" "0" "${RESUME_HAS_CONFIG}"
-assert_eq "Checkpoints recovered" "true" "$([[ -f "${CHECKPOINT_DIR}/disks" ]] && echo true || echo false)"
-assert_eq "No config file" "false" "$([[ -f "${CONFIG_FILE}" ]] && echo true || echo false)"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — returns 2 when nothing found ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test3"
-CONFIG_FILE="${TEST_TMPDIR}/config-test3.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sda1" 0 0
-echo "/dev/sda1 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 2 (nothing found)" "2" "${rc}"
-assert_eq "RESUME_FOUND_PARTITION empty" "" "${RESUME_FOUND_PARTITION}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — skips unsupported fstypes ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test4"
-CONFIG_FILE="${TEST_TMPDIR}/config-test4.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-# Only create checkpoints on swap partition (should be skipped)
-setup_fake_partition "sda1" 1 1
-echo "/dev/sda1 swap" > "${_RESUME_TEST_DIR}/partitions.list"
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 2 (swap skipped)" "2" "${rc}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — scans multiple partitions ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test5"
-CONFIG_FILE="${TEST_TMPDIR}/config-test5.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sda1" 0 0
-setup_fake_partition "sda2" 1 1
-cat > "${_RESUME_TEST_DIR}/partitions.list" <<'LIST'
-/dev/sda1 ext4
-/dev/sda2 ext4
-LIST
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 0 (found on second partition)" "0" "${rc}"
-assert_eq "Found correct partition" "/dev/sda2" "${RESUME_FOUND_PARTITION}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: recovered config has restricted permissions ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test6"
-CONFIG_FILE="${TEST_TMPDIR}/config-test6.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sda2" 1 1
-echo "/dev/sda2 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-try_resume_from_disk || true
-# Linux uses -c '%a', macOS uses -f '%Lp'
-perms=$(stat -c '%a' "${CONFIG_FILE}" 2>/dev/null || stat -f '%Lp' "${CONFIG_FILE}" 2>/dev/null || echo "000")
-assert_eq "Config file permissions restricted (600)" "600" "${perms}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: recovered config is loadable ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test7"
-CONFIG_FILE="${TEST_TMPDIR}/config-test7.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sda2" 1 1
-echo "/dev/sda2 ext4" > "${_RESUME_TEST_DIR}/partitions.list"
-
-try_resume_from_disk || true
-config_load "${CONFIG_FILE}"
-assert_eq "TARGET_DISK loaded from config" "/dev/sda" "${TARGET_DISK:-}"
-assert_eq "HOSTNAME loaded from config" "testhost" "${HOSTNAME:-}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — btrfs partition works ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test8"
-CONFIG_FILE="${TEST_TMPDIR}/config-test8.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sda2" 1 1
-echo "/dev/sda2 btrfs" > "${_RESUME_TEST_DIR}/partitions.list"
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 0 (btrfs partition)" "0" "${rc}"
-assert_eq "RESUME_FOUND_PARTITION btrfs" "/dev/sda2" "${RESUME_FOUND_PARTITION}"
-assert_eq "RESUME_HAS_CONFIG btrfs" "1" "${RESUME_HAS_CONFIG}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-
-# ================================================================
-echo ""
-echo "=== Test: try_resume_from_disk — xfs partition works ==="
-
-export _RESUME_TEST_DIR="$(mktemp -d)"
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints-test9"
-CONFIG_FILE="${TEST_TMPDIR}/config-test9.conf"
-rm -rf "${CHECKPOINT_DIR}" "${CONFIG_FILE}"
-
-setup_fake_partition "sdb1" 1 0
-echo "/dev/sdb1 xfs" > "${_RESUME_TEST_DIR}/partitions.list"
-
-rc=0
-try_resume_from_disk || rc=$?
-assert_eq "Return code 1 (xfs, checkpoints only)" "1" "${rc}"
-assert_eq "RESUME_FOUND_PARTITION xfs" "/dev/sdb1" "${RESUME_FOUND_PARTITION}"
-
-rm -rf "${_RESUME_TEST_DIR}"
-unset _RESUME_TEST_DIR
-
-# Cleanup
-rm -rf "${TEST_TMPDIR}"
-rm -f "${LOG_FILE}"
-
-echo ""
-echo "=== Results ==="
-echo "Passed: ${PASS}"
-echo "Failed: ${FAIL}"
-
-[[ ${FAIL} -eq 0 ]] && exit 0 || exit 1
+_reset() { rm -rf "${DEV}" "${T}/checkpoints" "${CONFIG_FILE}"; PARTS=""; MOUNTED=""; }
+_resume() { local rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?; echo "${rc}"; }
+_cp() { command ls "${CHECKPOINT_DIR}" 2>/dev/null | paste -sd, -; }
+
+echo "=== ext4 i xfs ==="
+_reset; _part sda2 ext4 "" 1
+rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?
+assert_eq "konfiguracja i punkty: kod 0" "0" "${rc}"
+assert_eq "partycja" "/dev/sda2" "${RESUME_FOUND_PARTITION}"
+assert_eq "punkty skopiowane" "disks,pkg_install" "$(_cp)"
+assert_eq "konfiguracja tylko dla właściciela" "rw-------" "$(file_mode "${CONFIG_FILE}")"
+config_load "${CONFIG_FILE}" 2>/dev/null
+assert_eq "…i daje się wczytać" "z-dysku" "${HOSTNAME}"
+
+_reset; _part sdb1 xfs "" 0
+assert_eq "same punkty: kod 1" "1" "$(_resume)"
+_reset
+assert_eq "puste dyski: kod 2" "2" "$(_resume)"
+_reset; _part sda1 swap "" 1
+assert_eq "nieobsługiwany system plików pominięty" "2" "$(_resume)"
+_reset; PARTS="/dev/sda1 ext4"$'\n'; mkdir -p "${DEV}/sda1"; _part sda2 ext4 "" 1
+try_resume_from_disk >/dev/null 2>&1 || true
+assert_eq "szuka dalej, gdy pierwsza partycja nic nie ma" "/dev/sda2" "${RESUME_FOUND_PARTITION}"
+
+echo "=== btrfs: instalacja leży w @ (void#36) ==="
+_reset; _part nvme0n1p2 btrfs /@ 1
+assert_eq "instalacja w @ znaleziona, choć góra też się montuje" "0" "$(_resume)"
+_reset; _part nvme0n1p2 btrfs "" 1
+assert_eq "btrfs bez subwolumenów też" "0" "$(_resume)"
+# Live ISO z pulpitem samo montuje dyski, i to od najwyższego poziomu.
+_reset; _part sda2 btrfs /@ 1; MOUNTED="/dev/sda2=${DEV}/sda2"
+assert_eq "góra btrfs już zamontowana przez live ISO" "0" "$(_resume)"
+
+echo "=== Skan niczego nie zmienia ==="
+assert_false "żadnego montowania do zapisu" test -e "${T}/mount.log"
+assert_eq "żadnych katalogów po skanie" "" "$(find "${T}" -maxdepth 1 -name 'slackware-resume.*')"
+_reset; _part sda2 ext4 "" 0
+mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/finalize"
+try_resume_from_disk >/dev/null 2>&1 || true
+assert_eq "stare punkty z /tmp nie mieszają się z tymi z dysku" "disks,pkg_install" "$(_cp)"
+
+echo "=== Czy na dysku jest już system ==="
+REAL_DEV=$(command lsblk -dnpo NAME 2>/dev/null | head -1 || true)
+if [[ -b "${REAL_DEV}" ]]; then
+    blkid() { echo "btrfs"; }
+    _system() { ROOT_PARTITION="${REAL_DEV}" resume_target_has_system 2>/dev/null && echo tak || echo nie; }
+    N="${REAL_DEV##*/}"
+    _reset; mkdir -p "${DEV}/${N}/@/etc" "${DEV}/${N}/@/var/lib/pkgtools/packages"
+    assert_eq "baza pakietów w @" "tak" "$(_system)"
+    _reset; mkdir -p "${DEV}/${N}/etc"; touch "${DEV}/${N}/etc/slackware-version"
+    assert_eq "slackware-version bez subwolumenów" "tak" "$(_system)"
+    _reset; mkdir -p "${DEV}/${N}/@/etc"
+    assert_eq "inny system" "nie" "$(_system)"
+    _reset
+    assert_eq "nie do zamontowania" "nie" "$(_system)"
+    unset -f blkid
+else
+    echo "  POMINIĘTE: brak urządzenia blokowego na tej maszynie"
+fi
+
+echo "=== Ustawienia z zainstalowanego systemu ==="
+R="${T}/root"
+_uuid_blkid() { blkid() { case "$2" in AAAA) echo /dev/sda3 ;; BBBB) echo /dev/sda1 ;; CCCC) echo /dev/sda2 ;; esac; }; }
+_uuid_blkid
+_forget() { unset HOSTNAME TIMEZONE LOCALE KEYMAP MIRROR_URL SWAP_TYPE SWAP_PARTITION FILESYSTEM BTRFS_SUBVOLUMES \
+    ROOT_PARTITION ESP_PARTITION LUKS_ENABLED LUKS_PARTITION LUKS_ALLOW_DISCARDS TARGET_DISK 2>/dev/null || true; LUKS_NAME=cryptroot; }
+_etc() { rm -rf "${R}"; mkdir -p "${R}/etc/rc.d" "${R}/etc/profile.d" "${R}/etc/slackpkg" "${R}/etc/default"; }
+
+_etc; _forget
+echo "darkstar.example.net" > "${R}/etc/HOSTNAME"
+ln -s /usr/share/zoneinfo/Europe/Warsaw "${R}/etc/localtime"
+printf '#export LANG=C\nexport LANG=pl_PL.UTF-8\nexport LC_COLLATE=C\n' > "${R}/etc/profile.d/lang.sh"
+printf '#!/bin/sh\n# loadkeys us\nif [ -x /usr/bin/loadkeys ]; then\n  /usr/bin/loadkeys pl.map\nfi\n' > "${R}/etc/rc.d/rc.keymap"
+printf '# https://a.example/slackware/slackware64-current/\nhttps://b.example/pub/slackware/slackware64-current/\n' > "${R}/etc/slackpkg/mirrors"
+printf 'ZRAM_ENABLE=1\n' > "${R}/etc/default/zram"
+_infer_all "${R}" 2>/dev/null
+# bash sam ustawia HOSTNAME na nazwę live ISO; dopóki constants.sh jej nie
+# kasował, nazwa z dysku nigdy nie była czytana (void#29).
+assert_eq "nazwa hosta z /etc/HOSTNAME, bez domeny" "darkstar" "${HOSTNAME:-}"
+assert_eq "strefa z dowiązania localtime" "Europe/Warsaw" "${TIMEZONE:-}"
+assert_eq "język z lang.sh, nie z komentarza" "pl_PL.UTF-8" "${LOCALE:-}"
+assert_eq "klawiatura z rc.keymap, nie z komentarza" "pl" "${KEYMAP:-}"
+assert_eq "serwer: jedyna odkomentowana linia" "https://b.example/pub/slackware" "${MIRROR_URL:-}"
+assert_eq "zram z /etc/default/zram" "zram" "${SWAP_TYPE:-}"
+assert_eq "bez crypttab nie ma LUKS" "" "${LUKS_ENABLED:-}"
+HOSTNAME=wybrana _infer_from_hostname "${R}"
+assert_eq "w świeżym procesie HOSTNAME jest nieustawione" "brak" \
+    "$(HOSTNAME=zlive bash -c 'source "${LIB_DIR}/constants.sh"; echo "${HOSTNAME-brak}"')"
+
+_etc; _forget
+_infer_all "${R}" 2>/dev/null
+assert_eq "pusty system: nic nie zmyślone" "||||none" \
+    "${HOSTNAME:-}|${TIMEZONE:-}|${LOCALE:-}|${KEYMAP:-}|${SWAP_TYPE:-}"
+
+_etc; _forget
+cat > "${R}/etc/fstab" <<'FSTAB'
+# <fs> <mountpoint> <type> <opts> <dump/pass>
+UUID=AAAA   /            btrfs  subvol=@,compress=zstd,noatime  0 1
+UUID=AAAA   /home        btrfs  subvol=/@home,compress=zstd     0 2
+UUID=AAAA   /.snapshots  btrfs  compress=zstd,subvol=@snapshots 0 2
+UUID=BBBB   /boot/efi    vfat   noatime 0 2
+UUID=CCCC   none         swap   sw      0 0
+FSTAB
+_infer_all "${R}" 2>/dev/null
+assert_eq "root z UUID" "/dev/sda3" "${ROOT_PARTITION}"
+assert_eq "ESP" "/dev/sda1" "${ESP_PARTITION}"
+assert_eq "układ btrfs w kolejności z fstab" "@:/:@home:/home:@snapshots:/.snapshots" "${BTRFS_SUBVOLUMES}"
+assert_eq "partycja wymiany" "partition /dev/sda2" "${SWAP_TYPE} ${SWAP_PARTITION}"
+_etc; _forget
+printf 'UUID=AAAA / btrfs compress=zstd 0 1' > "${R}/etc/fstab"
+_infer_all "${R}" 2>/dev/null
+assert_eq "btrfs bez subwolumenów: układ jawnie pusty" "[]" "[${BTRFS_SUBVOLUMES-brak}]"
+
+echo "=== crypttab ==="
+_crypttab() { _etc; _forget; printf '%b' "$1" > "${R}/etc/crypttab"; _infer_luks_from_installed "${R}" 2>/dev/null
+              echo "${LUKS_ENABLED:-nie} ${LUKS_NAME} ${LUKS_PARTITION:-} ${LUKS_ALLOW_DISCARDS:-}"; }
+assert_eq "allow-discards (dracut)" "yes cryptroot /dev/sda3 yes" "$(_crypttab 'cryptroot UUID=AAAA /k luks,allow-discards\n')"
+assert_eq "discard (rc.luks, systemd)" "yes cryptroot /dev/sda2 yes" "$(_crypttab 'cryptroot /dev/sda2 none luks,discard\n')"
+assert_eq "tabulatory, bez końca linii" "yes cryptroot /dev/sda2 yes" "$(_crypttab '# opis\ncryptroot\t/dev/sda2\tnone\tluks,allow-discards')"
+assert_eq "nodiscard to nie discard" "yes cryptroot /dev/sda2 no" "$(_crypttab 'cryptroot /dev/sda2 none luks,nodiscard\n')"
+assert_eq "nazwa ze znakami powłoki odrzucona" "nie cryptroot  " "$(_crypttab "x';id;' /dev/sda2 none luks\n")"
+
+echo "=== infer_config_from_partition w całości ==="
+_reset; _forget
+R="${DEV}/dm-root/@"; mkdir -p "${R}/etc"
+printf 'UUID=ZZZZ / btrfs subvol=@ 0 1\nUUID=BBBB /boot/efi vfat x 0 2\n' > "${R}/etc/fstab"
+printf 'cryptroot UUID=AAAA /k luks\n' > "${R}/etc/crypttab"
+assert_true "dane wystarczają" infer_config_from_partition /dev/mapper/dm-root btrfs
+assert_eq "root zostaje na mapperze" "/dev/mapper/dm-root" "${ROOT_PARTITION}"
+assert_eq "dysk liczony od partycji pod LUKS, nie od mappera" "/dev/sda" "${TARGET_DISK}"
+_reset; _forget; mkdir -p "${DEV}/sda3/etc"
+assert_false "bez fstab nie wystarczają (brak ESP)" infer_config_from_partition /dev/sda3 ext4
+
+echo "=== partition_to_disk ==="
+for p in "/dev/sda2 /dev/sda" "/dev/nvme0n1p3 /dev/nvme0n1" "/dev/mmcblk0p1 /dev/mmcblk0" \
+         "/dev/vda1 /dev/vda" "/dev/nvme0n1 /dev/nvme0n1" "/dev/loop0p2 /dev/loop0"; do
+    assert_eq "${p% *}" "${p#* }" "$(partition_to_disk "${p% *}")"
+done
+
+finish

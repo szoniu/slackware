@@ -2,7 +2,7 @@
 # constants.sh — Global constants for the Slackware installer
 source "${LIB_DIR}/protection.sh"
 
-readonly INSTALLER_VERSION="1.0.0"
+readonly INSTALLER_VERSION="0.1.0"
 readonly INSTALLER_NAME="Slackware TUI Installer"
 
 # Paths (use defaults, allow override from environment)
@@ -15,38 +15,48 @@ readonly INSTALLER_NAME="Slackware TUI Installer"
 # Keyfile staged by the outer process, installed into the target by lib/luks.sh
 : "${LUKS_KEYFILE_STAGE:=/tmp/slackware-installer-luks.key}"
 : "${LUKS_KEYFILE_TARGET:=/boot/luks-keyfile}"
-: "${CHECKPOINT_DIR:=/tmp/slackware-installer-checkpoints}"
+# CHECKPOINT_DIR is where THIS process keeps its checkpoints; the SUFFIX is
+# their place on the target disk, relative to its root. Inside the chroot the
+# two are the same path — install.sh sets that explicitly, because the outer
+# process exports its own CHECKPOINT_DIR and the chroot would inherit it.
 : "${CHECKPOINT_DIR_SUFFIX:=/tmp/slackware-installer-checkpoints}"
+: "${CHECKPOINT_DIR:=${CHECKPOINT_DIR_SUFFIX}}"
 : "${CONFIG_FILE:=/tmp/slackware-installer.conf}"
 
-# Slackware ROOTFS URLs
-readonly DEFAULT_MIRROR="https://repo-default.slackware.com"
-readonly ROOTFS_BASE_URL="${DEFAULT_MIRROR}/live/current"
-readonly ROOTFS_FILENAME_PATTERN="void-x86_64-ROOTFS-*.tar.xz"
-readonly ROOTFS_SHA256_URL="${ROOTFS_BASE_URL}/sha256sum.txt"
+# bash sets HOSTNAME by itself (to the live medium's name), so "is it empty?"
+# was never true: the name on the installed disk was not read on --resume, and a
+# config without one passed validation. From here on it is an ordinary
+# configuration variable.
+unset HOSTNAME
+
+# Package server: ${MIRROR_URL}/${SLACKWARE_TREE}/ holds CHECKSUMS.md5
+readonly DEFAULT_MIRROR="https://mirrors.slackware.com/slackware"
+readonly SLACKWARE_TREE="slackware64-current"
 
 # Default btrfs layout (name:mountpoint pairs) — the filesystem screen offers it
 # and config_load falls back to it when a btrfs config never set one.
+# /var is deliberately not here: the package database lives in
+# /var/lib/pkgtools and has to be rolled back together with the system.
 readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log:@snapshots:/.snapshots"
 
 # Partition sizes (MiB)
 readonly ESP_SIZE_MIB=512
 readonly SWAP_DEFAULT_SIZE_MIB=4096
-readonly MIN_DISK_MIB=10240  # 10 GiB minimum for Slackware
+# The full package set takes 25 GB unpacked and Slackware-HOWTO asks for almost
+# 30 GB. 40 GB (decimal, as disks are sold) is this installer's own threshold.
+readonly MIN_DISK_BYTES=40000000000
 
 # GPT partition type GUIDs (for sfdisk)
 readonly GPT_TYPE_EFI="C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 readonly GPT_TYPE_LINUX="0FC63DAF-8483-4772-8E79-3D69D8477DE4"
 readonly GPT_TYPE_SWAP="0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"
 
-# GRUB
 # Timeouts
 readonly COUNTDOWN_DEFAULT=10
-readonly DIALOG_TIMEOUT=0
 
-# Gum (bundled TUI backend)
+# Gum (bundled TUI backend). Empty cache dir = a fresh private directory per run.
 : "${GUM_VERSION:=0.17.0}"
-: "${GUM_CACHE_DIR:=/tmp/slackware-installer-gum}"
+: "${GUM_CACHE_DIR:=}"
 
 # Exit codes for TUI screens
 readonly TUI_NEXT=0
@@ -57,27 +67,42 @@ readonly TUI_ABORT=2
 readonly -a CHECKPOINTS=(
     "preflight"
     "disks"
-    "rootfs_download"
-    "rootfs_verify"
-    "rootfs_extract"
-    "xbps_preconfig"
+    "pkg_index"
+    "pkg_download"
+    "pkg_verify"
+    "pkg_install"
     "chroot"
     # Inner chroot checkpoints:
-    "xbps_update"
     "system_config"
-    "kernel"
-    "fstab"
-    "networking"
-    "bootloader"
-    "snapshots"
-    "secureboot"
-    "swap_setup"
-    "desktop"
     "users"
-    "extras"
-    "umpc_quirks"
-    "apple_quirks"
+    "fstab"
+    "initrd"
+    "bootloader"
+    "swap"
+    "services"
+    "desktop"
+    "desktop_build"
+    "snapshots"
     "finalize"
+)
+
+# Functions the phases call that do not exist yet, with the stage of docs/plan.md
+# that brings them. The gate in install.sh refuses to touch a disk while any of
+# them is missing: a half-written installer must not wipe a disk it cannot fill.
+# A stage that adds a function changes nothing here — the gate looks at what is
+# defined, not at this list alone.
+readonly -a PLANNED_FUNCTIONS=(
+    "pkg_index:1"
+    "pkg_download:1"
+    "pkg_verify:1"
+    "pkg_install:1"
+    "system_configure:1"
+    "initrd_build:1"
+    "services_enable:1"
+    "system_finalize:1"
+    "snapshots_setup:3"
+    "desktop_install:4"
+    "desktop_build:5"
 )
 
 # What screen_user_config collects and a preset may lack. Read by
@@ -86,13 +111,19 @@ readonly -a CHECKPOINTS=(
 # skip cannot jump past something the summary then rejects.
 readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_HASH USER_PASSWORD_HASH)
 
+# Supplementary groups of the first user (all exist in Slackware's /etc/group)
+readonly DEFAULT_USER_GROUPS="wheel,audio,video,cdrom,floppy,plugdev,power,netdev,lp,scanner,input"
+
 # Configuration variable names (for save/load)
 readonly -a CONFIG_VARS=(
     TARGET_DISK
+    # Only "auto" (the whole disk) is implemented. The variable stays so that a
+    # preset from another installer of this family asking for dual-boot is
+    # REJECTED, instead of being dropped as unknown and wiping the whole disk.
     PARTITION_SCHEME
     FILESYSTEM
     BTRFS_SUBVOLUMES
-    ENABLE_SNAPPER
+    ENABLE_SNAPSHOTS
     SWAP_TYPE
     SWAP_SIZE_MIB
     HOSTNAME
@@ -100,77 +131,34 @@ readonly -a CONFIG_VARS=(
     TIMEZONE
     LOCALE
     KEYMAP
-    CONSOLE_FONT
-    KERNEL_TYPE
-    DESKTOP_TYPE
-    WAYLAND_ONLY
+    PACKAGE_SET
+    ENABLE_MANGO
+    ENABLE_NIRI
     GPU_VENDOR
     GPU_DEVICE_ID
     GPU_DEVICE_NAME
-    GPU_DRIVER
-    GPU_USE_NVIDIA_OPEN
-    DESKTOP_EXTRAS
-    ROOT_PASSWORD_HASH
-    USERNAME
-    USER_PASSWORD_HASH
-    USER_FULLNAME
-    USER_GROUPS
-    EXTRA_PACKAGES
-    ENABLE_NONFREE
-    ESP_PARTITION
-    ESP_REUSE
-    ROOT_PARTITION
-    SWAP_PARTITION
-    BOOT_PARTITION  # reserved for future separate /boot support
     HYBRID_GPU
     IGPU_VENDOR
     IGPU_DEVICE_NAME
     DGPU_VENDOR
     DGPU_DEVICE_NAME
-    ASUS_ROG_DETECTED
-    ENABLE_ASUSCTL
+    ROOT_PASSWORD_HASH
+    USERNAME
+    USER_PASSWORD_HASH
+    USER_FULLNAME
+    USER_GROUPS
+    ESP_PARTITION
+    ROOT_PARTITION
+    SWAP_PARTITION
     WINDOWS_DETECTED
     LINUX_DETECTED
-    BITLOCKER_DETECTED
-    BITLOCKER_PARTITIONS
     DETECTED_OSES_SERIALIZED
     BLUETOOTH_DETECTED
     FINGERPRINT_DETECTED
-    ENABLE_FINGERPRINT
     THUNDERBOLT_DETECTED
-    ENABLE_THUNDERBOLT
     SENSORS_DETECTED
-    ENABLE_SENSORS
     WEBCAM_DETECTED
-    WWAN_DETECTED
-    ENABLE_WWAN
-    SURFACE_DETECTED
-    SURFACE_MODEL
-    APPLE_DETECTED
-    APPLE_T2_DETECTED
-    APPLE_MODEL
-    APPLE_SPI_INPUT
-    MACOS_DETECTED
-    ENABLE_IPTSD
-    UMPC_DETECTED
-    UMPC_VENDOR
-    UMPC_MODEL
-    UMPC_PANEL_ORIENTATION
-    UMPC_VIDEO_CONNECTOR
-    UMPC_FBCON_ROTATE
-    UMPC_ALC287_QUIRK
-    UMPC_GPD_FAN
-    ENABLE_SECUREBOOT
-    SHRINK_PARTITION
-    SHRINK_PARTITION_FSTYPE
-    SHRINK_NEW_SIZE_MIB
     LUKS_ENABLED
     LUKS_PARTITION
     LUKS_ALLOW_DISCARDS
-    ENABLE_HYPRLAND
-    ENABLE_NIRI
-    ENABLE_MANGO
-    ENABLE_NOCTALIA
-    NOCTALIA_COMPOSITOR
-    ENABLE_GAMING
 )

@@ -1,19 +1,14 @@
 #!/usr/bin/env bash
 # tui/wifi_config.sh — Wi-Fi setup on the live medium (void#11).
 #
-# Needed because machines like the 12" MacBook have a single USB-C port and no
-# ethernet at all: without Wi-Fi the installer cannot fetch the ROOTFS, let
-# alone any package. The screen is a no-op when the network already works, so
-# wired setups never see it.
+# Without a network the installer cannot fetch packages, and some laptops have no
+# wired port. The screen is a no-op when the network already works.
 #
 # Two backends, picked at runtime:
-#   - NetworkManager, when the live medium runs it (every desktop-flavour Slackware
-#     ISO: xfce, gnome, kde...). Fighting NM with a hand-started wpa_supplicant
-#     breaks the link instead of creating one, so there we write a keyfile and
-#     let NM bring it up.
-#   - wpa_supplicant + dhcpcd otherwise (the `base` flavour has iw,
-#     wpa_supplicant, dhcpcd and linux-firmware-network via base-system and
-#     linux-base, so nothing extra is needed).
+#   - NetworkManager, when the live medium runs it. Fighting NM with a
+#     hand-started wpa_supplicant breaks the link instead of creating one, so
+#     there we write a keyfile and let NM bring it up.
+#   - wpa_supplicant + dhcpcd/dhclient otherwise.
 #
 # The passphrase never appears in a command line: wpa_passphrase reads it from
 # stdin, and only the derived 64-hex PSK is ever written — including into the
@@ -267,8 +262,6 @@ _wifi_stage_nm_profile() {
 }
 
 # _wifi_nm_active — True when NetworkManager is running on the live medium.
-# Desktop-flavour Slackware ISOs (xfce, gnome, kde, ...) enable it by default; the
-# base flavour does not ship it at all.
 _wifi_nm_active() {
     command -v nmcli >/dev/null 2>&1 || return 1
     nmcli -t -f RUNNING general 2>/dev/null | grep -q '^running$'
@@ -281,7 +274,9 @@ _wifi_nm_active() {
 _wifi_connect_nm() {
     local ssid="$1" psk_hex="$2" open_network="$3"
 
-    local profile="/etc/NetworkManager/system-connections/${ssid}.nmconnection"
+    # A fixed file name: the SSID is whatever the access point announces, and a
+    # name with ../ in it would choose where root writes.
+    local profile="/etc/NetworkManager/system-connections/slackware-installer.nmconnection"
     mkdir -p /etc/NetworkManager/system-connections
 
     _wifi_write_nm_keyfile "${profile}" "${ssid}" "${psk_hex}" "${open_network}" || return 1

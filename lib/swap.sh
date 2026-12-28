@@ -6,9 +6,10 @@ source "${LIB_DIR}/protection.sh"
 swap_setup() {
     local swap_type="${SWAP_TYPE:-none}"
 
+    if [[ "${swap_type}" == "zram" ]]; then _set_zram 1; else _set_zram 0; fi
+
     case "${swap_type}" in
         zram)
-            _setup_zram
             ;;
         partition)
             _setup_swap_partition
@@ -25,36 +26,34 @@ swap_setup() {
     esac
 }
 
-# _setup_zram — Configure zram swap using zramen
-_setup_zram() {
-    einfo "Setting up zram swap (zramen)..."
-
-    try "Installing zramen" xbps-install -y zramen
-
-    _zram_use_zstd
-
-    # Enable zramen runit service
-    _enable_service "zramen"
-
-    einfo "zram swap configured"
-}
-
-# _zram_use_zstd — zstd zamiast domyślnego lz4 (lepsza kompresja)
-# Usługa zramen czyta wyłącznie /etc/sv/zramen/conf. To conf_file pakietu, więc
-# aktualizacja go nie nadpisze. Rozmiar zostaje domyślny: 25% RAM-u.
-# ZRAM_ROOT: jak SERVICE_ROOT, pusty na prawdziwej instalacji.
-_zram_use_zstd() {
-    local conf="${ZRAM_ROOT:-}/etc/sv/zramen/conf"
+# _set_zram — turn Slackware's own zram swap on (1) or off (0)
+#
+# rc.S reads /etc/default/zram and sets the device up by itself; the file ships
+# with ZRAM_ENABLE=1 and zstd. So zram needs no work, and every other choice has
+# to switch it off, or the system comes up with a swap nobody asked for.
+# ZRAM_ROOT: empty on a real install.
+_set_zram() {
+    local want="$1" conf="${ZRAM_ROOT:-}/etc/default/zram"
 
     if [[ ! -f "${conf}" ]]; then
-        ewarn "No ${conf} — zram stays on zramen's default algorithm"
+        if [[ "${want}" == "1" ]]; then
+            ewarn "No ${conf} — zram swap will NOT be set up"
+        fi
         return 0
     fi
-    sed -i '/^export ZRAM_COMP_ALGORITHM=/d' "${conf}"
-    echo 'export ZRAM_COMP_ALGORITHM=zstd' >> "${conf}"
+    sed -i "s/^[[:space:]#]*ZRAM_ENABLE=.*/ZRAM_ENABLE=${want}/" "${conf}"
+    if ! grep -q "^ZRAM_ENABLE=${want}$" "${conf}"; then
+        printf 'ZRAM_ENABLE=%s\n' "${want}" >> "${conf}"
+    fi
+    einfo "zram swap: ZRAM_ENABLE=${want}"
 }
 
-# _setup_swap_partition — Enable swap partition
+# _setup_swap_partition — Make sure the swap partition is usable
+#
+# The disk plan formats it and mount_filesystems turns it on, so usually there
+# is nothing left to do. Formatting it again here failed on the active device
+# and stopped a real install; had it worked, the UUID already written to fstab
+# would have been wrong (void#42).
 _setup_swap_partition() {
     local swap_part="${SWAP_PARTITION:-}"
 
@@ -63,14 +62,15 @@ _setup_swap_partition() {
         return 0
     fi
 
-    einfo "Enabling swap partition: ${swap_part}"
-
-    if [[ "${DRY_RUN:-0}" != "1" ]]; then
-        try "Formatting swap partition" mkswap "${swap_part}"
-        try "Activating swap partition" swapon "${swap_part}"
+    if swap_is_active "${swap_part}"; then
+        einfo "Swap partition ${swap_part} is already active"
+        return 0
     fi
 
-    einfo "Swap partition enabled"
+    if [[ "$(blkid -s TYPE -o value "${swap_part}" 2>/dev/null)" != "swap" ]]; then
+        try "Formatting swap partition" mkswap -L swap "${swap_part}"
+    fi
+    try "Activating swap partition" swapon "${swap_part}"
 }
 
 # _setup_swap_file — Create and enable swap file
@@ -78,10 +78,17 @@ _setup_swap_file() {
     local size_mib="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}"
     local swap_file="/var/swapfile"
 
+    if swap_is_active "${swap_file}"; then
+        einfo "Swap file ${swap_file} is already active"
+        return 0
+    fi
+
     einfo "Creating ${size_mib} MiB swap file..."
 
     if [[ "${DRY_RUN:-0}" != "1" ]]; then
-        if [[ "${FILESYSTEM:-ext4}" == "btrfs" ]]; then
+        # A leftover from an interrupted run: mkswapfile refuses an existing file
+        rm -f "${swap_file}"
+        if [[ "${FILESYSTEM:-btrfs}" == "btrfs" ]]; then
             # btrfs requires special handling for swap files
             try "Creating btrfs swap file" \
                 btrfs filesystem mkswapfile --size "${size_mib}m" "${swap_file}"
@@ -94,8 +101,10 @@ _setup_swap_file() {
 
         try "Activating swap file" swapon "${swap_file}"
 
-        # Add to fstab
-        echo "${swap_file}    none    swap    sw    0 0" >> /etc/fstab
+        # Add to fstab, once
+        if ! grep -q "^${swap_file}[[:space:]]" /etc/fstab 2>/dev/null; then
+            echo "${swap_file}    none    swap    sw    0 0" >> /etc/fstab
+        fi
     fi
 
     einfo "Swap file created: ${swap_file} (${size_mib} MiB)"

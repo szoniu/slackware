@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# luks.sh — Chroot-side LUKS wiring: crypttab, initramfs, keyfile, GRUB.
+# luks.sh — Chroot-side LUKS wiring: crypttab, dracut, keyfile, GRUB.
 #
 # The container itself is created in lib/disk.sh (outer process, where the
 # passphrase lives). This module makes the installed system able to open it at
-# boot, which on Slackware means three separate things:
+# boot, which means three separate things:
 #
 #   1. /etc/crypttab — what dracut reads to know a container exists
 #   2. /etc/dracut.conf.d — the `crypt` module plus the keyfile, both of which
-#      have to be inside the initramfs image
-#   3. /etc/default/grub — GRUB_ENABLE_CRYPTODISK, because /boot lives on the
+#      have to be inside the initrd
+#   3. GRUB_ENABLE_CRYPTODISK (lib/bootloader.sh), because /boot lives on the
 #      encrypted root: GRUB must open the container to read the kernel at all
 #
-# The two-passphrase problem: GRUB asks once to read /boot, then the initramfs
-# asks again to mount root. A keyfile embedded in the initramfs removes the
-# second prompt. That is only safe because the initramfs itself sits on the
-# encrypted root — hence the hard guard against a separate /boot.
+# The two-passphrase problem: GRUB asks once to read /boot, then the initrd asks
+# again to mount root. A keyfile embedded in the initrd removes the second
+# prompt. That is only safe because the initrd itself sits on the encrypted root.
+#
+# Only writes configuration. The initrd is built once, in its own phase, after
+# all of this is in place. Stage 2 of docs/plan.md tests it against geninitrd
+# and rc.luks; until then nothing here has booted a Slackware.
 source "${LIB_DIR}/protection.sh"
 
-# Where the outer process leaves the keyfile it already added to the container.
-: "${LUKS_KEYFILE_STAGE:=/tmp/slackware-installer-luks.key}"
-: "${LUKS_KEYFILE_TARGET:=/boot/luks-keyfile}"
 # Overridable so the writers can be exercised outside a real chroot.
 : "${LUKS_CRYPTTAB:=/etc/crypttab}"
 : "${LUKS_DRACUT_CONF:=/etc/dracut.conf.d/10-luks.conf}"
@@ -30,20 +30,16 @@ luks_configure_system() {
 
     einfo "Configuring LUKS support in the installed system..."
 
-    try "Installing cryptsetup" xbps-install -y cryptsetup
-
     _luks_write_crypttab
     _luks_install_keyfile
     _luks_write_dracut_conf
-    verify_luks_discards
 
     einfo "LUKS configuration complete"
 }
 
 # verify_luks_discards — Check that the TRIM opt-in actually landed.
 #
-# Same reason verify_wayland_only() exists in lib/desktop.sh: an installer that
-# prints "TRIM is on" and ships a system where it is off has told the user a
+# Called after the initrd has been built. An installer that prints "TRIM is on" and ships a system where it is off has told the user a
 # lie, and this one is worse than most — nothing about a silently discard-less
 # disk is visible until the SSD is already slow. Every piece of this wiring is
 # a token or a file whose absence is silent, so check the result, not the
@@ -60,10 +56,10 @@ verify_luks_discards() {
         problems+=("${LUKS_CRYPTTAB} has no allow-discards option")
     fi
 
-    # 2. that file is inside the initramfs — Slackware builds a generic image, so
-    #    it is there only because of our install_items line
+    # 2. that file is inside the initrd — it is there only because of our
+    #    install_items line
     local img
-    img=$(ls -1 /boot/initramfs-*.img 2>/dev/null | sort -V | tail -1) || true
+    img=$(compgen -G '/boot/initrd-*.img' | sort -V | tail -1) || true
     if [[ -n "${img}" ]] && command -v lsinitrd >/dev/null 2>&1; then
         if ! lsinitrd "${img}" 2>/dev/null | grep -q 'etc/crypttab'; then
             problems+=("/etc/crypttab is missing from ${img}")
@@ -104,9 +100,9 @@ verify_luks_discards() {
         echo "     (dracut ignores systemd's 'discard' spelling)"
         echo "  2. /etc/dracut.conf.d/10-luks.conf must contain:"
         echo "     install_items+=\" /etc/crypttab \""
-        echo "  3. GRUB_CMDLINE_LINUX in /etc/default/grub must contain:"
+        echo "  3. GRUB_CMDLINE_LINUX in ${GRUB_DROPIN:-/etc/default/grub.d} must contain:"
         echo "     rd.luks.allow-discards"
-        echo "  4. dracut --force && grub-mkconfig -o /boot/grub/grub.cfg, then reboot"
+        echo "  4. geninitrd && grub-mkconfig -o /boot/grub/grub.cfg, then reboot"
         echo
         echo "Check afterwards with: dmsetup table cryptroot | grep allow_discards"
     } > /root/POST-INSTALL-LUKS-TRIM.txt 2>/dev/null || true
@@ -127,13 +123,13 @@ _luks_write_crypttab() {
     fi
 
     local keyfile_field="none"
-    if [[ -f "${LUKS_KEYFILE_STAGE}" ]] && _luks_keyfile_is_safe; then
+    if [[ -f "${LUKS_KEYFILE_STAGE}" ]]; then
         keyfile_field="${LUKS_KEYFILE_TARGET}"
     fi
 
     # The token is `allow-discards`, NOT the `discard` that systemd's crypttab(5)
-    # documents — Slackware boots through dracut, and dracut's own parser is the one
-    # that reads this file. Verified in dracut-ng 112 (the version Slackware packages),
+    # documents — the initrd is dracut's, and its own parser is the one that
+    # opens the root container. Verified in dracut-ng 112,
     # modules.d/70crypt/cryptroot-ask.sh: the options loop matches exactly
     # `noauto`, `swap`, `tmp`, `allow-discards` and `header=*`; anything else —
     # `discard` included — falls through the case with no branch and is silently
@@ -151,28 +147,12 @@ _luks_write_crypttab() {
     einfo "  /etc/crypttab: ${name} -> UUID=${luks_uuid} (key: ${keyfile_field}, opts: ${options})"
 }
 
-# _luks_keyfile_is_safe — The keyfile trick is only acceptable while the
-# initramfs is on the encrypted root. With a separate unencrypted /boot the
-# key would sit in the clear next to the data it unlocks, so refuse it.
-_luks_keyfile_is_safe() {
-    if [[ -n "${BOOT_PARTITION:-}" ]]; then
-        ewarn "Separate /boot partition — skipping keyfile (it would be unencrypted)"
-        return 1
-    fi
-    return 0
-}
-
 # _luks_install_keyfile — Move the staged keyfile into the target system.
 _luks_install_keyfile() {
     [[ -f "${LUKS_KEYFILE_STAGE}" ]] || {
         einfo "  No keyfile staged — the passphrase will be asked twice at boot"
         return 0
     }
-
-    if ! _luks_keyfile_is_safe; then
-        shred -u "${LUKS_KEYFILE_STAGE}" 2>/dev/null || rm -f "${LUKS_KEYFILE_STAGE}"
-        return 0
-    fi
 
     install -m 000 "${LUKS_KEYFILE_STAGE}" "${LUKS_KEYFILE_TARGET}" \
         || { ewarn "Could not install LUKS keyfile"; return 0; }
@@ -182,7 +162,7 @@ _luks_install_keyfile() {
 }
 
 # _luks_write_dracut_conf — Pull the crypt module and the keyfile into every
-# initramfs dracut builds from now on, including the ones generated by future
+# initrd dracut builds from now on, including the ones generated by future
 # kernel updates.
 _luks_write_dracut_conf() {
     mkdir -p "$(dirname "${LUKS_DRACUT_CONF}")"
@@ -190,12 +170,9 @@ _luks_write_dracut_conf() {
     {
         echo "# LUKS support — written by the Slackware installer"
         echo 'add_dracutmodules+=" crypt "'
-        # Slackware builds a GENERIC initramfs — its kernel hook runs plain
-        # `dracut --force` and the package ships no conf.d setting hostonly —
-        # and dracut's crypt module copies /etc/crypttab into the image only
-        # `if [[ $hostonly ]]`. Without this line the file the installer just
-        # wrote is simply absent at boot, and with it goes the `allow-discards`
-        # option, the mapping name, and every other per-container setting.
+        # dracut's crypt module copies /etc/crypttab into the image only
+        # `if [[ $hostonly ]]`. Without this line the file could be simply absent
+        # at boot, and with it `allow-discards` and the mapping name.
         echo 'install_items+=" /etc/crypttab "'
         if [[ -f "${LUKS_KEYFILE_TARGET}" ]]; then
             # install_items puts the file inside the image; without it
@@ -205,17 +182,6 @@ _luks_write_dracut_conf() {
     } > "${LUKS_DRACUT_CONF}"
 
     einfo "  dracut configured for LUKS"
-
-    # Rebuild now — the initramfs generated before this config existed cannot
-    # open the container.
-    local kver
-    kver=$(ls -1 /lib/modules 2>/dev/null | sort -V | tail -1) || true
-    if [[ -n "${kver}" ]]; then
-        try "Regenerating initramfs with LUKS support" \
-            dracut --force "/boot/initramfs-${kver}.img" "${kver}"
-    else
-        ewarn "No kernel modules directory found — initramfs not regenerated"
-    fi
 }
 
 # luks_grub_cmdline — Kernel cmdline fragment for the encrypted root.
@@ -232,8 +198,8 @@ luks_grub_cmdline() {
         params+=" rd.luks.key=${LUKS_KEYFILE_TARGET}"
     fi
     # Deliberately the valueless form, not `rd.luks.allow-discards=${luks_uuid}`.
-    # dracut's per-UUID filter is broken on the non-systemd path Slackware boots
-    # through: cryptroot-ask.sh compares the requested UUIDs against `$luksdev`
+    # dracut's per-UUID filter is broken on the non-systemd path:
+    # cryptroot-ask.sh compares the requested UUIDs against `$luksdev`
     # (dracut-ng 112, line 123), a variable that script never assigns — so the
     # match can never succeed, and because `getargs` did return a value the
     # valueless `elif` branch is skipped too. The UUID form is a silent no-op.

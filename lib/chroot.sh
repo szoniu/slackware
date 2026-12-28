@@ -71,6 +71,10 @@ chroot_teardown() {
 }
 
 # chroot_exec — Execute a command inside the chroot
+#
+# With a clean environment. The live medium can be anything: its PATH may point
+# at directories Slackware does not have, and exported variables of the outer
+# process describe the disk as seen from outside (void#36).
 chroot_exec() {
     local cmd
     cmd=$(printf '%q ' "$@")
@@ -80,7 +84,11 @@ chroot_exec() {
         return 0
     fi
 
-    chroot "${MOUNTPOINT}" /bin/bash -c "${cmd}"
+    chroot "${MOUNTPOINT}" /usr/bin/env -i \
+        HOME=/root TERM="${TERM:-linux}" LANG=C.UTF-8 \
+        PATH=/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin \
+        LIVE_OUTPUT="${LIVE_OUTPUT:-0}" \
+        /bin/bash -c "${cmd}"
 }
 
 # copy_dns_info — Copy DNS resolver config to chroot
@@ -104,7 +112,7 @@ copy_dns_info() {
 # drop_dns_info — remove the live medium's resolv.conf from the target
 #
 # The counterpart to copy_dns_info(). That one puts the live ISO's resolv.conf
-# into the chroot so XBPS can resolve names; without removing it, the installed
+# into the chroot so slackpkg and the source builds can resolve names; without removing it, the installed
 # system boots with the DNS server of whatever network the install ran on frozen
 # in place (or the 8.8.8.8 that ensure_dns() adds). NetworkManager only rewrites
 # that file under some rc-manager settings, so the symptom is the confusing one:
@@ -124,10 +132,11 @@ drop_dns_info() {
         return 0
     fi
 
-    # If the networking phase was skipped (try() offers exactly that), nothing in
-    # the target will regenerate the file — then a frozen resolver beats none.
-    if [[ ! -d "${MOUNTPOINT}/etc/sv/NetworkManager" ]]; then
-        ewarn "NetworkManager not installed in the target — keeping resolv.conf, nothing would regenerate it"
+    # A service on Slackware is on when its rc script is executable. Without
+    # NetworkManager running, nothing in the target will regenerate the file —
+    # then a frozen resolver beats none.
+    if [[ ! -x "${MOUNTPOINT}/etc/rc.d/rc.networkmanager" ]]; then
+        ewarn "NetworkManager is not enabled in the target — keeping resolv.conf, nothing would regenerate it"
         return 0
     fi
 
@@ -147,14 +156,13 @@ copy_installer_to_chroot() {
     local dest="${MOUNTPOINT}${CHROOT_INSTALLER_DIR}"
     mkdir -p "${dest}"
 
-    # Copy installer files (exclude .git, tests, and temp files)
-    if command -v rsync &>/dev/null; then
-        rsync -a --exclude='.git' --exclude='tests' --exclude='*.HEIC' \
-            "${SCRIPT_DIR}/" "${dest}/"
-    else
-        cp -a "${SCRIPT_DIR}/"* "${dest}/"
-        rm -rf "${dest}/.git" 2>/dev/null || true
-    fi
+    # Only what runs: no .git, tests or docs
+    local item
+    for item in install.sh configure.sh lib tui data hooks; do
+        if [[ -e "${SCRIPT_DIR}/${item}" ]]; then
+            cp -a "${SCRIPT_DIR}/${item}" "${dest}/"
+        fi
+    done
     # Write the CURRENT config, not a copy of CONFIG_FILE: the wizard saved that
     # one before partitioning, and config_load in the chroot would roll back
     # whatever the disk phase has settled since (e.g. an existing @ found by
@@ -166,7 +174,7 @@ copy_installer_to_chroot() {
 
     # Carry the staged LUKS keyfile into the chroot's /tmp; lib/luks.sh moves
     # it onto the encrypted root and shreds this copy.
-    local luks_stage="${LUKS_KEYFILE_STAGE:-/tmp/slackware-installer-luks.key}"
+    local luks_stage="${LUKS_KEYFILE_STAGE}"
     if [[ -f "${luks_stage}" ]]; then
         mkdir -p "${MOUNTPOINT}/tmp"
         install -m 000 "${luks_stage}" "${MOUNTPOINT}${luks_stage}" 2>/dev/null \

@@ -1,118 +1,74 @@
 #!/usr/bin/env bash
-# tests/test_checkpoint.sh — Test checkpoint mechanism (set/reached/validate/migrate)
-set -euo pipefail
+# tests/test_checkpoint.sh — punkty kontrolne: zapis, sprawdzanie, przenosiny
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils
+source "${TUI_DIR}/progress.sh"
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TARGET="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
+WORK="${T}/checkpoints"
+_has() { [[ -f "$1/$2" ]] && echo jest || echo brak; }
+_reset() { rm -rf "${WORK}" "${MOUNTPOINT}"; CHECKPOINT_DIR="${WORK}"; mkdir -p "${MOUNTPOINT}"; }
+_installed() { mkdir -p "${MOUNTPOINT}/var/lib/pkgtools/packages" "${MOUNTPOINT}/bin"; install -m755 /dev/null "${MOUNTPOINT}/bin/bash"; }
 
-export _SLACKWARE_INSTALLER=1
-export LIB_DIR="${SCRIPT_DIR}/lib"
-export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/slackware-test-checkpoint.log"
-export DRY_RUN=1
-export NON_INTERACTIVE=1
+echo "=== Zapis i odczyt ==="
+_reset
+checkpoint_set "users" 2>/dev/null
+assert_true "ustawiony punkt jest osiągnięty" checkpoint_reached "users"
+assert_false "nieustawiony nie" checkpoint_reached "fstab"
+assert_eq "lista do okna" '  - users\n' "$(completed_checkpoints)"
 
-# Use temp dirs for testing (avoid touching real system)
-TEST_TMPDIR="$(mktemp -d)"
-export CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-export CHECKPOINT_DIR_SUFFIX="/tmp/slackware-installer-checkpoints"
-export MOUNTPOINT="${TEST_TMPDIR}/mnt"
-: > "${LOG_FILE}"
+echo "=== Sprawdzanie po awarii ==="
+assert_false "preflight zawsze od nowa" checkpoint_validate preflight
+assert_false "disks bez zamontowanego dysku jest nieważny" checkpoint_validate disks
+assert_false "pkg_install bez bazy pakietów jest nieważny" checkpoint_validate pkg_install
+_installed
+assert_true "pkg_install z bazą pakietów i bashem jest ważny" checkpoint_validate pkg_install
+assert_false "podpisy sprawdzone przed awarią nie liczą się, gdy instalacja pakietów nie skończona" \
+    checkpoint_validate pkg_verify
+checkpoint_set "pkg_install" 2>/dev/null
+assert_true "…a po skończonej instalacji pakietów już tak" checkpoint_validate pkg_verify
+assert_false "chroot bez końcowego punktu na dysku jest nieważny" checkpoint_validate chroot
+mkdir -p "${TARGET}"; touch "${TARGET}/finalize"
+assert_true "chroot z końcowym punktem jest ważny" checkpoint_validate chroot
 
-source "${LIB_DIR}/constants.sh"
-source "${LIB_DIR}/logging.sh"
-source "${LIB_DIR}/utils.sh"
-
-PASS=0
-FAIL=0
-
-assert_eq() {
-    local desc="$1" expected="$2" actual="$3"
-    if [[ "${expected}" == "${actual}" ]]; then
-        echo "  PASS: ${desc}"
-        (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — expected '${expected}', got '${actual}'"
-        (( FAIL++ )) || true
-    fi
-}
-
-echo "=== Test: checkpoint_set / checkpoint_reached ==="
-
-checkpoint_set "test_phase"
-assert_eq "Checkpoint file created" "true" "$([[ -f "${CHECKPOINT_DIR}/test_phase" ]] && echo true || echo false)"
-assert_eq "checkpoint_reached returns true" "true" "$(checkpoint_reached "test_phase" && echo true || echo false)"
-assert_eq "Non-existent checkpoint returns false" "false" "$(checkpoint_reached "nonexistent" && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_clear ==="
-
-checkpoint_clear
-assert_eq "Checkpoint dir removed" "false" "$([[ -d "${CHECKPOINT_DIR}" ]] && echo true || echo false)"
-assert_eq "checkpoint_reached false after clear" "false" "$(checkpoint_reached "test_phase" && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_validate — preflight always re-runs ==="
-
-checkpoint_set "preflight"
-assert_eq "preflight validates false (always re-run)" "false" "$(checkpoint_validate "preflight" && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_validate — rootfs_extract (check for xbps-install) ==="
-
-# Without xbps-install binary → invalid
-assert_eq "rootfs_extract invalid without xbps-install" "false" "$(checkpoint_validate "rootfs_extract" && echo true || echo false)"
-
-# Create fake xbps-install
-mkdir -p "${MOUNTPOINT}/usr/bin"
-touch "${MOUNTPOINT}/usr/bin/xbps-install"
-assert_eq "rootfs_extract valid with xbps-install" "true" "$(checkpoint_validate "rootfs_extract" && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_validate — xbps_preconfig (check for xbps.d/) ==="
-
-assert_eq "xbps_preconfig invalid without xbps.d" "false" "$(checkpoint_validate "xbps_preconfig" && echo true || echo false)"
-
-mkdir -p "${MOUNTPOINT}/etc/xbps.d"
-assert_eq "xbps_preconfig valid with xbps.d" "true" "$(checkpoint_validate "xbps_preconfig" && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_validate — unknown checkpoints trusted ==="
-
-assert_eq "Unknown checkpoint trusted" "true" "$(checkpoint_validate "some_unknown_phase" && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_migrate_to_target ==="
-
-# Reset checkpoint dir to /tmp style
-CHECKPOINT_DIR="${TEST_TMPDIR}/checkpoints"
-mkdir -p "${CHECKPOINT_DIR}"
-checkpoint_set "disks"
-checkpoint_set "rootfs_extract"
-
-local_target="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
-
-# Migrate
+echo "=== Unieważniony punkt nie wraca z dysku (void#36, gentoo#12) ==="
+# Stan po awarii: na dysku komplet, w /tmp kopia przyniesiona przez --resume.
+_reset
+mkdir -p "${WORK}" "${TARGET}"
+touch "${WORK}"/{pkg_install,users} "${TARGET}"/{pkg_install,users}
+_validate_and_clean_checkpoints >/dev/null 2>&1
+assert_eq "pkg_install zniknął z kopii roboczej" "brak" "$(_has "${WORK}" pkg_install)"
+assert_eq "…i z dysku" "brak" "$(_has "${TARGET}" pkg_install)"
 checkpoint_migrate_to_target
+assert_false "po przenosinach na dysk faza dalej jest do zrobienia" checkpoint_reached pkg_install
+assert_true "ważny punkt przetrwał" checkpoint_reached users
 
-assert_eq "CHECKPOINT_DIR updated" "${local_target}" "${CHECKPOINT_DIR}"
-assert_eq "disks checkpoint migrated" "true" "$([[ -f "${local_target}/disks" ]] && echo true || echo false)"
-assert_eq "rootfs_extract checkpoint migrated" "true" "$([[ -f "${local_target}/rootfs_extract" ]] && echo true || echo false)"
-assert_eq "Old dir removed" "false" "$([[ -d "${TEST_TMPDIR}/checkpoints" ]] && echo true || echo false)"
-
-echo ""
-echo "=== Test: checkpoint_migrate idempotency ==="
-
-# Second call should be a no-op (already on target)
+# Drugi wariant: unieważnienie, zanim dysk został zamontowany.
+_reset
+mkdir -p "${WORK}"; touch "${WORK}"/{pkg_install,users}
+_validate_and_clean_checkpoints >/dev/null 2>&1
+mkdir -p "${TARGET}"; touch "${TARGET}"/{pkg_install,users}
 checkpoint_migrate_to_target
-assert_eq "Idempotent migrate succeeds" "true" "$(checkpoint_reached "disks" && echo true || echo false)"
+assert_false "punkt z dysku montowanego później też nie wraca" checkpoint_reached pkg_install
 
-# Cleanup
-rm -rf "${TEST_TMPDIR}"
-rm -f "${LOG_FILE}"
+echo "=== Przenosiny na dysk ==="
+_reset
+checkpoint_set "disks" 2>/dev/null
+echo "opis" > "${WORK}/users"
+checkpoint_migrate_to_target
+assert_eq "CHECKPOINT_DIR wskazuje dysk" "${TARGET}" "${CHECKPOINT_DIR}"
+assert_true "punkt przeniesiony" checkpoint_reached disks
+assert_eq "z treścią" "opis" "$(cat "${TARGET}/users")"
+assert_false "katalog roboczy usunięty" test -e "${WORK}"
+checkpoint_migrate_to_target
+assert_true "drugie wywołanie niczego nie kasuje" checkpoint_reached disks
 
-echo ""
-echo "=== Results ==="
-echo "Passed: ${PASS}"
-echo "Failed: ${FAIL}"
+echo "=== Zacznij od nowa czyści oba miejsca ==="
+_reset
+mkdir -p "${TARGET}"; touch "${TARGET}/users"
+checkpoint_set "users" 2>/dev/null
+checkpoint_clear 2>/dev/null
+assert_eq "dysk wyczyszczony" "brak" "$(_has "${TARGET}" users)"
+assert_false "kopia robocza też" checkpoint_reached users
 
-[[ ${FAIL} -eq 0 ]] && exit 0 || exit 1
+finish

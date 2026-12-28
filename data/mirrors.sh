@@ -1,45 +1,27 @@
 #!/usr/bin/env bash
-# mirrors.sh — Slackware mirror list
+# mirrors.sh — Slackware package servers
 source "${LIB_DIR}/protection.sh"
 
-# Slackware mirrors
-# Format: URL
+# Pairs: URL, label. The URL is the directory that holds slackware64-current/.
+# https only, taken from https://mirrors.slackware.com/mirrorlist/; each one
+# served slackware64-current/CHECKSUMS.md5.asc on 28.12.2026.
 readonly -a SLACKWARE_MIRRORS=(
-    "https://repo-default.slackware.com"
-    "https://repo-fi.slackware.com"
-    "https://repo-de.slackware.com"
-    "https://repo-us.slackware.com"
-    "https://mirrors.servercentral.com/voidlinux"
-    "https://void.sakamoto.pl"
-    "https://mirror.clarkson.edu/voidlinux"
-    "https://mirror.puzzle.ch/voidlinux"
-    "https://ftp.swin.edu.au/voidlinux"
-    "https://void.webconverger.org"
-    "https://mirror.aarnet.edu.au/pub/voidlinux"
-    "https://ftp.lysator.liu.se/pub/voidlinux"
+    "https://mirrors.slackware.com/slackware"                          "Automatic (nearest mirror)"
+    "https://ftp.slackware.pl/pub/slackware"                           "Poland"
+    "https://sunsite.icm.edu.pl/pub/Linux/slackware"                   "Poland (ICM)"
+    "https://ftp6.gwdg.de/pub/linux/slackware"                         "Germany (GWDG)"
+    "https://mirror.netcologne.de/slackware"                           "Germany (NetCologne)"
+    "https://mirror.nl.leaseweb.net/slackware"                         "Netherlands (Leaseweb)"
+    "https://slackware.nl/slackware"                                   "Netherlands (slackware.nl)"
+    "https://mirrors.dotsrc.org/slackware"                             "Denmark"
+    "https://ftp.accum.se/mirror/slackware.com"                        "Sweden"
+    "https://www.mirrorservice.org/sites/ftp.slackware.com/pub/slackware" "United Kingdom"
+    "https://mirrors.kernel.org/slackware"                             "USA (kernel.org)"
+    "https://mirrors.xmission.com/slackware"                           "USA (XMission)"
+    "https://mirror.aarnet.edu.au/slackware"                           "Australia (AARNet)"
 )
 
-# get_mirror_list_for_dialog — Return mirror list formatted for dialog menu
+# get_mirror_list_for_dialog — one line per dialog_menu argument
 get_mirror_list_for_dialog() {
-    local url
-    for url in "${SLACKWARE_MIRRORS[@]}"; do
-        local label
-        case "${url}" in
-            *repo-default*) label="Default (auto)" ;;
-            *repo-fi*)      label="Finland" ;;
-            *repo-de*)      label="Germany" ;;
-            *repo-us*)      label="USA (official)" ;;
-            *servercentral*) label="USA (ServerCentral)" ;;
-            *sakamoto*)     label="Poland" ;;
-            *clarkson*)     label="USA (Clarkson)" ;;
-            *puzzle*)       label="Switzerland" ;;
-            *swin*)         label="Australia (Swinburne)" ;;
-            *webconverger*) label="Singapore" ;;
-            *aarnet*)       label="Australia (AARNet)" ;;
-            *lysator*)      label="Sweden" ;;
-            *)              label="${url}" ;;
-        esac
-        echo "${url}"
-        echo "${label}"
-    done
+    printf '%s\n' "${SLACKWARE_MIRRORS[@]}"
 }

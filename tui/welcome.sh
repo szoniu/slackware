@@ -8,42 +8,39 @@ screen_welcome() {
     local welcome_text
     welcome_text="Welcome to ${INSTALLER_NAME} v${INSTALLER_VERSION}
 
-This wizard will guide you through installing Slackware
-with KDE Plasma desktop.
+This wizard will guide you through installing Slackware64
+-current with KDE Plasma, mango and niri.
 
 The installer will:
   * Detect hardware (CPU, GPU, disks)
-  * Partition and format disk
-  * Install Slackware rootfs and configure XBPS
-  * Install kernel, set up KDE Plasma + SDDM
-  * Configure GRUB bootloader (dual-boot supported)
+  * Partition, encrypt and format the WHOLE disk
+  * Download and verify the full package set
+  * Configure GRUB, accounts, language and network
+  * Build mango and niri from source
 
 Requirements:
-  * Root access           * UEFI boot mode
-  * Internet connection   * 20 GiB+ free disk space
+  * Root access           * 64-bit UEFI, Secure Boot off
+  * Internet connection   * a disk of 40 GB or more
 
 Press OK to check prerequisites and continue."
 
     dialog_msgbox "Welcome" "${welcome_text}" || return "${TUI_ABORT}"
 
-    # Architecture gate — checked FIRST, before any other prerequisite and
-    # before anything touches the disk. This installer is x86_64 only; on
-    # aarch64/ARM (Microsoft Surface Laptop 7 / Snapdragon X, ARM laptops &
-    # SBCs) it would download an x86_64 ROOTFS, partition/wipe the disk, then
-    # fail on the first chroot exec — bricking the machine. NOT bypassable
-    # with --force: there is no way for an x86_64 install to succeed on a
-    # non-x86_64 CPU.
+    # Machines the installed system could never boot on. Checked FIRST, before
+    # anything touches the disk, and NOT bypassable with --force.
     if ! is_supported_arch; then
         dialog_msgbox "Unsupported architecture" \
-"Detected CPU architecture: $(uname -m 2>/dev/null || echo unknown)
+            "Detected CPU architecture: $(uname -m 2>/dev/null || echo unknown)\n\n\
+This installer supports ONLY x86_64 / amd64.\n\n\
+Installation aborted. No changes were made to any disk."
+        return "${TUI_ABORT}"
+    fi
 
-This installer supports ONLY x86_64 / amd64.
-
-ARM/aarch64 machines — including the Microsoft Surface Laptop 7 and
-other Qualcomm Snapdragon X laptops, ARM laptops and SBCs — are NOT
-supported: the Slackware ROOTFS, XBPS packages, GRUB target and bundled
-tools are all x86_64. Proceeding would wipe the disk and then fail.
-
+    if is_efi_32bit; then
+        dialog_msgbox "Unsupported firmware" \
+            "This machine has 32-bit UEFI firmware.\n\n\
+The boot loader this installer sets up is 64-bit, so the\n\
+finished system would never start.\n\n\
 Installation aborted. No changes were made to any disk."
         return "${TUI_ABORT}"
     fi

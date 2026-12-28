@@ -1,0 +1,350 @@
+#!/usr/bin/env bash
+# resume.sh — Find an interrupted installation on the disks and read its state
+source "${LIB_DIR}/protection.sh"
+
+# Where the outer process leaves the configuration on the target disk. A fixed
+# name, not $(basename "${CONFIG_FILE}"): with `--config my.conf` the copy was
+# saved under that name and --resume never found it.
+readonly CONFIG_ON_TARGET="/tmp/slackware-installer.conf"
+
+# Results of the scan
+RESUME_FOUND_PARTITION=""
+RESUME_FOUND_FSTYPE=""
+RESUME_HAS_CONFIG=0
+
+# _mount_installed_root — Mount the root of an installed system read-only
+#
+# btrfs: subvol=@ FIRST. Mounting the top level of the filesystem always
+# succeeds, so trying it first never got to @, and an installation living in @
+# was invisible to --resume (void#36).
+_mount_installed_root() {
+    local part="$1" fstype="$2" mp="$3"
+    if [[ "${fstype}" == "btrfs" ]] && mount -o ro,subvol=@ "${part}" "${mp}" 2>/dev/null; then
+        return 0
+    fi
+    mount -o ro "${part}" "${mp}" 2>/dev/null
+}
+
+# with_installed_root — Run a function with the root directory of a partition
+# Usage: with_installed_root /dev/sdX2 btrfs function [args...]
+# The function gets the directory as its last argument. Uses an existing mount
+# if there is one; a live medium may have mounted the top level of a btrfs, so
+# @ is looked for there too. Returns 1 when the partition cannot be mounted.
+with_installed_root() {
+    local part="$1" fstype="$2"
+    shift 2
+
+    local mp rc=0
+    mp=$(findmnt -rn -o TARGET -S "${part}" 2>/dev/null | head -1) || true
+    if [[ -n "${mp}" ]]; then
+        if [[ -d "${mp}/@/etc" && ! -d "${mp}/etc" ]]; then mp="${mp}/@"; fi
+        "$@" "${mp}" || rc=$?
+        return "${rc}"
+    fi
+
+    mp=$(mktemp -d "${TMPDIR:-/tmp}/slackware-resume.XXXXXX") || return 1
+    if ! _mount_installed_root "${part}" "${fstype}" "${mp}"; then
+        rmdir "${mp}" 2>/dev/null || true
+        return 1
+    fi
+    "$@" "${mp}" || rc=$?
+    umount "${mp}" 2>/dev/null || umount -l "${mp}" 2>/dev/null || true
+    rmdir "${mp}" 2>/dev/null || true
+    return "${rc}"
+}
+
+# _has_checkpoints — does this root directory hold installer checkpoints?
+_has_checkpoints() {
+    compgen -G "$1${CHECKPOINT_DIR_SUFFIX}/*" >/dev/null
+}
+
+# _copy_resume_data — Bring checkpoints (and the config, if any) off the disk
+# Sets RESUME_HAS_CONFIG.
+_copy_resume_data() {
+    local root="$1"
+    _has_checkpoints "${root}" || return 1
+
+    # A stale working set must not mix with the one from the disk.
+    rm -rf "${CHECKPOINT_DIR}"
+    mkdir -p "${CHECKPOINT_DIR}"
+    cp -a "${root}${CHECKPOINT_DIR_SUFFIX}/." "${CHECKPOINT_DIR}/" || return 1
+
+    RESUME_HAS_CONFIG=0
+    if [[ -f "${root}${CONFIG_ON_TARGET}" ]]; then
+        # The file carries password hashes; chmod covers a pre-existing one.
+        ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
+        chmod 600 "${CONFIG_FILE}"
+        RESUME_HAS_CONFIG=1
+    fi
+    return 0
+}
+
+# try_resume_from_disk — Scan all partitions for resume data (checkpoints + config)
+# Returns: 0 = config + checkpoints found, 1 = only checkpoints, 2 = nothing found
+try_resume_from_disk() {
+    RESUME_FOUND_PARTITION=""
+    RESUME_FOUND_FSTYPE=""
+    RESUME_HAS_CONFIG=0
+
+    einfo "Scanning partitions for previous installation data..."
+
+    local part fstype
+    while IFS=' ' read -r part fstype; do
+        case "${fstype}" in
+            ext4|xfs|btrfs) ;;
+            *) continue ;;
+        esac
+        if with_installed_root "${part}" "${fstype}" _copy_resume_data; then
+            RESUME_FOUND_PARTITION="${part}"
+            RESUME_FOUND_FSTYPE="${fstype}"
+            break
+        fi
+    done < <(lsblk -lno PATH,FSTYPE 2>/dev/null || true)
+    export RESUME_FOUND_PARTITION RESUME_FOUND_FSTYPE RESUME_HAS_CONFIG
+
+    if [[ -z "${RESUME_FOUND_PARTITION}" ]]; then
+        ewarn "No previous installation data found on any partition"
+        return 2
+    fi
+    if [[ ${RESUME_HAS_CONFIG} -eq 0 ]]; then
+        ewarn "Resume: checkpoints recovered from ${RESUME_FOUND_PARTITION}, but no config there"
+        return 1
+    fi
+    einfo "Resume: config and checkpoints recovered from ${RESUME_FOUND_PARTITION}"
+    return 0
+}
+
+# _root_has_slackware — markers of an installed Slackware
+_root_has_slackware() {
+    [[ -d "$1/var/lib/pkgtools/packages" || -f "$1/etc/slackware-version" ]]
+}
+
+# resume_target_has_system — True if the planned root partition already holds
+# an installed Slackware. A missing 'disks' checkpoint does NOT mean the disk
+# is empty: an aborted re-run can drop it while a fully installed system still
+# sits there. Reformatting on that basis destroys hours of work, so this probes
+# read-only and lets the disks phase refuse the destructive plan.
+resume_target_has_system() {
+    [[ "${DRY_RUN:-0}" == "1" ]] && return 1
+
+    local root="${ROOT_PARTITION:-}"
+    [[ -b "${root}" ]] || root="${RESUME_FOUND_PARTITION:-}"
+    [[ -b "${root}" ]] || return 1
+
+    local fstype
+    fstype=$(blkid -s TYPE -o value "${root}" 2>/dev/null) || fstype=""
+    with_installed_root "${root}" "${fstype}" _root_has_slackware
+}
+
+# --- Config inference from an installed system ---
+#
+# Used when the disk has checkpoints but no config. Each reader is defensive:
+# a missing file means "nothing learned", never an error. Values that are
+# already set win, except the ones that describe the disk itself.
+
+# _resolve_uuid — UUID to device path
+_resolve_uuid() {
+    blkid -U "$1" 2>/dev/null || true
+}
+
+# _infer_from_fstab — partitions, filesystem, btrfs layout, swap partition
+_infer_from_fstab() {
+    local fstab="$1/etc/fstab"
+    [[ -f "${fstab}" ]] || return 0
+
+    local dev mpoint fstype opts _rest
+    local layout="" root_seen=0
+    while read -r dev mpoint fstype opts _rest || [[ -n "${dev}" ]]; do
+        [[ -z "${dev}" || "${dev}" == \#* || -z "${mpoint}" ]] && continue
+
+        if [[ "${dev}" == UUID=* ]]; then
+            dev=$(_resolve_uuid "${dev#UUID=}")
+        fi
+
+        case "${mpoint}" in
+            /)
+                root_seen=1
+                [[ -n "${dev}" ]] && ROOT_PARTITION="${dev}"
+                case "${fstype}" in
+                    ext4|xfs|btrfs) FILESYSTEM="${fstype}" ;;
+                esac
+                ;;
+            /boot/efi)
+                [[ -n "${dev}" && "${fstype}" == "vfat" ]] && ESP_PARTITION="${dev}"
+                ;;
+        esac
+
+        if [[ "${fstype}" == "btrfs" && "${opts}" =~ (^|,)subvol=/?([^,]+) ]]; then
+            layout+="${layout:+:}${BASH_REMATCH[2]}:${mpoint}"
+        fi
+
+        if [[ "${fstype}" == "swap" && "${dev}" == /dev/* ]]; then
+            SWAP_PARTITION="${dev}"
+            SWAP_TYPE="partition"
+        fi
+    done < "${fstab}"
+
+    # An empty layout is information as well: installed without subvolumes. Left
+    # unset, the default layout would be filled in by config_load and fstab
+    # rewritten for a @ that is not there.
+    if [[ ${root_seen} -eq 1 && "${FILESYSTEM:-}" == "btrfs" ]]; then
+        BTRFS_SUBVOLUMES="${layout}"
+        export BTRFS_SUBVOLUMES
+    fi
+    export ROOT_PARTITION FILESYSTEM ESP_PARTITION SWAP_PARTITION SWAP_TYPE
+}
+
+# _infer_from_slackpkg — the one uncommented line of /etc/slackpkg/mirrors
+_infer_from_slackpkg() {
+    local file="$1/etc/slackpkg/mirrors" url
+    [[ -f "${file}" && -z "${MIRROR_URL:-}" ]] || return 0
+    url=$(sed -n 's|^[[:space:]]*\(https\{0,1\}://.*\)/slackware64-[^/]*/*[[:space:]]*$|\1|p' "${file}" | head -1)
+    if [[ -n "${url}" ]]; then
+        MIRROR_URL="${url}"
+        export MIRROR_URL
+    fi
+}
+
+# _infer_from_hostname — /etc/HOSTNAME holds a full name (darkstar.example.net)
+_infer_from_hostname() {
+    local file="$1/etc/HOSTNAME" name
+    [[ -f "${file}" && -z "${HOSTNAME:-}" ]] || return 0
+    name=$(sed -n '/^[[:space:]]*\(#\|$\)/d; s/^[[:space:]]*\([^[:space:].]*\).*/\1/p; q' "${file}")
+    if [[ -n "${name}" ]]; then
+        HOSTNAME="${name}"
+        export HOSTNAME
+    fi
+}
+
+# _infer_from_timezone — /etc/localtime is a symlink, or a copy with
+# /etc/localtime-copied-from pointing at the original
+_infer_from_timezone() {
+    [[ -z "${TIMEZONE:-}" ]] || return 0
+    local link target
+    for link in "$1/etc/localtime-copied-from" "$1/etc/localtime"; do
+        target=$(readlink "${link}" 2>/dev/null) || continue
+        if [[ "${target}" == *zoneinfo/* ]]; then
+            TIMEZONE="${target#*zoneinfo/}"
+            export TIMEZONE
+            return 0
+        fi
+    done
+}
+
+# _infer_from_locale — the LANG that /etc/profile.d/lang.sh exports
+_infer_from_locale() {
+    local file="$1/etc/profile.d/lang.sh" lang
+    [[ -f "${file}" && -z "${LOCALE:-}" ]] || return 0
+    lang=$(sed -n 's/^[[:space:]]*export[[:space:]]\{1,\}LANG=["'\'']\{0,1\}\([A-Za-z0-9_.@-]*\).*/\1/p' "${file}" | tail -1)
+    if [[ -n "${lang}" ]]; then
+        LOCALE="${lang}"
+        export LOCALE
+    fi
+}
+
+# _infer_from_keymap — the map /etc/rc.d/rc.keymap loads
+_infer_from_keymap() {
+    local file="$1/etc/rc.d/rc.keymap" map
+    [[ -f "${file}" && -z "${KEYMAP:-}" ]] || return 0
+    map=$(sed -n 's/^[^#]*loadkeys[[:space:]]\{1,\}\([A-Za-z0-9_-][A-Za-z0-9_.-]*\).*/\1/p' "${file}" | head -1)
+    map="${map%.gz}"
+    map="${map%.map}"
+    if [[ -n "${map}" && "${map}" != -* ]]; then
+        KEYMAP="${map}"
+        export KEYMAP
+    fi
+}
+
+# _infer_swap_type — only when fstab did not already name a swap partition.
+# Slackware enables zram out of the box, so the file is looked for first.
+_infer_swap_type() {
+    [[ -z "${SWAP_TYPE:-}" ]] || return 0
+    if [[ -f "$1/var/swapfile" ]]; then
+        SWAP_TYPE="file"
+    elif grep -q '^[[:space:]]*ZRAM_ENABLE=1' "$1/etc/default/zram" 2>/dev/null; then
+        SWAP_TYPE="zram"
+    else
+        SWAP_TYPE="none"
+    fi
+    export SWAP_TYPE
+}
+
+# _infer_luks_from_installed — Recover LUKS settings from /etc/crypttab.
+# A resumed run has to know the raw container partition: ROOT_PARTITION is the
+# mapper device, and the GRUB cmdline plus crypttab both need the UUID of the
+# partition underneath it.
+_infer_luks_from_installed() {
+    local crypttab="$1/etc/crypttab"
+    [[ -f "${crypttab}" ]] || return 0
+
+    local name source_field _keyfile options
+    while read -r name source_field _keyfile options || [[ -n "${name}" ]]; do
+        [[ -z "${name}" || "${name}" == \#* ]] && continue
+
+        # The name ends up in cryptsetup calls and /dev/mapper paths, and this
+        # file comes from a disk nobody has vouched for.
+        if ! is_dm_name "${name}"; then
+            ewarn "Ignoring crypttab entry with an unusable name: ${name}"
+            continue
+        fi
+
+        LUKS_ENABLED="yes"
+        LUKS_NAME="${name}"
+        if [[ "${source_field}" == UUID=* ]]; then
+            LUKS_PARTITION=$(_resolve_uuid "${source_field#UUID=}")
+        elif [[ "${source_field}" == /dev/* ]]; then
+            LUKS_PARTITION="${source_field}"
+        fi
+
+        # The discard decision has to survive a resume, or the run would rewrite
+        # crypttab without it and silently revoke a choice already made. Both
+        # spellings count: dracut's `allow-discards` and the `discard` that
+        # rc.luks and systemd use.
+        case ",${options//[[:space:]]/}," in
+            *,allow-discards,*|*,discard,*) LUKS_ALLOW_DISCARDS="yes" ;;
+            *)                              LUKS_ALLOW_DISCARDS="no" ;;
+        esac
+
+        export LUKS_ENABLED LUKS_NAME LUKS_PARTITION LUKS_ALLOW_DISCARDS
+        einfo "Inferred LUKS: ${LUKS_NAME} on ${LUKS_PARTITION:-unknown} (discard: ${LUKS_ALLOW_DISCARDS})"
+        break
+    done < "${crypttab}"
+}
+
+# _infer_all — run every reader against one root directory
+_infer_all() {
+    local root="$1"
+    _infer_from_fstab "${root}"
+    _infer_from_slackpkg "${root}"
+    _infer_from_hostname "${root}"
+    _infer_from_timezone "${root}"
+    _infer_from_locale "${root}"
+    _infer_from_keymap "${root}"
+    _infer_swap_type "${root}"
+    _infer_luks_from_installed "${root}"
+    return 0
+}
+
+# infer_config_from_partition — Read config from an installed system's files
+# Usage: infer_config_from_partition /dev/sdX2 ext4
+# Returns: 0 = sufficient config inferred, 1 = insufficient
+infer_config_from_partition() {
+    local part="$1" fstype="$2"
+
+    ROOT_PARTITION="${part}"
+    FILESYSTEM="${fstype}"
+    PARTITION_SCHEME="auto"
+
+    with_installed_root "${part}" "${fstype}" _infer_all || true
+
+    # With LUKS the root is /dev/mapper/<name>; the disk is under the container.
+    TARGET_DISK=$(partition_to_disk "${LUKS_PARTITION:-${ROOT_PARTITION}}")
+    export ROOT_PARTITION FILESYSTEM PARTITION_SCHEME TARGET_DISK
+
+    if [[ -n "${ROOT_PARTITION}" && -n "${ESP_PARTITION:-}" && -n "${FILESYSTEM}" ]]; then
+        einfo "Config inference: sufficient configuration inferred from ${part}"
+        return 0
+    fi
+    ewarn "Config inference: insufficient data from ${part}"
+    return 1
+}

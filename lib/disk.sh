@@ -78,13 +78,13 @@ disk_plan_show() {
 # disk_plan_auto — Generate auto-partitioning plan using sfdisk
 disk_plan_auto() {
     local disk="${TARGET_DISK}"
-    local fs="${FILESYSTEM:-ext4}"
+    local fs="${FILESYSTEM:-btrfs}"
     local swap_type="${SWAP_TYPE:-zram}"
     local swap_size="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}"
 
     disk_plan_reset
 
-    # Leftovers from manual mode or an earlier config are not in this plan
+    # Leftovers from an earlier config are not in this plan
     SWAP_PARTITION=""
     LUKS_PARTITION=""
 
@@ -192,15 +192,11 @@ you forget it — the data is gone.") || return 1
 # _plan_luks_setup — Queue LUKS container creation + open.
 #
 # Two details that are easy to get wrong:
-#   - GRUB's LUKS2 support is limited (PBKDF2 only, not the default Argon2i),
-#     so the container is created as LUKS1. GRUB must read the container
-#     itself because /boot lives on the encrypted root.
+#   - GRUB must open the container itself, because /boot lives on the encrypted
+#     root. LUKS1 is the variant known to work; stage 2 of docs/plan.md measures
+#     LUKS2 (GRUB reads Argon2 since 2.14) and settles this.
 #   - The passphrase is fed through stdin (`--key-file -`), never as an
 #     argument, and the plan entry is marked secret so it stays out of the log.
-#
-# Idempotent for --resume: a partition that already holds a LUKS header is
-# only opened, never re-formatted — re-formatting would destroy the data that
-# resume is supposed to preserve.
 _plan_luks_setup() {
     local part="$1"
     local name="${LUKS_NAME:-cryptroot}"
@@ -219,43 +215,39 @@ _plan_luks_setup() {
         passphrase="${_LUKS_PASSPHRASE}"
     fi
 
-    local current_type=""
-    current_type=$(blkid -s TYPE -o value "${part}" 2>/dev/null) || true
-
-    local fresh_container=1
-    if [[ "${current_type}" == "crypto_LUKS" ]]; then
-        einfo "${part} already holds a LUKS header — will open, not re-format"
-        fresh_container=0
-    else
-        disk_plan_add_secret_stdin "Set up LUKS encryption on ${part}" \
-            "${passphrase}" \
-            cryptsetup luksFormat --batch-mode --type luks1 --key-file - "${part}"
-    fi
+    # Always a NEW container. This plan starts by writing a new partition table,
+    # so whatever the partition held is gone either way — but blkid would still
+    # see the header of a previous encrypted system at the same offset. Opening
+    # that one with the new passphrase failed after the table was already
+    # rewritten. Keeping an installation on --resume is not decided here: the
+    # disks phase never gets to this plan when the disk holds one.
+    disk_plan_add_secret_stdin "Set up LUKS encryption on ${part}" \
+        "${passphrase}" \
+        cryptsetup luksFormat --batch-mode --type luks1 --key-file - "${part}"
 
     # The mapping created here is the one mkfs and the whole install run
     # against. Opening it without --allow-discards would leave discard off for
     # the entire installation even though the installed system will have it on
     # (crypttab + cmdline, lib/luks.sh) — mkfs would then skip its initial
     # discard, which is exactly the moment where it is worth the most.
-    local open_opts=""
+    local -a open_args=(luksOpen --key-file -)
     if [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" ]]; then
-        open_opts=" --allow-discards"
+        open_args+=(--allow-discards)
     fi
 
+    # Paths and the mapping name go in as positional arguments, never pasted into
+    # the script text: on --resume the name comes from a crypttab on the disk.
     disk_plan_add_secret_stdin "Open LUKS container as /dev/mapper/${name}" \
         "${passphrase}" \
-        bash -c "if [ -b /dev/mapper/${name} ]; then echo 'already open'; else cryptsetup luksOpen${open_opts} --key-file - '${part}' '${name}'; fi"
+        bash -c 'if [ -b "/dev/mapper/$2" ]; then echo "already open"; else cryptsetup "${@:3}" "$1" "$2"; fi' \
+        -- "${part}" "${name}" "${open_args[@]}"
 
     # Second key slot holding a random keyfile, so the installed system asks
     # for the passphrase once (GRUB) instead of twice (GRUB + initramfs).
-    # Only for a container we just created: re-running this on a resume would
-    # burn a new key slot on every attempt.
-    if [[ ${fresh_container} -eq 1 ]]; then
-        local keyfile="${LUKS_KEYFILE_STAGE:-/tmp/slackware-installer-luks.key}"
-        disk_plan_add_secret_stdin "Add initramfs keyfile to the LUKS container" \
-            "${passphrase}" \
-            bash -c "umask 077 && dd if=/dev/urandom of='${keyfile}' bs=512 count=8 status=none && chmod 000 '${keyfile}' && cryptsetup luksAddKey --key-file - '${part}' '${keyfile}'"
-    fi
+    disk_plan_add_secret_stdin "Add initramfs keyfile to the LUKS container" \
+        "${passphrase}" \
+        bash -c 'umask 077 && rm -f "$2" && dd if=/dev/urandom of="$2" bs=512 count=8 status=none && chmod 000 "$2" && cryptsetup luksAddKey --key-file - "$1" "$2"' \
+        -- "${part}" "${LUKS_KEYFILE_STAGE}"
 }
 
 # luks_open_for_resume — Open the LUKS container outside the planning path.
@@ -300,276 +292,9 @@ luks_close() {
         || ewarn "Could not close LUKS container ${name}"
 }
 
-# --- Shrink helpers ---
-
-# disk_get_free_space_mib — Get total free (unallocated) space on disk in MiB
-# Returns 0 MiB if no free space or on error
-disk_get_free_space_mib() {
-    local disk="$1"
-
-    if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        echo "${_DRY_RUN_FREE_SPACE_MIB:-0}"
-        return 0
-    fi
-
-    local sectors sector_size total_free_sectors=0
-    sector_size=$(blockdev --getss "${disk}" 2>/dev/null) || sector_size=512
-
-    while IFS= read -r line; do
-        local s
-        s=$(echo "${line}" | awk 'NF>=3 && $3 ~ /^[0-9]+$/ {print $3}') || true
-        if [[ -n "${s}" ]]; then
-            (( total_free_sectors += s )) || true
-        fi
-    done < <(sfdisk --list-free "${disk}" 2>/dev/null)
-
-    echo $(( total_free_sectors * sector_size / 1024 / 1024 ))
-}
-
-# disk_get_partition_size_mib — Get partition size in MiB
-disk_get_partition_size_mib() {
-    local part="$1"
-
-    if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        echo "${_DRY_RUN_PART_SIZE_MIB:-0}"
-        return 0
-    fi
-
-    local bytes
-    bytes=$(lsblk -bno SIZE "${part}" 2>/dev/null | head -1) || bytes=0
-    echo $(( bytes / 1024 / 1024 ))
-}
-
-# disk_get_partition_used_mib — Get used space on partition in MiB
-# Supports ntfs, ext4, btrfs. Returns 0 on error or unsupported.
-disk_get_partition_used_mib() {
-    local part="$1" fstype="$2"
-
-    if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        echo "${_DRY_RUN_PART_USED_MIB:-0}"
-        return 0
-    fi
-
-    case "${fstype}" in
-        ntfs)
-            local info
-            info=$(ntfsresize --info --force --no-action "${part}" 2>/dev/null) || { echo 0; return 0; }
-            local bytes
-            bytes=$(echo "${info}" | sed -n 's/.*resize at \([0-9]*\) bytes.*/\1/p' | head -1) || true
-            if [[ -n "${bytes}" ]]; then
-                echo $(( bytes / 1024 / 1024 ))
-            else
-                echo 0
-            fi
-            ;;
-        ext4)
-            local dump
-            dump=$(dumpe2fs -h "${part}" 2>/dev/null) || { echo 0; return 0; }
-            local block_count free_blocks block_size
-            block_count=$(echo "${dump}" | sed -n 's/^Block count:[[:space:]]*//p' | head -1) || true
-            free_blocks=$(echo "${dump}" | sed -n 's/^Free blocks:[[:space:]]*//p' | head -1) || true
-            block_size=$(echo "${dump}" | sed -n 's/^Block size:[[:space:]]*//p' | head -1) || true
-            if [[ -n "${block_count}" && -n "${free_blocks}" && -n "${block_size}" ]]; then
-                echo $(( (block_count - free_blocks) * block_size / 1024 / 1024 ))
-            else
-                echo 0
-            fi
-            ;;
-        btrfs)
-            local tmpdir
-            tmpdir=$(mktemp -d) || { echo 0; return 0; }
-            if mount -o ro "${part}" "${tmpdir}" 2>/dev/null; then
-                local used_bytes
-                used_bytes=$(btrfs filesystem usage -b "${tmpdir}" 2>/dev/null \
-                    | sed -n 's/^[[:space:]]*Used:[[:space:]]*//p' | head -1) || true
-                umount "${tmpdir}" 2>/dev/null || true
-                rmdir "${tmpdir}" 2>/dev/null || true
-                if [[ -n "${used_bytes}" ]]; then
-                    echo $(( used_bytes / 1024 / 1024 ))
-                else
-                    echo 0
-                fi
-            else
-                rmdir "${tmpdir}" 2>/dev/null || true
-                echo 0
-            fi
-            ;;
-        *)
-            echo 0
-            ;;
-    esac
-}
-
-# disk_can_shrink_fstype — Check if filesystem type can be shrunk
-# Returns 0 (true) for ntfs/ext4/btrfs, 1 (false) otherwise
-disk_can_shrink_fstype() {
-    local fstype="$1"
-    case "${fstype}" in
-        ntfs|ext4|btrfs) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
-# disk_plan_shrink — Add shrink actions to DISK_ACTIONS[]
-# Requires: SHRINK_PARTITION, SHRINK_PARTITION_FSTYPE, SHRINK_NEW_SIZE_MIB
-disk_plan_shrink() {
-    local part="${SHRINK_PARTITION}"
-    local fstype="${SHRINK_PARTITION_FSTYPE}"
-    local new_size="${SHRINK_NEW_SIZE_MIB}"
-    local disk="${TARGET_DISK}"
-
-    # Determine partition number from device path
-    local part_num
-    part_num=$(echo "${part}" | sed 's/.*[^0-9]\([0-9]*\)$/\1/') || true
-
-    if [[ -z "${part_num}" ]]; then
-        eerror "Cannot determine partition number from ${part}"
-        return 1
-    fi
-
-    # Hard safety gate #1: never resize an encrypted volume. BitLocker can look
-    # like plain ntfs to lsblk, so the fstype check below would let it through and
-    # ntfsresize would operate on ciphertext. Same reasoning as the used-space
-    # gate under it: this path is reachable from a hand-edited preset or an
-    # inferred --resume config, without the wizard ever running.
-    local _blp
-    for _blp in ${BITLOCKER_PARTITIONS:-}; do
-        if [[ "${part}" == "${_blp}" ]]; then
-            eerror "Refusing to shrink ${part}: BitLocker-encrypted volume"
-            eerror "No Linux tool can resize it — shrink it from Windows instead"
-            return 1
-        fi
-    done
-
-    # Hard safety gate #2, independent of the TUI shrink wizard: never shrink a
-    # partition below the space it is actually using (+1 GiB margin). The
-    # wizard normally enforces this, but disk_plan_shrink can also be reached
-    # from a hand-edited preset or an inferred --resume config where the value
-    # is untrusted — shrinking below used data destroys the filesystem.
-    local used_mib margin=1024
-    used_mib=$(disk_get_partition_used_mib "${part}" "${fstype}")
-    if [[ "${used_mib}" =~ ^[0-9]+$ && "${used_mib}" -gt 0 ]] && \
-       [[ "${new_size}" -lt $(( used_mib + margin )) ]]; then
-        eerror "Refusing to shrink ${part}: requested ${new_size} MiB is below"
-        eerror "used space ${used_mib} MiB + ${margin} MiB safety margin"
-        return 1
-    fi
-
-    einfo "Planning shrink: ${part} (${fstype}) -> ${new_size} MiB"
-
-    case "${fstype}" in
-        ntfs)
-            # Dry-run first: ntfsresize --no-action validates the target size
-            # against the actual NTFS layout and fails harmlessly if it would
-            # truncate data, before the destructive resize runs.
-            disk_plan_add "Validate NTFS shrink on ${part} (dry-run)" \
-                ntfsresize --no-action --force --size "${new_size}M" "${part}"
-            disk_plan_add "Shrink NTFS filesystem on ${part}" \
-                ntfsresize --force --size "${new_size}M" "${part}"
-            ;;
-        ext4)
-            disk_plan_add "Check ext4 filesystem on ${part}" \
-                e2fsck -f -y "${part}"
-            disk_plan_add "Shrink ext4 filesystem on ${part}" \
-                resize2fs "${part}" "${new_size}M"
-            ;;
-        btrfs)
-            disk_plan_add "Shrink btrfs filesystem on ${part}" \
-                bash -c "tmp=\$(mktemp -d /tmp/slackware-shrink-XXXXXX) && mount ${part} \${tmp} && { btrfs filesystem resize ${new_size}M \${tmp}; rc=\$?; umount \${tmp}; rmdir \${tmp}; exit \${rc}; }"
-            ;;
-    esac
-
-    # Resize partition table entry
-    disk_plan_add_stdin "Resize partition table entry ${part_num} on ${disk}" \
-        ",${new_size}MiB"$'\n' \
-        sfdisk --force --no-reread -N "${part_num}" "${disk}"
-
-    # Re-read partition table (partprobe preferred, blockdev as fallback)
-    if command -v partprobe &>/dev/null; then
-        disk_plan_add "Re-read partition table on ${disk}" \
-            partprobe "${disk}"
-    else
-        disk_plan_add "Re-read partition table on ${disk}" \
-            blockdev --rereadpt "${disk}"
-    fi
-}
-
-# disk_plan_dualboot — Generate dual-boot partitioning plan
-disk_plan_dualboot() {
-    local disk="${TARGET_DISK}"
-    local fs="${FILESYSTEM:-ext4}"
-
-    disk_plan_reset
-
-    # Shrink existing partition first if requested
-    if [[ -n "${SHRINK_PARTITION:-}" ]]; then
-        disk_plan_shrink
-    fi
-
-    # ESP is reused, never formatted
-    einfo "Reusing existing ESP: ${ESP_PARTITION}"
-
-    if [[ -z "${ROOT_PARTITION:-}" ]]; then
-        # Need to create root partition in free space using sfdisk --append
-        disk_plan_add_stdin "Create root partition in free space" \
-            "type=${GPT_TYPE_LINUX}, name=linux"$'\n' \
-            sfdisk --append --force --no-reread "${disk}"
-
-        # Determine the new partition's number. Use the HIGHEST existing
-        # partition number + 1 (not a count — partition numbers can be
-        # non-contiguous, e.g. p1+p3). lsblk is robust under `set -o pipefail`
-        # (awk always prints an integer); the previous `sfdisk|grep -c`
-        # collapsed to 0 on the pipefail/no-match path, which made
-        # ROOT_PARTITION resolve to partition 1 — typically the ESP — and a
-        # subsequent mkfs would have destroyed the existing boot partition.
-        local disk_base max_num next_part_num
-        disk_base="$(basename "${disk}")"
-        # `|| max_num=0`: lsblk|awk under `set -o pipefail` (or a missing lsblk)
-        # must not abort the installer here — fall back to 0 so the rescan in
-        # disk_execute_plan corrects the number afterwards.
-        max_num=$(lsblk -rno NAME,TYPE "${disk}" 2>/dev/null \
-            | awk -v d="${disk_base}" '
-                $2=="part" {
-                    n=$1; sub("^" d "p?", "", n);
-                    if (n ~ /^[0-9]+$/ && n+0 > m) m=n+0
-                }
-                END { print m+0 }') || max_num=0
-        [[ "${max_num}" =~ ^[0-9]+$ ]] || max_num=0
-        next_part_num=$(( max_num + 1 ))
-        local part_prefix="${disk}"
-        [[ "${disk}" =~ [0-9]$ ]] && part_prefix="${disk}p"
-        ROOT_PARTITION="${part_prefix}${next_part_num}"
-        # disk_execute_plan re-scans and corrects ROOT_PARTITION afterwards if
-        # sfdisk --append assigned a different number than predicted here.
-    fi
-
-    # LUKS goes between partitioning and mkfs here too: the filesystem is
-    # created inside the container, not on the bare partition.
-    if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
-        LUKS_PARTITION="${ROOT_PARTITION}"
-        _plan_luks_setup "${LUKS_PARTITION}"
-        ROOT_PARTITION="/dev/mapper/${LUKS_NAME:-cryptroot}"
-        export LUKS_PARTITION
-    fi
-
-    # Format root
-    case "${fs}" in
-        ext4)
-            disk_plan_add "Format root as ext4" \
-                mkfs.ext4 -L slackware "${ROOT_PARTITION}"
-            ;;
-        btrfs)
-            disk_plan_add "Format root as btrfs" \
-                mkfs.btrfs -f -L slackware "${ROOT_PARTITION}"
-            ;;
-        xfs)
-            disk_plan_add "Format root as XFS" \
-                mkfs.xfs -f -L slackware "${ROOT_PARTITION}"
-            ;;
-    esac
-
-    export ROOT_PARTITION
-    einfo "Dual-boot plan generated"
+# disk_size_bytes — Size of a disk in bytes (empty when unknown)
+disk_size_bytes() {
+    lsblk -bdno SIZE "$1" 2>/dev/null | tr -d ' ' || true
 }
 
 # --- Phase 2: Execution ---
@@ -668,7 +393,7 @@ _reread_partition_table() {
 # alone — i.e. exactly the regression this code exists to prevent.
 _wait_for_planned_partitions() {
     local _part
-    for _part in "${ESP_PARTITION:-}" "${BOOT_PARTITION:-}" "${ROOT_PARTITION:-}" \
+    for _part in "${ESP_PARTITION:-}" "${ROOT_PARTITION:-}" \
                  "${SWAP_PARTITION:-}" "${LUKS_PARTITION:-}"; do
         [[ -z "${_part}" ]] && continue
         # With LUKS, ROOT_PARTITION is /dev/mapper/<name>: cryptsetup creates it
@@ -678,38 +403,18 @@ _wait_for_planned_partitions() {
         [[ "${_part}" == /dev/mapper/* ]] && continue
         wait_for_block_device "${_part}" && continue
 
-        # Dual-boot is the one case where a missing node is expected rather
-        # than fatal: `sfdisk --append` may hand out a different number than
-        # planned, and disk_execute_plan detects the real one right after.
-        if [[ "${PARTITION_SCHEME:-}" == "dual-boot" && "${_part}" == "${ROOT_PARTITION:-}" ]]; then
-            ewarn "Partition ${_part} did not appear — will try to detect the actual one below"
-            continue
-        fi
         die "Partition ${_part} did not appear after partprobe — the kernel has not picked up the new partition table. The next step would operate on a device that does not exist."
     done
-}
-
-# _sfdisk_ahead — does the plan write the partition table again from action $1 on?
-_sfdisk_ahead() {
-    local j
-    for (( j = $1; j < ${#DISK_ACTIONS[@]}; j++ )); do
-        if [[ "${DISK_ACTIONS[j]#*|||}" == *sfdisk* ]]; then return 0; fi
-    done
-    return 1
 }
 
 # disk_execute_plan — Execute all planned disk operations
 disk_execute_plan() {
     if [[ ${#DISK_ACTIONS[@]} -eq 0 ]]; then
-        # Generate plan based on scheme
-        case "${PARTITION_SCHEME:-auto}" in
-            auto)      disk_plan_auto ;;
-            dual-boot) disk_plan_dualboot ;;
-            manual)
-                einfo "Manual partitioning — no automated plan"
-                return 0
-                ;;
-        esac
+        # validate_config refuses other schemes; this is the last line of
+        # defence before the partition table is overwritten.
+        [[ "${PARTITION_SCHEME:-auto}" == "auto" ]] || \
+            die "Partition scheme '${PARTITION_SCHEME}' is not supported — refusing to touch ${TARGET_DISK}"
+        disk_plan_auto
     fi
 
     # Clean up any leftover mounts from previous installation attempts
@@ -748,57 +453,17 @@ disk_execute_plan() {
         # doing, arrives after the formatting it was meant to protect.
         if [[ "${DRY_RUN}" != "1" && "${cmd}" == *sfdisk* ]]; then
             _reread_partition_table
-            # Only after the LAST table write: when a partition is shrunk
-            # first, the one appended next does not exist yet.
-            if ! _sfdisk_ahead "$(( i + 1 ))"; then
-                _wait_for_planned_partitions
-            fi
+            _wait_for_planned_partitions
         fi
     done
 
-    # Second pass, after every action: dual-boot renumbering (below) needs a
-    # settled table, and a plan that never touched sfdisk still has to see nodes.
-    if [[ "${DRY_RUN}" != "1" ]]; then
-        _reread_partition_table
-        _wait_for_planned_partitions
-
-        # Verify ROOT_PARTITION exists for dual-boot (sfdisk --append may assign different number)
-        if [[ "${PARTITION_SCHEME:-}" == "dual-boot" && -n "${ROOT_PARTITION:-}" ]]; then
-            if [[ ! -b "${ROOT_PARTITION}" ]]; then
-                ewarn "Expected partition ${ROOT_PARTITION} not found, rescanning..."
-                local actual_last
-                actual_last=$(sfdisk --dump "${TARGET_DISK}" 2>/dev/null \
-                    | grep "^${TARGET_DISK}" | tail -1 | awk '{print $1}') || true
-                if [[ -n "${actual_last}" && -b "${actual_last}" ]]; then
-                    ewarn "Using detected partition: ${actual_last} (instead of ${ROOT_PARTITION})"
-                    ROOT_PARTITION="${actual_last}"
-                    export ROOT_PARTITION
-                else
-                    ewarn "Could not detect root partition — manual verification may be needed"
-                fi
-            fi
-        fi
-    fi
-
-    # After auto partitioning, any OS found by the pre-install hardware scan is
-    # gone — every partition was wiped and reformatted. Clear DETECTED_OSES so
-    # _verify_grub_config does not emit false-positive "missing OS" warnings
-    # about systems the user deliberately erased.
-    if [[ "${PARTITION_SCHEME:-auto}" == "auto" && "${DRY_RUN:-0}" != "1" ]]; then
-        if [[ -n "${DETECTED_OSES_SERIALIZED:-}" || "${WINDOWS_DETECTED:-0}" != "0" || "${LINUX_DETECTED:-0}" != "0" ]]; then
-            einfo "Clearing pre-wipe OS detection (auto scheme erases all)"
-            declare -gA DETECTED_OSES=()
-            WINDOWS_DETECTED=0
-            LINUX_DETECTED=0
-            DETECTED_OSES_SERIALIZED=""
-            # BitLocker state describes partitions that no longer exist after the
-            # wipe; leaving it set would keep the encrypted-Windows warning in the
-            # summary and in the saved config for a disk that is now empty.
-            BITLOCKER_DETECTED=0
-            BITLOCKER_PARTITIONS=""
-            export WINDOWS_DETECTED LINUX_DETECTED DETECTED_OSES_SERIALIZED
-            export BITLOCKER_DETECTED BITLOCKER_PARTITIONS
-        fi
+    # Any system found by the hardware scan is gone now.
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then
+        declare -gA DETECTED_OSES=()
+        WINDOWS_DETECTED=0
+        LINUX_DETECTED=0
+        DETECTED_OSES_SERIALIZED=""
+        export WINDOWS_DETECTED LINUX_DETECTED DETECTED_OSES_SERIALIZED
     fi
 
     einfo "All disk operations completed"
@@ -830,7 +495,7 @@ mount_filesystems() {
         export BTRFS_SUBVOLUMES
     fi
 
-    local fs="${FILESYSTEM:-ext4}"
+    local fs="${FILESYSTEM:-btrfs}"
 
     if [[ "${fs}" == "btrfs" ]]; then
         # Subvolume CREATION only makes sense on a fresh filesystem, so it stays
@@ -855,8 +520,8 @@ mount_filesystems() {
             fi
 
             # An explicitly empty layout means "create nothing", not "there is
-            # no @": in manual mode the user may have made one. Record it, so
-            # fstab, GRUB and the Secure Boot stub all describe the same root.
+            # no @": a resumed run may find one on the disk. Record it, so fstab
+            # and GRUB describe the same root.
             if [[ -z "${BTRFS_SUBVOLUMES:-}" ]] && \
                btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep ' @$' >/dev/null; then
                 BTRFS_SUBVOLUMES="@:/"
@@ -912,8 +577,10 @@ mount_filesystems() {
         try "Mounting ESP" mount "${ESP_PARTITION}" "${esp_mount}"
     fi
 
-    # Activate swap if partition
-    if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]]; then
+    # Activate swap if partition — unless an earlier pass already did: swapon on
+    # an active device fails, and the resume path comes through here twice.
+    if [[ "${SWAP_TYPE:-}" == "partition" && -n "${SWAP_PARTITION:-}" ]] && \
+       ! swap_is_active "${SWAP_PARTITION}"; then
         try "Activating swap" swapon "${SWAP_PARTITION}"
     fi
 
@@ -956,10 +623,4 @@ unmount_filesystems() {
 get_uuid() {
     local partition="$1"
     blkid -s UUID -o value "${partition}" 2>/dev/null
-}
-
-# get_partuuid — Get PARTUUID of a partition
-get_partuuid() {
-    local partition="$1"
-    blkid -s PARTUUID -o value "${partition}" 2>/dev/null
 }

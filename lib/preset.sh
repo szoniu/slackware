@@ -7,19 +7,35 @@ readonly -a PRESET_HW_VARS=(
     GPU_VENDOR
     GPU_DEVICE_ID
     GPU_DEVICE_NAME
-    GPU_DRIVER
-    GPU_USE_NVIDIA_OPEN
+    HYBRID_GPU
+    IGPU_VENDOR
+    IGPU_DEVICE_NAME
+    DGPU_VENDOR
+    DGPU_DEVICE_NAME
     TARGET_DISK
     ESP_PARTITION
     ROOT_PARTITION
     SWAP_PARTITION
-    ESP_REUSE
-    # Derived from THIS machine's panel resolution — a preset from a 4K MacBook
-    # would otherwise install terminus-font and set ter-v32n on a 1366x768 laptop.
-    CONSOLE_FONT
-    BITLOCKER_DETECTED
-    BITLOCKER_PARTITIONS
+    LUKS_PARTITION
+    WINDOWS_DETECTED
+    LINUX_DETECTED
+    DETECTED_OSES_SERIALIZED
 )
+
+# A preset is meant to be copied to other machines and shown to other people, so
+# password hashes never go into it; the wizard asks for the passwords instead
+# (gentoo#9). A preset written by hand may still carry them.
+readonly -a PRESET_SECRET_VARS=(ROOT_PASSWORD_HASH USER_PASSWORD_HASH)
+
+# _in_list — is $1 among the remaining arguments?
+_in_list() {
+    local needle="$1" item
+    shift
+    for item in "$@"; do
+        if [[ "${item}" == "${needle}" ]]; then return 0; fi
+    done
+    return 1
+}
 
 # preset_export — Save configuration as a portable preset
 preset_export() {
@@ -28,40 +44,26 @@ preset_export() {
     dir="$(dirname "${file}")"
     mkdir -p "${dir}"
 
-    # The preset carries password hashes. chmod as well as umask: the file may
-    # exist already, and then umask does not apply.
+    # Owner only, all the same: it names the user and describes the machine.
+    # chmod as well as umask: the file may exist already.
     ( umask 077; : >> "${file}" )
     chmod 600 "${file}" 2>/dev/null || true
 
     {
         echo "#!/usr/bin/env bash"
-        echo "# Slackware TUI Installer Preset"
+        echo "# ${INSTALLER_NAME} preset"
         echo "# Exported: $(date -Iseconds)"
         echo "# Version: ${INSTALLER_VERSION}"
-        echo "# Host: $(hostname 2>/dev/null || echo unknown)"
         echo "#"
-        echo "# Hardware-specific values (will be re-detected on import):"
-        local hw_var
-        for hw_var in "${PRESET_HW_VARS[@]}"; do
-            if [[ -n "${!hw_var+x}" ]]; then
-                echo "# ${hw_var}=${!hw_var@Q}"
-            fi
-        done
+        echo "# Passwords are not stored here — the installer asks for them."
+        echo "# Hardware (disk, partitions, GPU) is detected again on import."
         echo ""
-        echo "# --- Portable configuration ---"
 
         local var
         for var in "${CONFIG_VARS[@]}"; do
-            # Skip hardware-specific vars
-            local is_hw=0
-            for hw_var in "${PRESET_HW_VARS[@]}"; do
-                if [[ "${var}" == "${hw_var}" ]]; then
-                    is_hw=1
-                    break
-                fi
-            done
-            [[ ${is_hw} -eq 1 ]] && continue
-
+            if _in_list "${var}" "${PRESET_HW_VARS[@]}" "${PRESET_SECRET_VARS[@]}"; then
+                continue
+            fi
             if [[ -n "${!var+x}" ]]; then
                 echo "${var}=${!var@Q}"
             fi
@@ -89,62 +91,22 @@ preset_import() {
         fi
     done
 
-    # Load preset (only non-hardware values)
-    config_load "${file}"
+    # All or nothing: an unreadable preset changes nothing
+    config_load "${file}" || return 1
 
-    # Restore hardware values (re-detected values take priority)
+    # Detected hardware takes priority; a value the preset brought for hardware
+    # nobody has detected yet is dropped, not trusted.
     for hw_var in "${PRESET_HW_VARS[@]}"; do
         if [[ -n "${saved_hw[${hw_var}]+x}" ]]; then
             printf -v "${hw_var}" '%s' "${saved_hw[${hw_var}]}"
             # Intentional indirect export of the variable *named* by ${hw_var}.
             # shellcheck disable=SC2163
             export "${hw_var}"
+        else
+            unset "${hw_var}"
         fi
     done
 
     einfo "Preset imported from ${file}"
     einfo "Hardware-specific values preserved from current detection"
-}
-
-# preset_compare — Compare preset with current config, return differences
-preset_compare() {
-    local file="$1"
-    local -A preset_vals=()
-
-    # Source preset into a subshell to get unquoted values
-    local safe_file
-    safe_file=$(mktemp "${TMPDIR:-/tmp}/slackware-preset-cmp.XXXXXX")
-
-    # Filter to known vars only (same logic as config_load)
-    local line var_name
-    while IFS= read -r line; do
-        [[ "${line}" =~ ^[[:space:]]*# ]] && continue
-        [[ -z "${line}" || "${line}" =~ ^[[:space:]]*$ ]] && continue
-        [[ "${line}" =~ ^#! ]] && continue
-        var_name="${line%%=*}"
-        var_name="${var_name%%[[:space:]]*}"
-        local found=0
-        local known_var
-        for known_var in "${CONFIG_VARS[@]}"; do
-            [[ "${var_name}" == "${known_var}" ]] && { found=1; break; }
-        done
-        [[ ${found} -eq 1 ]] && echo "${line}" >> "${safe_file}"
-    done < "${file}"
-
-    # Source to get unquoted values, then compare
-    local var
-    (
-        # shellcheck disable=SC1090
-        source "${safe_file}" 2>/dev/null
-        for var in "${CONFIG_VARS[@]}"; do
-            echo "${var}=${!var:-}"
-        done
-    ) | while IFS='=' read -r key value; do
-        local current="${!key:-}"
-        if [[ "${current}" != "${value}" ]]; then
-            echo "DIFF: ${key}: preset='${value}' current='${current}'"
-        fi
-    done
-
-    rm -f "${safe_file}"
 }

@@ -1,118 +1,78 @@
 #!/usr/bin/env bash
-# tests/test_config.sh — Test config save/load round-trip
-set -euo pipefail
+# tests/test_config.sh — zapis i odczyt konfiguracji
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils config
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-# Setup mock environment
-export _SLACKWARE_INSTALLER=1
-export LIB_DIR="${SCRIPT_DIR}/lib"
-export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/slackware-test-config.log"
-: > "${LOG_FILE}"
-
-source "${LIB_DIR}/constants.sh"
-source "${LIB_DIR}/logging.sh"
-source "${LIB_DIR}/config.sh"
-
-PASS=0
-FAIL=0
-
-assert_eq() {
-    local desc="$1" expected="$2" actual="$3"
-    if [[ "${expected}" == "${actual}" ]]; then
-        echo "  PASS: ${desc}"
-        (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — expected '${expected}', got '${actual}'"
-        (( FAIL++ )) || true
-    fi
-}
-
-echo "=== Test: Config Round-Trip ==="
-
-# Set some config values
-FILESYSTEM="btrfs"
-HOSTNAME="test-host"
-LOCALE="pl_PL.UTF-8"
-BTRFS_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log"
-SWAP_TYPE="zram"
-EXTRA_PACKAGES="vim git"
-ENABLE_NONFREE="yes"
-ENABLE_MANGO="yes"
-export FILESYSTEM HOSTNAME LOCALE BTRFS_SUBVOLUMES SWAP_TYPE EXTRA_PACKAGES ENABLE_NONFREE ENABLE_MANGO
-
-# Save
-TMPFILE="/tmp/slackware-test-config-$$.conf"
-config_save "${TMPFILE}"
-
-# Clear values
-unset FILESYSTEM HOSTNAME LOCALE BTRFS_SUBVOLUMES SWAP_TYPE EXTRA_PACKAGES ENABLE_NONFREE ENABLE_MANGO
-
-# Load
-config_load "${TMPFILE}"
-
-# Verify
+echo "=== Zapis i odczyt ==="
+FILESYSTEM="btrfs" HOSTNAME="test-host" LOCALE="pl_PL.UTF-8" SWAP_TYPE="zram"
+BTRFS_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log" ENABLE_MANGO="yes"
+USER_FULLNAME="Żaneta O'Łoś \$HOME \`x\`" ROOT_PASSWORD_HASH='$6$sól$a/b.c'
+config_save "${T}/a.conf" 2>/dev/null
+assert_eq "plik ma prawa 600" "rw-------" "$(file_mode "${T}/a.conf")"
+unset FILESYSTEM HOSTNAME LOCALE SWAP_TYPE BTRFS_SUBVOLUMES ENABLE_MANGO USER_FULLNAME ROOT_PASSWORD_HASH
+config_load "${T}/a.conf" 2>/dev/null
 assert_eq "FILESYSTEM" "btrfs" "${FILESYSTEM:-}"
 assert_eq "HOSTNAME" "test-host" "${HOSTNAME:-}"
-assert_eq "LOCALE" "pl_PL.UTF-8" "${LOCALE:-}"
-assert_eq "BTRFS_SUBVOLUMES" "@:/:@home:/home:@var-log:/var/log" "${BTRFS_SUBVOLUMES:-}"
-assert_eq "SWAP_TYPE" "zram" "${SWAP_TYPE:-}"
-assert_eq "EXTRA_PACKAGES" "vim git" "${EXTRA_PACKAGES:-}"
-assert_eq "ENABLE_NONFREE" "yes" "${ENABLE_NONFREE:-}"
-assert_eq "ENABLE_MANGO — zapis i odczyt" "yes" "${ENABLE_MANGO:-}"
+assert_eq "układ btrfs z dwukropkami" "@:/:@home:/home:@var-log:/var/log" "${BTRFS_SUBVOLUMES:-}"
+assert_eq "ENABLE_MANGO" "yes" "${ENABLE_MANGO:-}"
+assert_eq "polskie znaki, apostrof i znaki powłoki" "Żaneta O'Łoś \$HOME \`x\`" "${USER_FULLNAME:-}"
+assert_eq "hash z dolarami" '$6$sól$a/b.c' "${ROOT_PASSWORD_HASH:-}"
 
-# Test config_set / config_get
-echo ""
-echo "=== Test: config_set / config_get ==="
-config_set "HOSTNAME" "new-host"
-assert_eq "config_set HOSTNAME" "new-host" "$(config_get HOSTNAME)"
+: > "${T}/stary.conf"; chmod 644 "${T}/stary.conf"
+config_save "${T}/stary.conf" 2>/dev/null
+assert_eq "nadpisany plik też dostaje 600" "rw-------" "$(file_mode "${T}/stary.conf")"
 
-# Test special characters
-config_set "EXTRA_PACKAGES" "pkg with spaces"
-assert_eq "Spaces in value" "pkg with spaces" "$(config_get EXTRA_PACKAGES)"
+# Live ISO bywa w locale C: @Q zapisuje wtedy polskie znaki jako $'\305\273…'
+( LC_ALL=C; USER_FULLNAME="Żaneta Łoś"; config_save "${T}/c.conf" ) 2>/dev/null
+assert_contains "zapis w locale C używa postaci ósemkowej" "\$'" "$(grep USER_FULLNAME "${T}/c.conf")"
+unset USER_FULLNAME
+config_load "${T}/c.conf" 2>/dev/null
+assert_eq "…i czyta się z powrotem" "Żaneta Łoś" "${USER_FULLNAME:-}"
 
-config_set "BTRFS_SUBVOLUMES" '@:/:@home:/home'
-assert_eq "Special chars (@/:)" "@:/:@home:/home" "$(config_get BTRFS_SUBVOLUMES)"
+echo "=== Wartość z pliku nigdy się nie wykonuje (void#40, gentoo#9) ==="
+_attack() {
+    printf 'FILESYSTEM=ext4\n%s\n' "$1" > "${T}/zly.conf"
+    rm -f "${T}/wykonane"
+    ( FILESYSTEM=btrfs HOSTNAME=stary
+      rc=0; config_load "${T}/zly.conf" >/dev/null 2>&1 || rc=$?
+      echo "${rc} ${FILESYSTEM} $([[ -e "${T}/wykonane" ]] && echo WYKONANE || echo czysto)" )
+}
+for v in "HOSTNAME=\"\$(touch ${T}/wykonane)\"" "HOSTNAME=\`touch ${T}/wykonane\`" \
+         "HOSTNAME='a'; touch ${T}/wykonane" "HOSTNAME='a' touch ${T}/wykonane" \
+         "HOSTNAME=\$(touch ${T}/wykonane)" "HOSTNAME='a'\$(touch ${T}/wykonane)" \
+         'HOSTNAME="$HOME"' "HOSTNAME='niedomknięty" "touch ${T}/wykonane"; do
+    assert_eq "odrzucone w całości: ${v//${T}/T}" "1 btrfs czysto" "$(_attack "${v}")"
+done
+out=$(config_load "${T}/zly.conf" 2>&1 || true)
+assert_contains "komunikat podaje numer linii" "zly.conf:2" "${out}"
+printf "ROOT_PASSWORD_HASH='\$6\$TAJNE\$x' ; id\n" > "${T}/zly.conf"
+out=$(config_load "${T}/zly.conf" 2>&1 || true)
+assert_not_contains "komunikat nie zdradza wartości" "TAJNE" "${out}$(cat "${LOG_FILE}")"
 
-# Test round-trip with special characters
-TMPFILE2="/tmp/slackware-test-config-special-$$.conf"
-config_save "${TMPFILE2}"
-unset HOSTNAME EXTRA_PACKAGES BTRFS_SUBVOLUMES
-config_load "${TMPFILE2}"
-assert_eq "Round-trip HOSTNAME" "new-host" "${HOSTNAME:-}"
-assert_eq "Round-trip EXTRA_PACKAGES" "pkg with spaces" "${EXTRA_PACKAGES:-}"
-assert_eq "Round-trip BTRFS_SUBVOLUMES" "@:/:@home:/home" "${BTRFS_SUBVOLUMES:-}"
+echo "=== Ręcznie pisany plik ==="
+printf '%s\n' '# komentarz' '' '  FILESYSTEM="xfs"   # opis' 'SWAP_TYPE=none' $'HOSTNAME=\'dos\'\r' \
+    'NIEZNANA=1' > "${T}/reczny.conf"
+printf 'KEYMAP=pl' >> "${T}/reczny.conf"   # bez znaku końca linii
+config_load "${T}/reczny.conf" 2>/dev/null
+assert_eq "cudzysłów i komentarz po wartości" "xfs" "${FILESYSTEM}"
+assert_eq "gołe słowo" "none" "${SWAP_TYPE}"
+assert_eq "końce linii z Windows" "dos" "${HOSTNAME}"
+assert_eq "ostatnia linia bez końca" "pl" "${KEYMAP}"
+assert_eq "nieznana zmienna nie wchodzi" "" "${NIEZNANA:-}"
 
-# A btrfs config without a layout (hand-written preset, or a config saved after
-# the preset skip jumped over the filesystem screen) must get the default one —
-# otherwise nothing is created and `mount -o subvol=@` fails right after mkfs
-# (real NUC install, 30.10.2026). An explicit empty layout is a choice and stays.
-echo ""
-echo "=== Test: btrfs layout fallback in config_load ==="
-TMPFILE3="/tmp/slackware-test-config-layout-$$.conf"
-printf "%s\n" "FILESYSTEM='btrfs'" "HOSTNAME='layout-host'" > "${TMPFILE3}"
-unset FILESYSTEM BTRFS_SUBVOLUMES
-config_load "${TMPFILE3}"
-assert_eq "btrfs without a layout gets the default one" \
-    "@:/:@home:/home:@var-log:/var/log:@snapshots:/.snapshots" "${BTRFS_SUBVOLUMES:-}"
+echo "=== Układ btrfs, gdy nikt go nie wybrał ==="
+_layout_after() {
+    ( printf '%s\n' "$@" > "${T}/l.conf"; unset FILESYSTEM BTRFS_SUBVOLUMES
+      config_load "${T}/l.conf" >/dev/null 2>&1; echo "[${BTRFS_SUBVOLUMES-brak}]" )
+}
+assert_eq "btrfs bez układu: domyślny" "[${BTRFS_DEFAULT_SUBVOLUMES}]" "$(_layout_after "FILESYSTEM='btrfs'")"
+assert_eq "układ jawnie pusty zostaje" "[]" "$(_layout_after "FILESYSTEM='btrfs'" "BTRFS_SUBVOLUMES=''")"
+assert_eq "ext4 nie dostaje układu" "[brak]" "$(_layout_after "FILESYSTEM='ext4'")"
 
-printf "%s\n" "FILESYSTEM='btrfs'" "BTRFS_SUBVOLUMES=''" > "${TMPFILE3}"
-unset FILESYSTEM BTRFS_SUBVOLUMES
-config_load "${TMPFILE3}"
-assert_eq "explicit empty layout is kept" "set-empty" "${BTRFS_SUBVOLUMES+set}-${BTRFS_SUBVOLUMES:-empty}"
+echo "=== Przykładowe presety z repo ==="
+for f in "${SCRIPT_DIR}"/presets/*.conf; do
+    out=$(config_load "${f}" 2>&1) && rc=0 || rc=$?
+    assert_eq "${f##*/} wczytuje się bez uwag" "0:" "${rc}:$(grep -E 'WARN|ERROR' <<< "${out}" || true)"
+done
 
-printf "%s\n" "FILESYSTEM='ext4'" > "${TMPFILE3}"
-unset FILESYSTEM BTRFS_SUBVOLUMES
-config_load "${TMPFILE3}"
-assert_eq "ext4 gets no btrfs layout" "unset" "${BTRFS_SUBVOLUMES-unset}"
-
-# Cleanup
-rm -f "${TMPFILE}" "${TMPFILE2}" "${TMPFILE3}" "${LOG_FILE}"
-
-echo ""
-echo "=== Results ==="
-echo "Passed: ${PASS}"
-echo "Failed: ${FAIL}"
-
-[[ ${FAIL} -eq 0 ]] && exit 0 || exit 1
+finish

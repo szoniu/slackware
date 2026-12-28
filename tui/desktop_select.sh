@@ -1,65 +1,33 @@
 #!/usr/bin/env bash
-# tui/desktop_select.sh — Desktop environment selection: KDE Plasma vs GNOME
+# tui/desktop_select.sh — Desktop sessions
 source "${LIB_DIR}/protection.sh"
 
+# screen_desktop_select — Plasma always, mango and niri on top of it
+#
+# Plasma is part of the distribution and stays as the fallback session when a
+# source build fails. What a preset or an earlier pass has chosen is shown as
+# chosen: walking through the screen with Enter must not change it (void#35).
 screen_desktop_select() {
-    local current="${DESKTOP_TYPE:-kde}"
-    local on_kde="off" on_gnome="off"
-    [[ "${current}" == "kde" ]] && on_kde="on"
-    [[ "${current}" == "gnome" ]] && on_gnome="on"
-
-    local choice
-    choice=$(dialog_radiolist "Desktop Environment" \
-        "kde"   "KDE Plasma — Modern desktop with SDDM"  "${on_kde}" \
-        "gnome" "GNOME — Clean desktop with GDM"         "${on_gnome}") \
+    local selections
+    selections=$(dialog_checklist "Sessions Next To KDE Plasma" \
+        "mango" "mango — tiling Wayland compositor (built on this machine)" \
+            "$(_on_off "${ENABLE_MANGO:-yes}")" \
+        "niri"  "niri — scrollable tiling (built on this machine, long build)" \
+            "$(_on_off "${ENABLE_NIRI:-yes}")") \
         || return "${TUI_BACK}"
 
-    if [[ -z "${choice}" ]]; then
-        return "${TUI_BACK}"
-    fi
+    # dialog and whiptail quote the tags, gum does not
+    selections=" ${selections//\"/} "
+    ENABLE_MANGO="no"
+    ENABLE_NIRI="no"
+    if [[ "${selections}" == *" mango "* ]]; then ENABLE_MANGO="yes"; fi
+    if [[ "${selections}" == *" niri "* ]]; then ENABLE_NIRI="yes"; fi
+    export ENABLE_MANGO ENABLE_NIRI
 
-    DESKTOP_TYPE="${choice}"
-    export DESKTOP_TYPE
-
-    _screen_wayland_only_prompt || return "${TUI_BACK}"
-
-    einfo "Desktop type: ${DESKTOP_TYPE}, Wayland-only: ${WAYLAND_ONLY:-no}"
+    einfo "Sessions: Plasma, mango=${ENABLE_MANGO}, niri=${ENABLE_NIRI}"
     return "${TUI_NEXT}"
 }
 
-# _screen_wayland_only_prompt — Offer an installation without xorg-server.
-#
-# What this actually buys differs per desktop, so the text says so instead of
-# promising "no Xorg" generically:
-#   - KDE: Plasma needs only Xwayland, and SDDM has no X dependency of its
-#     own — the greeter is switched to Wayland and xorg-server never lands.
-#   - GNOME: GDM depends on the full xorg-server, so GDM is replaced with
-#     greetd + tuigreet. Without that swap the option would be meaningless.
-_screen_wayland_only_prompt() {
-    local desktop="${DESKTOP_TYPE:-kde}"
-    local detail=""
-
-    if [[ "${desktop}" == "gnome" ]]; then
-        detail="GNOME: GDM itself depends on xorg-server, so the login\n\
-manager is replaced with greetd + tuigreet (a console\n\
-greeter). GNOME runs on Wayland either way."
-    else
-        detail="KDE: Plasma only needs Xwayland. The SDDM greeter is\n\
-switched to Wayland (kwin_wayland), which is the piece\n\
-that would otherwise start an X server at boot."
-    fi
-
-    if dialog_yesno "Wayland-only Installation" \
-        "Install without the X server (xorg-server)?\n\n\
-${detail}\n\n\
-X11 applications keep working through Xwayland.\n\
-Say no if you rely on X-only tooling (screen sharing in\n\
-older apps, some remote-desktop and automation tools)."; then
-        WAYLAND_ONLY="yes"
-    else
-        WAYLAND_ONLY="no"
-    fi
-    export WAYLAND_ONLY
-
-    return 0
+_on_off() {
+    if [[ "$1" == "yes" ]]; then echo "on"; else echo "off"; fi
 }

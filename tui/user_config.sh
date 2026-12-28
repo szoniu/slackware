@@ -74,8 +74,7 @@ screen_user_config() {
     USER_PASSWORD_HASH=$(generate_password_hash "${user_pass1}")
     export USER_PASSWORD_HASH
 
-    # Groups (Slackware defaults)
-    USER_GROUPS="${USER_GROUPS:-wheel,audio,video,input,storage,network}"
+    USER_GROUPS="${USER_GROUPS:-${DEFAULT_USER_GROUPS}}"
     local groups
     groups=$(dialog_inputbox "User Groups" \
         "Additional groups for ${USERNAME}:" \

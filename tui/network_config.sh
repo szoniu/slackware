@@ -16,8 +16,9 @@ screen_network_config() {
     local -a mirror_items
     readarray -t mirror_items < <(get_mirror_list_for_dialog)
 
+    menu_current_first "${MIRROR_URL:-}" "${mirror_items[@]}"
     local mirror
-    mirror=$(dialog_menu "Slackware Mirror" "${mirror_items[@]}") || return "${TUI_BACK}"
+    mirror=$(dialog_menu "Package Server" "${MENU_ITEMS[@]}") || return "${TUI_BACK}"
 
     MIRROR_URL="${mirror}"
     export MIRROR_URL

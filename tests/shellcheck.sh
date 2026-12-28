@@ -1,39 +1,16 @@
 #!/usr/bin/env bash
-# tests/shellcheck.sh — Run shellcheck on all project .sh files
+# tests/shellcheck.sh — shellcheck na wszystkich plikach .sh repo
 set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 if ! command -v shellcheck &>/dev/null; then
-    echo "ERROR: shellcheck not found. Install it with: brew install shellcheck (or xbps-install -S shellcheck)" >&2
+    echo "ERROR: brak shellcheck" >&2
     exit 1
 fi
 
-echo "=== ShellCheck Lint ==="
-echo "Scanning: ${SCRIPT_DIR}"
-
-errors=0
-files=0
-
-while IFS= read -r -d '' file; do
-    (( files++ )) || true
-    if ! shellcheck --shell=bash --severity=warning \
-         --exclude=SC1091,SC2034,SC2154,SC1090,SC2155 \
-         "${file}"; then
-        (( errors++ )) || true
-        echo "FAIL: ${file}"
-    fi
-done < <(find "${SCRIPT_DIR}" -name '*.sh' -not -path '*/\.*' -print0)
-
-echo ""
-echo "=== Results ==="
-echo "Files checked: ${files}"
-echo "Files with issues: ${errors}"
-
-if [[ ${errors} -gt 0 ]]; then
-    echo "FAILED: ${errors} file(s) have shellcheck warnings"
-    exit 1
-else
-    echo "PASSED: All files clean"
-    exit 0
-fi
+mapfile -d '' files < <(find . -name '*.sh' -not -path './.git/*' -print0 | sort -z)
+echo "Plików: ${#files[@]}"
+# Moduły są wczytywane przez install.sh, stąd wyłączenia o nieznanych źródłach
+# (1090, 1091) i zmiennych z innych plików (2034, 2154).
+shellcheck --shell=bash --severity=warning --exclude=SC1090,SC1091,SC2034,SC2154,SC2155 "${files[@]}"
+echo "PASSED: ${#files[@]} plików bez uwag"

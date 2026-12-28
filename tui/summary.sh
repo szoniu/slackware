@@ -7,176 +7,69 @@ screen_summary() {
     local validation_errors
     validation_errors=$(validate_config) || {
         dialog_msgbox "Configuration Errors" \
-            "Fix these issues before proceeding:\n\n${validation_errors}"
+            "Fix these issues before proceeding:\n\n${validation_errors//$'\n'/\\n}"
         return "${TUI_BACK}"
     }
 
     local summary=""
     summary+="=== Installation Summary ===\n\n"
-    summary+="Init system:  runit\n"
-    summary+="Target disk:  ${TARGET_DISK:-?}\n"
-    summary+="Partitioning: ${PARTITION_SCHEME:-auto}\n"
-    summary+="Filesystem:   ${FILESYSTEM:-ext4}\n"
-    [[ "${FILESYSTEM}" == "btrfs" ]] && summary+="Subvolumes:   ${BTRFS_SUBVOLUMES:-none}\n"
-    summary+="Swap:         ${SWAP_TYPE:-zram}"
-    [[ -n "${SWAP_SIZE_MIB:-}" ]] && summary+=" (${SWAP_SIZE_MIB} MiB)"
-    summary+="\n"
-    summary+="\n"
-    summary+="Hostname:     ${HOSTNAME:-slackware}\n"
-    summary+="Mirror:       ${MIRROR_URL:-auto}\n"
-    summary+="Timezone:     ${TIMEZONE:-UTC}\n"
-    summary+="Locale:       ${LOCALE:-en_US.UTF-8}\n"
-    summary+="Keymap:       ${KEYMAP:-us}\n"
-    summary+="\n"
-    summary+="Kernel:       ${KERNEL_TYPE:-mainline}\n"
-    if [[ "${HYBRID_GPU:-no}" == "yes" ]]; then
-        summary+="GPU:          ${IGPU_VENDOR:-?} + ${DGPU_DEVICE_NAME:-?} (PRIME)\n"
-    else
-        summary+="GPU:          ${GPU_VENDOR:-unknown} (${GPU_DRIVER:-auto})\n"
+    summary+="Target disk:  ${TARGET_DISK:-?} (whole disk)\n"
+    summary+="Filesystem:   ${FILESYSTEM:-btrfs}\n"
+    if [[ "${FILESYSTEM}" == "btrfs" ]]; then
+        summary+="Subvolumes:   ${BTRFS_SUBVOLUMES:-none}\n"
+        summary+="Snapshots:    ${ENABLE_SNAPSHOTS:-no}\n"
     fi
-    summary+="Nonfree repo: ${ENABLE_NONFREE:-no}\n"
-    [[ "${ENABLE_SNAPPER:-no}" == "yes" ]] && summary+="Snapshots:    snapper + grub-btrfs (hourly timeline)\n"
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
-        summary+="Encryption:   LUKS on ${LUKS_PARTITION:-root} (passphrase at every boot)\n"
+        summary+="Encryption:   LUKS (passphrase at every boot)\n"
         if [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" ]]; then
             summary+="              TRIM allowed — used-block map visible on the disk\n"
         else
             summary+="              TRIM off — weekly fstrim will not reach this disk\n"
         fi
-    fi
-    [[ "${ENABLE_HYPRLAND:-no}" == "yes" ]] && summary+="Hyprland:     ecosystem enabled\n"
-    [[ "${ENABLE_NIRI:-no}" == "yes" ]] && summary+="niri:         ecosystem enabled\n"
-    [[ "${ENABLE_MANGO:-no}" == "yes" ]] && summary+="mango:        ecosystem enabled\n"
-    [[ "${ENABLE_NOCTALIA:-no}" == "yes" ]] && summary+="Noctalia:     ${NOCTALIA_COMPOSITOR:-Hyprland} compositor\n"
-    [[ "${ENABLE_GAMING:-no}" == "yes" ]] && summary+="Gaming:       Steam, gamescope, MangoHud\n"
-    [[ "${ASUS_ROG_DETECTED:-0}" == "1" ]] && summary+="ASUS ROG:     detected\n"
-    [[ "${ENABLE_ASUSCTL:-no}" == "yes" ]] && summary+="ROG tools:    asusctl enabled\n"
-    [[ "${ENABLE_FINGERPRINT:-no}" == "yes" ]] && summary+="Fingerprint:  fprintd enabled\n"
-    [[ "${ENABLE_THUNDERBOLT:-no}" == "yes" ]] && summary+="Thunderbolt:  bolt enabled\n"
-    [[ "${ENABLE_SENSORS:-no}" == "yes" ]] && summary+="IIO sensors:  iio-sensor-proxy enabled\n"
-    [[ "${ENABLE_WWAN:-no}" == "yes" ]] && summary+="WWAN LTE:     ModemManager enabled\n"
-    [[ "${SURFACE_DETECTED:-0}" == "1" ]] && summary+="Surface:      ${SURFACE_MODEL:-detected}\n"
-    if [[ "${APPLE_DETECTED:-0}" == "1" ]]; then
-        summary+="Apple Mac:    ${APPLE_MODEL:-detected}\n"
-        [[ "${APPLE_T2_DETECTED:-0}" == "1" ]] && \
-            summary+="              *** T2 CHIP — NOT SUPPORTED (see t2linux.org) ***\n"
-        summary+="              GRUB also installed to EFI/BOOT (Apple firmware)\n"
-        [[ "${APPLE_SPI_INPUT:-0}" == "1" ]] && \
-            summary+="              SPI keyboard/touchpad forced into initramfs\n"
-    fi
-    [[ "${ENABLE_IPTSD:-no}" == "yes" ]] && summary+="Surface tools: iptsd touchscreen\n"
-    [[ "${ENABLE_SECUREBOOT:-no}" == "yes" ]] && summary+="Secure Boot:  MOK signing enabled\n"
-    summary+="\n"
-    summary+="Username:     ${USERNAME:-user}${USER_FULLNAME:+ (${USER_FULLNAME})}\n"
-    if [[ "${DESKTOP_TYPE:-kde}" == "gnome" ]]; then
-        if [[ "${WAYLAND_ONLY:-no}" == "yes" ]]; then
-            summary+="Desktop:      GNOME + greetd (Wayland-only) + PipeWire\n"
-        else
-            summary+="Desktop:      GNOME + GDM + PipeWire\n"
-        fi
-        [[ -n "${DESKTOP_EXTRAS:-}" ]] && summary+="GNOME apps:   ${DESKTOP_EXTRAS}\n"
     else
-        if [[ "${WAYLAND_ONLY:-no}" == "yes" ]]; then
-            summary+="Desktop:      KDE Plasma + SDDM (Wayland-only) + PipeWire\n"
-        else
-            summary+="Desktop:      KDE Plasma + SDDM + PipeWire\n"
-        fi
-        [[ -n "${DESKTOP_EXTRAS:-}" ]] && summary+="KDE apps:     ${DESKTOP_EXTRAS}\n"
+        summary+="Encryption:   NONE\n"
     fi
-    [[ -n "${EXTRA_PACKAGES:-}" ]] && summary+="Extra pkgs:   ${EXTRA_PACKAGES}\n"
-
-    if [[ -n "${SHRINK_PARTITION:-}" ]]; then
-        summary+="Shrink:       ${SHRINK_PARTITION} (${SHRINK_PARTITION_FSTYPE:-?}) -> ${SHRINK_NEW_SIZE_MIB:-?} MiB\n"
+    summary+="Swap:         ${SWAP_TYPE:-zram}"
+    [[ -n "${SWAP_SIZE_MIB:-}" ]] && summary+=" (${SWAP_SIZE_MIB} MiB)"
+    summary+="\n\n"
+    summary+="Hostname:     ${HOSTNAME:-?}\n"
+    summary+="Packages:     ${SLACKWARE_TREE}, ${PACKAGE_SET:-full} set\n"
+    summary+="Server:       $(slackware_mirror)\n"
+    summary+="Timezone:     ${TIMEZONE:-UTC}\n"
+    summary+="Locale:       ${LOCALE:-en_US.UTF-8}\n"
+    summary+="Keymap:       ${KEYMAP:-us}\n"
+    summary+="User:         ${USERNAME:-?}${USER_FULLNAME:+ (${USER_FULLNAME})}\n\n"
+    if [[ "${HYBRID_GPU:-no}" == "yes" ]]; then
+        summary+="GPU:          ${IGPU_DEVICE_NAME:-?} + ${DGPU_DEVICE_NAME:-?}\n"
+    else
+        summary+="GPU:          ${GPU_DEVICE_NAME:-unknown}\n"
     fi
-
-    if [[ "${ESP_REUSE:-no}" == "yes" ]]; then
-        summary+="\nDual-boot:    YES (reusing ESP ${ESP_PARTITION:-?})\n"
-    fi
-
-    # macOS being wiped deserves its own line — an APFS container holds the
-    # whole system, and there is no way back without a reinstall from Recovery.
-    if [[ "${MACOS_DETECTED:-0}" == "1" && "${PARTITION_SCHEME:-}" == "auto" ]]; then
-        summary+="\n*** macOS ON THIS DISK WILL BE ERASED ***\n"
-        summary+="    Recovery partition included. Reinstalling macOS later\n"
-        summary+="    means internet recovery (Cmd+Opt+R at power-on).\n"
-    fi
-
-    # Show detected operating systems
-    if [[ ${#DETECTED_OSES[@]} -gt 0 ]]; then
-        summary+="\nDetected OSes:\n"
-        local p
-        for p in "${!DETECTED_OSES[@]}"; do
-            summary+="  ${p}: ${DETECTED_OSES[${p}]}\n"
-        done
-    fi
+    summary+="Sessions:     Plasma"
+    [[ "${ENABLE_MANGO:-no}" == "yes" ]] && summary+=", mango"
+    [[ "${ENABLE_NIRI:-no}" == "yes" ]] && summary+=", niri"
+    summary+="\n"
 
     # Show summary
     dialog_msgbox "Installation Summary" "${summary}" || return "${TUI_BACK}"
 
-    # Destructive warning
-    if [[ "${PARTITION_SCHEME:-auto}" == "auto" ]]; then
-        local warning=""
-        warning+="!!! WARNING: DATA DESTRUCTION !!!\n\n"
-        warning+="The following disk will be COMPLETELY ERASED:\n\n"
-        warning+="  ${TARGET_DISK:-?}\n\n"
-        warning+="ALL existing data on this disk will be permanently lost.\n"
-        warning+="This action CANNOT be undone.\n\n"
-        warning+="Type 'YES' in the next dialog to confirm."
+    local contents
+    contents=$(disk_contents "${TARGET_DISK}")
+    dialog_msgbox "WARNING" \
+        "!!! WARNING: DATA DESTRUCTION !!!\n\n\
+The following disk will be COMPLETELY ERASED:\n\n\
+  ${TARGET_DISK}\n\n\
+${contents:+Now on it:\n  ${contents//$'\n'/\\n  }\n\n}\
+This action CANNOT be undone.\n\n\
+Type 'YES' in the next dialog to confirm." || return "${TUI_BACK}"
 
-        dialog_msgbox "WARNING" "${warning}" || return "${TUI_BACK}"
+    local confirmation
+    confirmation=$(dialog_inputbox "Confirm Installation" \
+        "Type YES (all caps) to confirm and begin installation:" \
+        "") || return "${TUI_BACK}"
 
-        local confirmation
-        confirmation=$(dialog_inputbox "Confirm Installation" \
-            "Type YES (all caps) to confirm and begin installation:" \
-            "") || return "${TUI_BACK}"
-
-        if [[ "${confirmation}" != "YES" ]]; then
-            dialog_msgbox "Cancelled" "Installation cancelled. You typed: '${confirmation}'"
-            return "${TUI_BACK}"
-        fi
-    elif [[ "${PARTITION_SCHEME:-auto}" == "dual-boot" ]]; then
-        local warning=""
-        warning+="!!! DUAL-BOOT INSTALLATION !!!\n\n"
-
-        # What WILL be formatted
-        warning+="WILL BE FORMATTED (data destroyed):\n"
-        if [[ -n "${ROOT_PARTITION:-}" ]]; then
-            warning+="  ${ROOT_PARTITION} -> ${FILESYSTEM:-ext4}\n"
-        else
-            warning+="  (new partition will be created) -> ${FILESYSTEM:-ext4}\n"
-        fi
-        if [[ -n "${SHRINK_PARTITION:-}" ]]; then
-            warning+="WILL BE SHRUNK (data preserved):\n"
-            warning+="  ${SHRINK_PARTITION} (${SHRINK_PARTITION_FSTYPE:-?}) -> ${SHRINK_NEW_SIZE_MIB:-?} MiB\n"
-        fi
-        warning+="\n"
-
-        # What will SURVIVE
-        warning+="WILL BE PRESERVED:\n"
-        warning+="  ${ESP_PARTITION:-?}: EFI System Partition\n"
-        local p
-        for p in "${!DETECTED_OSES[@]}"; do
-            [[ "${p}" == "${ROOT_PARTITION:-}" ]] && continue
-            warning+="  ${p}: ${DETECTED_OSES[${p}]}\n"
-        done
-
-        warning+="\nType 'YES' in the next dialog to confirm."
-
-        dialog_msgbox "WARNING" "${warning}" || return "${TUI_BACK}"
-
-        local confirmation
-        confirmation=$(dialog_inputbox "Confirm Dual-Boot Installation" \
-            "Type YES (all caps) to confirm and begin installation:" \
-            "") || return "${TUI_BACK}"
-
-        if [[ "${confirmation}" != "YES" ]]; then
-            dialog_msgbox "Cancelled" "Installation cancelled. You typed: '${confirmation}'"
-            return "${TUI_BACK}"
-        fi
-    else
-        dialog_yesno "Confirm Installation" \
-            "Ready to begin installation. Continue?" \
-            || return "${TUI_BACK}"
+    if [[ "${confirmation}" != "YES" ]]; then
+        dialog_msgbox "Cancelled" "Installation cancelled. You typed: '${confirmation}'"
+        return "${TUI_BACK}"
     fi
 
     # Countdown

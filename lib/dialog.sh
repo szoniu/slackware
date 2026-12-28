@@ -4,36 +4,30 @@ source "${LIB_DIR}/protection.sh"
 
 # --- Gum bundled backend ---
 
-# Extract gum binary from bundled tarball in data/gum.tar.gz
+# _extract_bundled_gum — unpack data/gum.tar.gz into a fresh private directory
+#
+# A fixed path under /tmp would let anyone on the live system put their own
+# "gum" there first and have root run it.
 _extract_bundled_gum() {
-    # Already extracted and working?
-    if [[ -x "${GUM_CACHE_DIR}/gum" ]]; then
+    local tarball="${DATA_DIR}/gum.tar.gz"
+    [[ -f "${tarball}" ]] || return 1
+
+    GUM_CACHE_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-gum.XXXXXX") || return 1
+    if tar xzf "${tarball}" -C "${GUM_CACHE_DIR}" --strip-components=1 \
+           "gum_${GUM_VERSION}_Linux_x86_64/gum" 2>/dev/null && \
+       "${GUM_CACHE_DIR}/gum" --version &>/dev/null; then
         return 0
     fi
+    remove_bundled_gum
+    return 1
+}
 
-    local tarball="${DATA_DIR}/gum.tar.gz"
-    if [[ ! -f "${tarball}" ]]; then
-        return 1
+# remove_bundled_gum — called from the exit trap
+remove_bundled_gum() {
+    if [[ -n "${GUM_CACHE_DIR}" ]]; then
+        rm -rf "${GUM_CACHE_DIR}"
+        GUM_CACHE_DIR=""
     fi
-
-    mkdir -p "${GUM_CACHE_DIR}"
-    if ! tar xzf "${tarball}" -C "${GUM_CACHE_DIR}" \
-        "gum_${GUM_VERSION}_Linux_x86_64/gum" 2>/dev/null; then
-        return 1
-    fi
-
-    # Move binary from subdirectory to cache root
-    mv "${GUM_CACHE_DIR}/gum_${GUM_VERSION}_Linux_x86_64/gum" \
-       "${GUM_CACHE_DIR}/gum" 2>/dev/null || true
-    rmdir "${GUM_CACHE_DIR}/gum_${GUM_VERSION}_Linux_x86_64" 2>/dev/null || true
-    chmod +x "${GUM_CACHE_DIR}/gum"
-
-    # Verify it runs
-    if ! "${GUM_CACHE_DIR}/gum" --version &>/dev/null; then
-        rm -f "${GUM_CACHE_DIR}/gum"
-        return 1
-    fi
-    return 0
 }
 
 # Try to enable gum backend. Returns 0 if gum is available, 1 otherwise.
@@ -43,27 +37,14 @@ _try_gum_backend() {
         return 1
     fi
 
-    # System gum?
+    # System gum, or one unpacked earlier in this run
     if command -v gum &>/dev/null; then
-        GUM_CMD="$(command -v gum)"
         return 0
     fi
 
-    # Cached from previous extraction?
-    if [[ -x "${GUM_CACHE_DIR}/gum" ]]; then
-        GUM_CMD="${GUM_CACHE_DIR}/gum"
-        export PATH="${GUM_CACHE_DIR}:${PATH}"
-        return 0
-    fi
-
-    # Extract from bundled tarball
-    if _extract_bundled_gum; then
-        GUM_CMD="${GUM_CACHE_DIR}/gum"
-        export PATH="${GUM_CACHE_DIR}:${PATH}"
-        return 0
-    fi
-
-    return 1
+    _extract_bundled_gum || return 1
+    export PATH="${GUM_CACHE_DIR}:${PATH}"
+    return 0
 }
 
 # Set gum theme env vars to match existing dialogrc dark theme
@@ -782,34 +763,29 @@ dialog_textbox() {
         "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}"
 }
 
-# dialog_prgbox — Run a command and show output in a box
-dialog_prgbox() {
-    local title="$1"
+# menu_current_first — Order menu items so that Enter keeps the current value
+# Usage: menu_current_first "<current value>" tag desc [tag desc...]
+# Sets MENU_ITEMS. A menu has no preselected row, so Enter takes the first one:
+# walking through the screens after loading a preset replaced its locale, keymap
+# and server with whatever happened to be on top (the same defect as void#41).
+menu_current_first() {
+    local current="$1" found=""
+    local -a rest=()
     shift
-    local cmd
-    cmd=$(printf '%q ' "$@")
-    if [[ "${DIALOG_CMD}" == "gum" ]]; then
-        # Run command, capture output, show in pager (like whiptail fallback)
-        local output
-        output=$("$@" 2>&1) || true
-        printf '\033[H\033[2J' >/dev/tty
-        _gum_backtitle >/dev/tty
-        gum style --foreground 6 --bold "  ${title}" >/dev/tty
-        echo "" >/dev/tty
-        _gum_drain_tty
-        echo "${output}" | gum pager
-        return 0
-    elif [[ "${DIALOG_CMD}" == "dialog" ]]; then
-        "${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
-            --title "${title}" \
-            --prgbox "${cmd}" \
-            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}"
-    else
-        # whiptail doesn't have prgbox, fall back to msgbox
-        local output
-        output=$("$@" 2>&1) || true
-        dialog_msgbox "${title}" "${output}"
+    MENU_ITEMS=()
+    while (( $# >= 2 )); do
+        if [[ -n "${current}" && "$1" == "${current}" ]]; then
+            MENU_ITEMS=("$1" "$2 (current)")
+            found=1
+        else
+            rest+=("$1" "$2")
+        fi
+        shift 2
+    done
+    if [[ -n "${current}" && -z "${found}" ]]; then
+        MENU_ITEMS=("${current}" "(current)")
     fi
+    MENU_ITEMS+=("${rest[@]}")
 }
 
 # --- Wizard navigation ---
@@ -915,19 +891,4 @@ run_wizard() {
     done
 
     einfo "Wizard completed"
-}
-
-# dialog_nav_menu — Menu with Back/Abort options built-in
-# Returns selection via stdout, handles Cancel=back
-dialog_nav_menu() {
-    local title="$1"
-    shift
-
-    local result
-    result=$(dialog_menu "${title}" "$@") || {
-        # Cancel pressed — treat as back
-        return "${TUI_BACK}"
-    }
-    echo "${result}"
-    return "${TUI_NEXT}"
 }

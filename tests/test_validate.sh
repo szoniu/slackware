@@ -1,312 +1,114 @@
 #!/usr/bin/env bash
-# tests/test_validate.sh — Test validate_config()
-set -euo pipefail
+# tests/test_validate.sh — validate_config i bramka przed zapisem na dysk
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-
-# Setup mock environment
-export _SLACKWARE_INSTALLER=1
-export LIB_DIR="${SCRIPT_DIR}/lib"
-export DATA_DIR="${SCRIPT_DIR}/data"
-export LOG_FILE="/tmp/slackware-test-validate.log"
-export DRY_RUN=1
-: > "${LOG_FILE}"
-
-source "${LIB_DIR}/constants.sh"
-source "${LIB_DIR}/logging.sh"
-source "${LIB_DIR}/config.sh"
-
-PASS=0
-FAIL=0
-
-assert_eq() {
-    local desc="$1" expected="$2" actual="$3"
-    if [[ "${expected}" == "${actual}" ]]; then
-        echo "  PASS: ${desc}"
-        (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — expected '${expected}', got '${actual}'"
-        (( FAIL++ )) || true
-    fi
-}
-
-assert_contains() {
-    local desc="$1" needle="$2" haystack="$3"
-    if [[ "${haystack}" == *"${needle}"* ]]; then
-        echo "  PASS: ${desc}"
-        (( PASS++ )) || true
-    else
-        echo "  FAIL: ${desc} — '${needle}' not found in output"
-        (( FAIL++ )) || true
-    fi
-}
-
-# Helper: set all required vars to valid defaults (Slackware config schema)
 set_valid_config() {
-    export TARGET_DISK="/dev/sda"
-    export PARTITION_SCHEME="auto"
-    export FILESYSTEM="ext4"
-    export SWAP_TYPE="zram"
-    export HOSTNAME="slackbox"
-    export TIMEZONE="Europe/Warsaw"
-    export LOCALE="pl_PL.UTF-8"
-    export KEYMAP="pl"
-    export KERNEL_TYPE="mainline"
-    export GPU_VENDOR="intel"
-    export DESKTOP_TYPE="kde"
-    export USERNAME="user"
-    export ROOT_PASSWORD_HASH='$6$rounds=500000$salt$hash'
-    export USER_PASSWORD_HASH='$6$rounds=500000$salt$hash'
+    export TARGET_DISK="/dev/sda" PARTITION_SCHEME="auto" FILESYSTEM="ext4" SWAP_TYPE="zram"
+    export HOSTNAME="slackbox" TIMEZONE="Europe/Warsaw" LOCALE="pl_PL.UTF-8" KEYMAP="pl"
+    export USERNAME="user" ROOT_PASSWORD_HASH='$6$salt$hash' USER_PASSWORD_HASH='$6$salt$hash'
 }
-
 clear_config() {
-    unset TARGET_DISK PARTITION_SCHEME FILESYSTEM SWAP_TYPE \
-          HOSTNAME TIMEZONE LOCALE KEYMAP KERNEL_TYPE GPU_VENDOR DESKTOP_TYPE USERNAME \
-          ROOT_PASSWORD_HASH USER_PASSWORD_HASH ESP_PARTITION ROOT_PARTITION \
-          ESP_REUSE SWAP_SIZE_MIB HYBRID_GPU MIRROR_URL \
-          ENABLE_SNAPPER LUKS_ENABLED LUKS_ALLOW_DISCARDS WAYLAND_ONLY \
-          CONSOLE_FONT SHRINK_PARTITION 2>/dev/null || true
+    local v
+    for v in "${CONFIG_VARS[@]}"; do unset "${v}"; done
+    LUKS_NAME="cryptroot"
 }
 
-# ============================
-echo "=== Test: Valid full config ==="
-clear_config
-set_valid_config
+# _errors [ZMIENNA=wartość...] — błędy dla poprawnej konfiguracji z podmianami.
+# "ZMIENNA-" kasuje zmienną. Pusty wynik = konfiguracja przyjęta.
+_errors() {
+    ( clear_config; set_valid_config
+      local a
+      for a in "$@"; do
+          if [[ "${a}" == *- && "${a}" != *=* ]]; then unset "${a%-}"; else export "${a?}"; fi
+      done
+      local rc=0 out
+      out=$(validate_config "${VMODE:-full}") || rc=$?
+      # kod wyjścia i treść muszą mówić to samo
+      if [[ ${rc} -eq 0 && -n "${out}" ]] || [[ ${rc} -ne 0 && -z "${out}" ]]; then echo "NIESPÓJNE"; fi
+      printf '%s' "${out}" )
+}
+_ok()  { local d="$1"; shift; assert_eq "przyjęte: ${d}" "" "$(_errors "$@")"; }
+_bad() { local d="$1" n="$2"; shift 2; assert_contains "odrzucone: ${d}" "${n}" "$(_errors "$@")"; }
 
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Valid config returns 0" "0" "${rc}"
-assert_eq "Valid config has no output" "" "${output}"
+echo "=== Konfiguracja poprawna ==="
+_ok "ext4"
+_ok "btrfs bez podanego układu (domyślny)" FILESYSTEM=btrfs
+_ok "btrfs z migawkami i LUKS przed partycjonowaniem" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes LUKS_ENABLED=yes
 
-# ============================
-echo ""
-echo "=== Test: Missing required variables ==="
-clear_config
-set_valid_config
-unset TARGET_DISK
+echo "=== Pola wymagane ==="
+for f in TARGET_DISK FILESYSTEM HOSTNAME TIMEZONE LOCALE USERNAME ROOT_PASSWORD_HASH USER_PASSWORD_HASH; do
+    _bad "brak ${f}" "${f} is required" "${f}-"
+done
 
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Missing TARGET_DISK returns 1" "1" "${rc}"
-assert_contains "Output mentions TARGET_DISK" "TARGET_DISK" "${output}"
+echo "=== Tylko cały dysk (dual-boot i tryb ręczny poza zakresem) ==="
+# Preset z void z dual-bootem nie może skończyć się skasowaniem całego dysku.
+_bad "dual-boot" "PARTITION_SCHEME='dual-boot'" PARTITION_SCHEME=dual-boot
+_bad "manual" "PARTITION_SCHEME='manual'" PARTITION_SCHEME=manual
+_ok "schemat nieustawiony znaczy cały dysk" PARTITION_SCHEME-
+printf "PARTITION_SCHEME='dual-boot'\nESP_REUSE='yes'\n" > "${T}/void.conf"
+assert_contains "preset z void z dual-bootem: schemat dociera do walidacji i jest odrzucony" "only auto" \
+    "$(clear_config; set_valid_config; preset_import "${T}/void.conf" 2>/dev/null; validate_config || true)"
 
-clear_config
-set_valid_config
-unset ROOT_PASSWORD_HASH
+echo "=== Wartości i formaty ==="
+_bad "system plików" "FILESYSTEM='zfs'" FILESYSTEM=zfs
+_bad "wymiana" "SWAP_TYPE='x'" SWAP_TYPE=x
+_bad "zestaw pakietów" "PACKAGE_SET" PACKAGE_SET=duzy
+_bad "tak/nie" "ENABLE_NIRI" ENABLE_NIRI=1
+_bad "nazwa hosta z myślnikiem na początku" "HOSTNAME" HOSTNAME=-zle
+_ok  "nazwa hosta z myślnikiem w środku" HOSTNAME=moj-host
+_bad "język bez podkreślenia" "LOCALE" LOCALE=plPL.UTF-8
+_bad "język bez UTF-8" "LOCALE" LOCALE=pl_PL
+_bad "strefa z wyjściem w górę" "TIMEZONE" TIMEZONE=../../etc/shadow
+_ok  "strefa trzyczłonowa" TIMEZONE=America/Argentina/Buenos_Aires
+_bad "klawiatura ze spacją" "KEYMAP" "KEYMAP=pl; id"
+_bad "użytkownik root" "USERNAME" USERNAME=root
+_bad "użytkownik wielką literą" "USERNAME" USERNAME=Jan
+_bad "użytkownik ze ścieżką" "USERNAME" USERNAME=../x
+_bad "dwukropek w pełnym imieniu" "USER_FULLNAME" USER_FULLNAME=a:b
+_ok  "polskie znaki w pełnym imieniu" "USER_FULLNAME=Żaneta Łoś"
+_bad "serwer ftp" "MIRROR_URL" MIRROR_URL=ftp://example.org/slackware
+_ok  "serwer http (podniesiony do https)" MIRROR_URL=http://example.org/slackware
+assert_eq "slackware_mirror podnosi do https i zdejmuje ukośnik" "https://example.org/s" \
+    "$(MIRROR_URL=http://example.org/s/ slackware_mirror 2>/dev/null)"
+_bad "plik wymiany bez rozmiaru" "SWAP_SIZE_MIB" SWAP_TYPE=file
+_bad "partycja wymiany z rozmiarem 0" "SWAP_SIZE_MIB" SWAP_TYPE=partition SWAP_SIZE_MIB=0
+_ok  "partycja wymiany z rozmiarem" SWAP_TYPE=partition SWAP_SIZE_MIB=4096
 
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Missing ROOT_PASSWORD_HASH returns 1" "1" "${rc}"
-assert_contains "Output mentions ROOT_PASSWORD_HASH" "ROOT_PASSWORD_HASH" "${output}"
+echo "=== Układ btrfs i migawki ==="
+_bad "nieparzysta liczba pól" "pairs" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@home
+_bad "root nie na @" "has to be @:/" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@root:/:@home:/home
+_bad "/var osobno: baza pakietów nie cofnie się z systemem" "package database" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@var:/var
+_bad "/var/lib/ tak samo" "package database" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@vl:/var/lib/
+_ok  "/var/log osobno" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@log:/var/log
+_ok  "jawnie bez subwolumenów" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=
+_bad "migawki bez btrfs" "FILESYSTEM=btrfs" ENABLE_SNAPSHOTS=yes
+_bad "migawki bez @snapshots" "@snapshots" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes BTRFS_SUBVOLUMES=@:/
+_bad "migawki z plikiem wymiany w @" "SWAP_TYPE=file" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes SWAP_TYPE=file SWAP_SIZE_MIB=4096
 
-# ============================
-echo ""
-echo "=== Test: Invalid enum values ==="
-clear_config
-set_valid_config
-export FILESYSTEM="zfs"
+echo "=== Dysk ==="
+_bad "nieistniejące urządzenie" "does not exist" DRY_RUN=0 TARGET_DISK=/dev/nie-ma
+_ok  "próba na sucho nie sprawdza urządzeń" DRY_RUN=1 TARGET_DISK=/dev/nie-ma
+REAL_DEV=$(lsblk -dnpo NAME 2>/dev/null | head -1 || true)
+if [[ -b "${REAL_DEV}" ]]; then
+    disk_size_bytes() { echo "${FAKE_BYTES}"; }
+    export FAKE_BYTES=39999999999
+    _bad "dysk poniżej 40 GB" "too small" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}"
+    _ok  "mały dysk przy krótkiej liście pakietów (testy)" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}" PACKAGE_SET=minimal
+    FAKE_BYTES=40018599936
+    _ok  "dysk sprzedawany jako 40 GB" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}"
+else
+    echo "  POMINIĘTE: brak urządzenia blokowego"
+fi
 
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Bad FILESYSTEM returns 1" "1" "${rc}"
-assert_contains "Output mentions FILESYSTEM" "FILESYSTEM" "${output}"
+out=$(_errors TARGET_DISK- FILESYSTEM=zfs HOSTNAME=-x)
+assert_eq "wszystkie błędy naraz" "3" "$(grep -c '^- ' <<< "${out}")"
 
-clear_config
-set_valid_config
-export KERNEL_TYPE="custom"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Bad KERNEL_TYPE returns 1" "1" "${rc}"
-assert_contains "Output mentions KERNEL_TYPE" "KERNEL_TYPE" "${output}"
-
-clear_config
-set_valid_config
-export KERNEL_TYPE="surface-patched"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "KERNEL_TYPE=surface-patched is valid" "0" "${rc}"
-
-clear_config
-set_valid_config
-export GPU_VENDOR="radeon"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Bad GPU_VENDOR returns 1" "1" "${rc}"
-assert_contains "Output mentions GPU_VENDOR" "GPU_VENDOR" "${output}"
-
-clear_config
-set_valid_config
-export DESKTOP_TYPE="xfce"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Bad DESKTOP_TYPE returns 1" "1" "${rc}"
-assert_contains "Output mentions DESKTOP_TYPE" "DESKTOP_TYPE" "${output}"
-
-clear_config
-set_valid_config
-export DESKTOP_TYPE="gnome"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "DESKTOP_TYPE=gnome is valid" "0" "${rc}"
-
-# ============================
-echo ""
-echo "=== Test: Hostname validation ==="
-clear_config
-set_valid_config
-export HOSTNAME="-bad"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Hostname starting with hyphen returns 1" "1" "${rc}"
-assert_contains "Output mentions HOSTNAME" "HOSTNAME" "${output}"
-
-clear_config
-set_valid_config
-export HOSTNAME="ok-host"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Valid hyphenated hostname returns 0" "0" "${rc}"
-
-# ============================
-echo ""
-echo "=== Test: Locale format ==="
-clear_config
-set_valid_config
-export LOCALE="plPL.UTF-8"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Bad locale format returns 1" "1" "${rc}"
-assert_contains "Output mentions LOCALE" "LOCALE" "${output}"
-
-clear_config
-set_valid_config
-export LOCALE="en_US.utf8"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Locale without UTF-8 returns 1" "1" "${rc}"
-
-# ============================
-echo ""
-echo "=== Test: MIRROR_URL must be http(s):// ==="
-clear_config
-set_valid_config
-export MIRROR_URL="ftp://mirror.example.org/void"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Non-http(s) mirror returns 1" "1" "${rc}"
-assert_contains "Output mentions MIRROR_URL" "MIRROR_URL" "${output}"
-
-clear_config
-set_valid_config
-export MIRROR_URL="https://repo-default.slackware.com"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "https mirror is valid" "0" "${rc}"
-
-clear_config
-set_valid_config
-export MIRROR_URL="http://mirror.example.org/void"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "http mirror is accepted (auto-upgraded at runtime)" "0" "${rc}"
-
-# ============================
-echo ""
-echo "=== Test: Cross-field — SWAP_TYPE=file ==="
-clear_config
-set_valid_config
-export SWAP_TYPE="file"
-unset SWAP_SIZE_MIB 2>/dev/null || true
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "File swap without size returns 1" "1" "${rc}"
-assert_contains "Output mentions SWAP_SIZE_MIB" "SWAP_SIZE_MIB" "${output}"
-
-clear_config
-set_valid_config
-export SWAP_TYPE="file"
-export SWAP_SIZE_MIB="4096"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "File swap with size returns 0" "0" "${rc}"
-
-# ============================
-echo ""
-echo "=== Test: Cross-field — dual-boot requires ESP ==="
-clear_config
-set_valid_config
-export PARTITION_SCHEME="dual-boot"
-unset ESP_PARTITION 2>/dev/null || true
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Dual-boot without ESP returns 1" "1" "${rc}"
-assert_contains "Output mentions ESP_PARTITION" "ESP_PARTITION" "${output}"
-
-clear_config
-set_valid_config
-export PARTITION_SCHEME="dual-boot"
-export ESP_PARTITION="/dev/sda1"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Dual-boot with ESP returns 0" "0" "${rc}"
-
-# ============================
-echo ""
-echo "=== Test: Cross-field — Secure Boot requires ESP ==="
-clear_config
-set_valid_config
-export ENABLE_SECUREBOOT="yes"
-unset ESP_PARTITION 2>/dev/null || true
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "ENABLE_SECUREBOOT without ESP returns 1" "1" "${rc}"
-assert_contains "Output mentions ESP_PARTITION" "ESP_PARTITION" "${output}"
-unset ENABLE_SECUREBOOT 2>/dev/null || true
-
-# ============================
-echo ""
-echo "=== Test: Multiple errors at once ==="
-clear_config
-set_valid_config
-unset TARGET_DISK
-export FILESYSTEM="zfs"
-export HOSTNAME="-bad"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "Multiple errors returns 1" "1" "${rc}"
-assert_contains "Multi: mentions TARGET_DISK" "TARGET_DISK" "${output}"
-assert_contains "Multi: mentions FILESYSTEM" "FILESYSTEM" "${output}"
-assert_contains "Multi: mentions HOSTNAME" "HOSTNAME" "${output}"
-
-# ============================
-echo ""
-echo "=== Test: DRY_RUN skips block device checks ==="
-clear_config
-set_valid_config
-export DRY_RUN=1
-export TARGET_DISK="/dev/nonexistent"
-
-rc=0
-output=$(validate_config) || rc=$?
-assert_eq "DRY_RUN=1 skips block device check" "0" "${rc}"
+echo "=== Wznowienie: rozmiar wymiany potrzebny tylko do jej utworzenia ==="
+checkpoint_reached() { [[ "$1" == "disks" ]]; }
+assert_eq "partycja już istnieje" "" "$(VMODE=resume _errors SWAP_TYPE=partition)"
+assert_contains "pliku jeszcze nie ma" "SWAP_SIZE_MIB" "$(VMODE=resume _errors SWAP_TYPE=file)"
+source "${LIB_DIR}/utils.sh"
 
 echo ""
 echo "=== void#27: the gate on entry points that skip the summary ==="
@@ -329,7 +131,7 @@ checkpoint_reached() { [[ "$1" == "users" ]]; }
 rc=0
 output=$(validate_config resume) || rc=$?
 assert_eq "resume mode accepts an inferred config once the users phase is done" "0" "${rc}"
-unset -f checkpoint_reached
+source "${LIB_DIR}/utils.sh"
 
 # The dangerous half must survive the relaxation, or the mode would be a hole
 # rather than a concession: these are the values that steer a destructive phase.
@@ -349,11 +151,11 @@ assert_eq "resume mode still rejects a stale TRIM opt-in" "1" "${rc}"
 
 clear_config
 set_valid_config
-export ENABLE_SNAPPER="yes" FILESYSTEM="ext4"
+export ENABLE_SNAPSHOTS="yes" FILESYSTEM="ext4"
 export USERNAME="" ROOT_PASSWORD_HASH="" USER_PASSWORD_HASH=""
 rc=0
 output=$(validate_config resume) || rc=$?
-assert_eq "resume mode still rejects snapper without btrfs" "1" "${rc}"
+assert_eq "resume mode still rejects snapshots without btrfs" "1" "${rc}"
 
 echo ""
 echo "=== …and the gate runs BEFORE anything touches the disk ==="
@@ -362,7 +164,7 @@ echo "=== …and the gate runs BEFORE anything touches the disk ==="
 # first two disk-touching steps of screen_progress so they leave a trace, then
 # check the trace. A mutation that drops validate_config_gate from progress.sh
 # turns the first assertion red.
-TRACE="${TMPDIR:-/tmp}/slackware-test-validate-trace.$$"
+TRACE="${T}/trace"
 
 _run_progress_with_stubs() {
     # Subshell: validate_config_gate dies via exit, and the positive case bails
@@ -372,7 +174,7 @@ _run_progress_with_stubs() {
 
         mount_filesystems()        { echo "mount" >> "${TRACE}"; return 0; }
         luks_open_for_resume()     { echo "luks" >> "${TRACE}"; return 0; }
-        _resume_target_has_system(){ return 1; }
+        resume_target_has_system(){ return 1; }
         mountpoint()               { return 1; }
         checkpoint_reached()       {
             [[ "${_TEST_USERS_DONE:-0}" == "1" && "$1" == "users" ]]
@@ -422,7 +224,7 @@ unset NON_INTERACTIVE MODE
 echo ""
 echo "=== Blockers found by review of this PR ==="
 
-# (1) LUKS_PARTITION is assigned by disk_plan_auto/disk_plan_dualboot, which run
+# (1) LUKS_PARTITION is assigned by disk_plan_auto, which runs
 # from disk_execute_plan — AFTER every caller of validate_config, the summary
 # screen included. Demanding it unconditionally rejected every fresh encrypted
 # install at the summary screen, with no way forward but hand-editing a file.
@@ -440,48 +242,6 @@ rc=0
 output=$(validate_config) || rc=$?
 assert_eq "…but an empty LUKS_PARTITION under a mapper root is still rejected" "1" "${rc}"
 assert_contains "…naming the field" "LUKS_PARTITION is empty" "${output}"
-
-# (2) The gate runs BEFORE the container is unlocked (unlocking prompts for a
-# passphrase and touches the disk), so /dev/mapper/<name> cannot exist yet.
-# Testing it with -b turned every dual-boot+LUKS resume into a dead end.
-clear_config
-set_valid_config
-export DRY_RUN=0
-export PARTITION_SCHEME="dual-boot" ESP_PARTITION="/dev/slackware-test-esp" ESP_REUSE="yes"
-export LUKS_ENABLED="yes" LUKS_PARTITION="/dev/slackware-test-luks"
-export ROOT_PARTITION="/dev/mapper/cryptroot"
-rc=0
-output=$(validate_config resume) || rc=$?
-assert_eq "the closed mapper node is not reported as a missing device" "" \
-    "$(grep -o "ROOT_PARTITION='/dev/mapper/cryptroot'" <<< "${output}" || true)"
-assert_contains "…the raw partition underneath is checked instead" "LUKS_PARTITION='/dev/slackware-test-luks'" "${output}"
-export DRY_RUN=1
-
-# (3) GPU_VENDOR has no inference path at all, so demanding it in resume mode
-# blocked exactly the recovery the gate is meant to protect. The gate
-# re-detects instead; without detect_gpu present it must not wedge either.
-clear_config
-set_valid_config
-export GPU_VENDOR=""
-rc=0
-output=$(validate_config resume) || rc=$?
-assert_eq "resume still asks for GPU_VENDOR while the desktop phase is ahead" "1" "${rc}"
-
-# validate_config_gate dies via exit, which would take THIS FILE down with it
-# and leave the run without a Results block — a failure that reads like a pass
-# if only the FAIL lines are scanned. So: subshell, and the stub reports back
-# through a file rather than a variable the subshell cannot export upwards.
-GPU_TRACE="${TMPDIR:-/tmp}/slackware-test-validate-gpu.$$"
-: > "${GPU_TRACE}"
-detect_gpu() { echo "called" >> "${GPU_TRACE}"; GPU_VENDOR="amd"; export GPU_VENDOR; return 0; }
-export NON_INTERACTIVE=1 MODE="resume"
-rc=0
-( validate_config_gate ) >/dev/null 2>&1 || rc=$?
-assert_eq "…so the gate re-detects it rather than dying" "0" "${rc}"
-assert_contains "…by calling detect_gpu" "called" "$(cat "${GPU_TRACE}")"
-rm -f "${GPU_TRACE}"
-unset -f detect_gpu
-unset NON_INTERACTIVE MODE
 
 echo ""
 echo "=== Relaxation keys on the phase, not on MODE ==="
@@ -509,7 +269,7 @@ assert_eq "resume after the users phase does not" "0" "${rc}"
 rc=0
 output=$(validate_config) || rc=$?
 assert_eq "full mode ignores checkpoints and demands the accounts" "1" "${rc}"
-unset -f checkpoint_reached
+source "${LIB_DIR}/utils.sh"
 
 echo ""
 echo "=== Both directions of the mode switch in the gate ==="
@@ -544,7 +304,7 @@ echo "=== The interactive half of the gate ==="
 # Everything above runs with NON_INTERACTIVE=1, so the msgbox -> wizard ->
 # re-validate branch was never executed once. It is the branch a person meets
 # mid-recovery, which makes it the worst one to leave unexercised.
-GATE_TRACE="${TMPDIR:-/tmp}/slackware-test-validate-gate.$$"
+GATE_TRACE="${T}/gate"
 
 _run_gate_interactive() {
     # $1 — answer to "open the wizard?" (0 = yes), $2 — does the wizard fix it?
@@ -556,8 +316,8 @@ _run_gate_interactive() {
         run_configuration_wizard() {
             echo "wizard" >> "${GATE_TRACE}"
             if [[ "${wizard_fixes}" == "1" ]]; then
-                FILESYSTEM="ext4"; KERNEL_TYPE="mainline"
-                export FILESYSTEM KERNEL_TYPE
+                FILESYSTEM="ext4"; SWAP_TYPE="zram"
+                export FILESYSTEM SWAP_TYPE
             fi
             return 0
         }
@@ -571,7 +331,7 @@ unset NON_INTERACTIVE
 # TWO errors on purpose: with a single-line list there is no difference
 # between real and literal newlines, so the rendering assertion below would
 # pass either way.
-export MODE="install" FILESYSTEM="reiserfs" KERNEL_TYPE="zen"
+export MODE="install" FILESYSTEM="reiserfs" SWAP_TYPE="zen"
 
 rc=0
 _run_gate_interactive 0 1 || rc=$?
@@ -608,27 +368,4 @@ rm -f "${GATE_TRACE}"
 unset MODE
 export NON_INTERACTIVE=1
 
-echo ""
-echo "=== Every required field is actually required ==="
-
-# The list is now built conditionally; without per-field assertions, deleting
-# entries from it passed the whole suite.
-for _field in TARGET_DISK FILESYSTEM TIMEZONE LOCALE KERNEL_TYPE GPU_VENDOR USERNAME; do
-    clear_config
-    set_valid_config
-    export "${_field}"=""
-    rc=0
-    output=$(validate_config) || rc=$?
-    assert_eq "full mode requires ${_field}" "1" "${rc}"
-done
-unset _field
-
-# Cleanup
-rm -f "${LOG_FILE}"
-
-echo ""
-echo "=== Results ==="
-echo "Passed: ${PASS}"
-echo "Failed: ${FAIL}"
-
-[[ ${FAIL} -eq 0 ]] && exit 0 || exit 1
+finish

@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# config.sh — Save/load configuration using ${VAR@Q} quoting
+# config.sh — Save, load and validate the configuration
 source "${LIB_DIR}/protection.sh"
 
-# config_save — Serialize all CONFIG_VARS to a sourceable bash file
+# config_save — Write all CONFIG_VARS as VARIABLE='value' lines
 config_save() {
     local file="${1:-${CONFIG_FILE}}"
     local dir
     dir="$(dirname "${file}")"
     mkdir -p "${dir}"
 
-    # Restrict permissions — file contains password hashes
+    # The file contains password hashes. umask covers a new file, chmod one that
+    # is already there.
     (
         umask 077
+        : >> "${file}"
+        chmod 600 "${file}"
         {
             echo "#!/usr/bin/env bash"
             echo "# Slackware TUI Installer configuration"
@@ -32,7 +35,85 @@ config_save() {
     einfo "Configuration saved to ${file}"
 }
 
+# _is_config_var — is this a name the installer knows?
+_is_config_var() {
+    local known
+    for known in "${CONFIG_VARS[@]}"; do
+        if [[ "$1" == "${known}" ]]; then return 0; fi
+    done
+    return 1
+}
+
+# _config_unquote — Read one shell-quoted value WITHOUT executing anything
+# Usage: _config_unquote <variable to set> <text after the "=">
+#
+# config_load used to filter variable NAMES and then `source` the file, so a
+# preset with HOSTNAME="$(...)" ran its command as root (void#40, gentoo#9).
+# Accepted is what ${VAR@Q} produces ('...', \', $'...') plus what a person
+# writes by hand: "..." and a bare word, both without anything the shell would
+# expand. Everything else is an error, not a guess.
+_config_unquote() {
+    local -n _out="$1"
+    local rest="$2" piece="" ch oct
+    _out=""
+
+    # Regexes in variables: quoting rules inside [[ =~ ]] are a trap of their own.
+    local re_single="^'([^']*)'"
+    local re_double='^"([^"$`\\]*)"'
+    local re_bare='^[]A-Za-z0-9_./:@,+=%^{}~[-]+'
+    local re_octal='^\\([0-7]{1,3})'
+    local re_hex='^\\x([0-9A-Fa-f]{1,2})'
+
+    while [[ -n "${rest}" ]]; do
+        if [[ "${rest}" =~ ${re_single} || "${rest}" =~ ${re_double} ]]; then
+            _out+="${BASH_REMATCH[1]}"
+            rest="${rest:${#BASH_REMATCH[0]}}"
+        elif [[ "${rest}" == "\\'"* ]]; then
+            _out+="'"
+            rest="${rest:2}"
+        elif [[ "${rest}" == "\$'"* ]]; then
+            rest="${rest:2}"
+            while [[ "${rest}" != "'"* ]]; do
+                [[ -n "${rest}" ]] || return 1    # no closing quote
+                if [[ "${rest}" =~ ${re_octal} ]]; then
+                    piece="${BASH_REMATCH[0]}"
+                    printf -v oct '%03o' "$(( 8#${BASH_REMATCH[1]} & 255 ))"
+                    printf -v ch '%b' "\\0${oct}"
+                elif [[ "${rest}" =~ ${re_hex} ]]; then
+                    piece="${BASH_REMATCH[0]}"
+                    printf -v ch '%b' "${piece}"
+                elif [[ "${rest}" == \\* ]]; then
+                    piece="${rest:0:2}"
+                    case "${piece}" in
+                        \\\\|\\\'|\\\"|\\\?) ch="${piece:1}" ;;
+                        \\a|\\b|\\e|\\E|\\f|\\n|\\r|\\t|\\v) printf -v ch '%b' "${piece}" ;;
+                        *) return 1 ;;
+                    esac
+                else
+                    piece="${rest%%[\\\']*}"
+                    ch="${piece}"
+                fi
+                _out+="${ch}"
+                rest="${rest:${#piece}}"
+            done
+            rest="${rest:1}"
+        elif [[ "${rest}" =~ ${re_bare} ]]; then
+            _out+="${BASH_REMATCH[0]}"
+            rest="${rest:${#BASH_REMATCH[0]}}"
+        elif [[ "${rest}" =~ ^[[:space:]]+(#.*)?$ ]]; then
+            break    # trailing blanks or a comment
+        else
+            return 1
+        fi
+    done
+    return 0
+}
+
 # config_load — Load configuration from file
+#
+# All or nothing: the file is read in full first, and a line that cannot be read
+# rejects it. Skipping the line instead would install with a default the user
+# never saw — on a file that decides which disk gets wiped.
 config_load() {
     local file="${1:-${CONFIG_FILE}}"
 
@@ -41,44 +122,45 @@ config_load() {
         return 1
     fi
 
-    # Build a filtered file with only known CONFIG_VARS assignments
-    local safe_file
-    safe_file=$(mktemp "${TMPDIR:-/tmp}/slackware-config-safe.XXXXXX")
-
-    local line_num=0
-    while IFS= read -r line; do
+    local -A loaded=()
+    local line name value line_num=0 bad=0
+    while IFS= read -r line || [[ -n "${line}" ]]; do
         (( line_num++ )) || true
-        # Pass through comments and empty lines
-        if [[ "${line}" =~ ^[[:space:]]*# ]] || [[ "${line}" =~ ^[[:space:]]*$ ]] || [[ "${line}" =~ ^#! ]]; then
-            echo "${line}" >> "${safe_file}"
+        line="${line%$'\r'}"
+        [[ "${line}" =~ ^[[:space:]]*(#.*)?$ ]] && continue
+
+        if [[ ! "${line}" =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            eerror "${file}:${line_num}: not a VARIABLE='value' line"
+            bad=1
             continue
         fi
+        name="${BASH_REMATCH[1]}"
+        value="${BASH_REMATCH[2]}"
 
-        # Must be a known variable assignment
-        local var_name
-        var_name="${line%%=*}"
-        var_name="${var_name%%[[:space:]]*}"
-
-        local found=0
-        local known_var
-        for known_var in "${CONFIG_VARS[@]}"; do
-            if [[ "${var_name}" == "${known_var}" ]]; then
-                found=1
-                break
-            fi
-        done
-
-        if [[ ${found} -eq 0 ]]; then
-            ewarn "Unknown variable at line ${line_num}: ${var_name} (skipping)"
+        if ! _is_config_var "${name}"; then
+            ewarn "Unknown variable at line ${line_num}: ${name} (skipping)"
             continue
         fi
-        echo "${line}" >> "${safe_file}"
+        # The value itself stays out of the log: it may be a password hash.
+        if ! _config_unquote value "${value}"; then
+            eerror "${file}:${line_num}: ${name} is not a plain value (commands and variables are not allowed)"
+            bad=1
+            continue
+        fi
+        loaded["${name}"]="${value}"
     done < "${file}"
 
-    # Source the filtered file (only known variables)
-    # shellcheck disable=SC1090
-    source "${safe_file}"
-    rm -f "${safe_file}"
+    if [[ ${bad} -ne 0 ]]; then
+        eerror "Configuration NOT loaded from ${file}"
+        return 1
+    fi
+
+    for name in "${!loaded[@]}"; do
+        printf -v "${name}" '%s' "${loaded[${name}]}"
+        # Intentional indirect export of the variable *named* by ${name}.
+        # shellcheck disable=SC2163
+        export "${name}"
+    done
 
     # A btrfs config that never set a layout (a hand-written preset, or one saved
     # after the preset skip jumped over the filesystem screen) would otherwise
@@ -95,52 +177,35 @@ config_load() {
     einfo "Configuration loaded from ${file}"
 }
 
-# config_get — Get a config variable value (for external scripts)
-config_get() {
-    local var="$1"
-    echo "${!var:-}"
-}
+# _validate_subvolumes — Print what is wrong with BTRFS_SUBVOLUMES, one per line
+_validate_subvolumes() {
+    local layout="$1"
+    [[ -n "${layout}" ]] || return 0    # explicitly no subvolumes
 
-# config_set — Set a config variable
-config_set() {
-    local var="$1" value="$2"
-
-    # Validate variable name is in CONFIG_VARS
-    local found=0
-    local known_var
-    for known_var in "${CONFIG_VARS[@]}"; do
-        if [[ "${var}" == "${known_var}" ]]; then
-            found=1
-            break
-        fi
-    done
-
-    if [[ ${found} -eq 0 ]]; then
-        ewarn "Setting unknown config variable: ${var}"
+    local -a parts
+    IFS=':' read -ra parts <<< "${layout}"
+    if (( ${#parts[@]} % 2 != 0 )); then
+        echo "BTRFS_SUBVOLUMES='${layout}' — must be name:mountpoint pairs"
+        return 0
     fi
 
-    printf -v "${var}" '%s' "${value}"
-    # Intentional indirect export of the variable *named* by ${var}.
-    # shellcheck disable=SC2163
-    export "${var}"
-}
-
-# config_dump — Print current configuration to stdout
-config_dump() {
-    local var
-    for var in "${CONFIG_VARS[@]}"; do
-        if [[ -n "${!var+x}" ]]; then
-            echo "${var}=${!var@Q}"
+    local i root_ok=0
+    for (( i = 0; i < ${#parts[@]}; i += 2 )); do
+        local name="${parts[i]}" mpoint="${parts[i+1]}"
+        if [[ ! "${name}" =~ ^[A-Za-z0-9@_.-]+$ || ! "${mpoint}" =~ ^/[A-Za-z0-9_./-]*$ ]]; then
+            echo "BTRFS_SUBVOLUMES: '${name}:${mpoint}' — bad name or mount point"
         fi
+        if [[ "${name}" == "@" && "${mpoint}" == "/" ]]; then root_ok=1; fi
+        case "${mpoint%/}" in
+            /var|/var/lib|/var/lib/pkgtools|/var/lib/pkgtools/*)
+                # The package database has to roll back together with /, or the
+                # system claims packages that are not the ones on the disk.
+                echo "BTRFS_SUBVOLUMES: ${mpoint} cannot be a separate subvolume (the package database lives there)" ;;
+        esac
     done
-}
-
-# config_diff — Compare two config files, showing differences
-config_diff() {
-    local file1="$1" file2="$2"
-    diff --unified=0 \
-        <(sort "${file1}" | grep -v '^#' | grep -v '^$') \
-        <(sort "${file2}" | grep -v '^#' | grep -v '^$') || true
+    if [[ ${root_ok} -eq 0 ]]; then
+        echo "BTRFS_SUBVOLUMES='${layout}' — the root has to be @:/"
+    fi
 }
 
 # validate_config — Check configuration consistency before installation
@@ -149,8 +214,8 @@ config_diff() {
 # _validate_phase_pending — is the phase that consumes a field still ahead?
 #
 # In "full" mode every phase is ahead by definition. In "resume" mode the
-# answer comes from the checkpoints, which _recover_resume_data() has already
-# copied into CHECKPOINT_DIR by the time the gate runs (lib/utils.sh) — so a
+# answer comes from the checkpoints, which _copy_resume_data() has already
+# copied into CHECKPOINT_DIR by the time the gate runs (lib/resume.sh) — so a
 # field whose phase is done is not demanded. Unknown state answers "pending",
 # which is the strict side.
 _validate_phase_pending() {
@@ -167,31 +232,19 @@ _validate_phase_pending() {
 #          expected to be complete.
 #   resume a field is demanded only while the phase that consumes it is still
 #          ahead. An inferred --resume config cannot recover USERNAME or the
-#          password hashes (nothing readable stores them) and never sets
-#          GPU_VENDOR at all — there is no _infer_* for it, because the value
-#          comes from detect_gpu(), which only the wizard runs. Demanding those
-#          would turn every inferred resume into a full wizard run, i.e. break
-#          the recovery path this gate exists to protect. Keying on the
+#          password hashes (nothing readable stores them); demanding those would
+#          turn every inferred resume into a full wizard run. Keying on the
 #          checkpoint rather than on "MODE=resume" also closes the opposite
 #          hole: a resume that crashed BEFORE the users phase still has to
 #          carry account fields, or it would install a system nobody can log
-#          into. Every other check applies in both modes: enums, formats,
-#          block devices and cross-field consistency are what actually stand
-#          between a hand-edited value and a destructive phase.
+#          into. Every other check applies in both modes.
 validate_config() {
     local mode="${1:-full}"
     local -a errors=()
 
     # --- Required variables (must be non-empty) ---
-    # NOTE: HOSTNAME is also a variable bash sets itself, so its emptiness
-    # check can never fire. Left in place deliberately — removing it would
-    # imply the field is optional; the real bug is that _infer_from_hostname()
-    # bails on the same shell variable and never reads the target's
-    # /etc/hostname. Tracked separately.
     local -a required=(TARGET_DISK FILESYSTEM)
     _validate_phase_pending "${mode}" "system_config" && required+=(HOSTNAME TIMEZONE LOCALE)
-    _validate_phase_pending "${mode}" "kernel"        && required+=(KERNEL_TYPE)
-    _validate_phase_pending "${mode}" "desktop"       && required+=(GPU_VENDOR)
     _validate_phase_pending "${mode}" "users"         && required+=("${ACCOUNT_VARS[@]}")
     local var
     for var in "${required[@]}"; do
@@ -201,9 +254,10 @@ validate_config() {
     done
 
     # --- Enum validation (only check if non-empty) ---
-    if [[ -n "${PARTITION_SCHEME:-}" ]] && \
-       [[ "${PARTITION_SCHEME}" != "auto" && "${PARTITION_SCHEME}" != "dual-boot" && "${PARTITION_SCHEME}" != "manual" ]]; then
-        errors+=("PARTITION_SCHEME='${PARTITION_SCHEME}' — must be auto, dual-boot, or manual")
+    # Anything but the whole disk is refused here, before the first write: a
+    # preset asking for dual-boot must never end up as "wipe it all".
+    if [[ "${PARTITION_SCHEME:-auto}" != "auto" ]]; then
+        errors+=("PARTITION_SCHEME='${PARTITION_SCHEME}' — only auto (the whole disk) is supported")
     fi
 
     if [[ -n "${FILESYSTEM:-}" ]] && \
@@ -216,42 +270,38 @@ validate_config() {
         errors+=("SWAP_TYPE='${SWAP_TYPE}' — must be zram, partition, file, or none")
     fi
 
-    if [[ -n "${KERNEL_TYPE:-}" ]] && \
-       [[ "${KERNEL_TYPE}" != "mainline" && "${KERNEL_TYPE}" != "lts" && "${KERNEL_TYPE}" != "surface-patched" ]]; then
-        errors+=("KERNEL_TYPE='${KERNEL_TYPE}' — must be mainline, lts, or surface-patched")
+    if [[ "${PACKAGE_SET:-full}" != "full" && "${PACKAGE_SET:-full}" != "minimal" ]]; then
+        errors+=("PACKAGE_SET='${PACKAGE_SET}' — must be full or minimal (minimal is for tests)")
     fi
 
-    if [[ "${ENABLE_SECUREBOOT:-no}" == "yes" && -z "${ESP_PARTITION:-}" ]]; then
-        errors+=("ENABLE_SECUREBOOT=yes requires ESP_PARTITION to be set")
+    for var in ENABLE_SNAPSHOTS ENABLE_MANGO ENABLE_NIRI LUKS_ENABLED LUKS_ALLOW_DISCARDS; do
+        if [[ "${!var:-no}" != "no" && "${!var:-no}" != "yes" ]]; then
+            errors+=("${var}='${!var}' — must be yes or no")
+        fi
+    done
+
+    # --- btrfs layout and snapshots ---
+    # An unset layout is fine: config_load fills in the default.
+    local layout="${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}"
+    if [[ "${FILESYSTEM:-}" == "btrfs" ]]; then
+        local problem
+        while IFS= read -r problem; do
+            [[ -n "${problem}" ]] && errors+=("${problem}")
+        done < <(_validate_subvolumes "${layout}")
     fi
 
-    if [[ "${ENABLE_SNAPPER:-no}" != "no" && "${ENABLE_SNAPPER:-no}" != "yes" ]]; then
-        errors+=("ENABLE_SNAPPER='${ENABLE_SNAPPER}' — must be yes or no")
+    if [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]]; then
+        if [[ "${FILESYSTEM:-}" != "btrfs" ]]; then
+            errors+=("ENABLE_SNAPSHOTS=yes requires FILESYSTEM=btrfs (got '${FILESYSTEM:-unset}')")
+        elif [[ "${layout}" != *"@snapshots:"* ]]; then
+            errors+=("ENABLE_SNAPSHOTS=yes requires a @snapshots subvolume in BTRFS_SUBVOLUMES")
+        elif [[ "${SWAP_TYPE:-}" == "file" ]]; then
+            # btrfs refuses to snapshot a subvolume holding an active swap file.
+            errors+=("SWAP_TYPE=file does not work with snapshots — choose zram, a partition or none")
+        fi
     fi
 
-    if [[ "${ENABLE_SNAPPER:-no}" == "yes" && "${FILESYSTEM:-}" != "btrfs" ]]; then
-        errors+=("ENABLE_SNAPPER=yes requires FILESYSTEM=btrfs (got '${FILESYSTEM:-unset}')")
-    fi
-
-    # /.snapshots has to be its own subvolume (see _screen_snapshots_prompt).
-    # An unset layout is fine: config_load fills in the default, which has it.
-    if [[ "${ENABLE_SNAPPER:-no}" == "yes" && "${FILESYSTEM:-}" == "btrfs" ]] && \
-       [[ "${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}" != *"@snapshots"* ]]; then
-        errors+=("ENABLE_SNAPPER=yes requires a @snapshots subvolume in BTRFS_SUBVOLUMES")
-    fi
-
-    if [[ "${WAYLAND_ONLY:-no}" != "no" && "${WAYLAND_ONLY:-no}" != "yes" ]]; then
-        errors+=("WAYLAND_ONLY='${WAYLAND_ONLY}' — must be yes or no")
-    fi
-
-    if [[ "${LUKS_ENABLED:-no}" != "no" && "${LUKS_ENABLED:-no}" != "yes" ]]; then
-        errors+=("LUKS_ENABLED='${LUKS_ENABLED}' — must be yes or no")
-    fi
-
-    if [[ "${LUKS_ALLOW_DISCARDS:-no}" != "no" && "${LUKS_ALLOW_DISCARDS:-no}" != "yes" ]]; then
-        errors+=("LUKS_ALLOW_DISCARDS='${LUKS_ALLOW_DISCARDS}' — must be yes or no")
-    fi
-
+    # --- LUKS ---
     # A stale yes from a preset would otherwise sit in the config claiming a
     # security trade-off that nothing acts on — the option only has meaning
     # for a container this installer opens.
@@ -260,39 +310,20 @@ validate_config() {
     fi
 
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
-        # ROOT_PARTITION is the mapper device once LUKS is planned; the raw
-        # partition must still be recorded, otherwise crypttab and the GRUB
-        # cmdline have no UUID to point at.
-        #
-        # But it is disk_plan_auto/disk_plan_dualboot that assign it, and those
-        # run from disk_execute_plan — i.e. AFTER this gate on every path,
-        # including the summary screen. Demanding it unconditionally rejected
-        # every fresh LUKS install at the summary, with no way forward but
-        # editing the config by hand. So the check keys on the state that
-        # proves the plan already ran: ROOT_PARTITION pointing at a mapper
-        # node. Then an empty LUKS_PARTITION is a real defect.
-        if [[ -z "${LUKS_PARTITION:-}" ]] && [[ "${PARTITION_SCHEME:-}" != "manual" ]] && \
-           [[ "${ROOT_PARTITION:-}" == /dev/mapper/* ]]; then
+        # disk_plan_auto assigns LUKS_PARTITION and runs AFTER this gate on every
+        # path, so an empty value is normal before it. ROOT_PARTITION pointing at
+        # a mapper node proves the plan already ran; then an empty one is a real
+        # defect: crypttab and the GRUB cmdline have no UUID to point at.
+        if [[ -z "${LUKS_PARTITION:-}" && "${ROOT_PARTITION:-}" == /dev/mapper/* ]]; then
             errors+=("LUKS_ENABLED=yes and root is ${ROOT_PARTITION}, but LUKS_PARTITION is empty")
         fi
-        if [[ "${PARTITION_SCHEME:-}" == "manual" ]]; then
-            errors+=("LUKS is not supported with manual partitioning — set up the container yourself and choose 'no'")
+        # Memory pages, keys included, would land on the disk in the clear.
+        if [[ "${SWAP_TYPE:-}" == "partition" ]]; then
+            errors+=("SWAP_TYPE=partition is not encrypted — with LUKS choose zram, a swap file or none")
         fi
-    fi
-
-    if [[ -n "${DESKTOP_TYPE:-}" ]] && \
-       [[ "${DESKTOP_TYPE}" != "kde" && "${DESKTOP_TYPE}" != "gnome" ]]; then
-        errors+=("DESKTOP_TYPE='${DESKTOP_TYPE}' — must be kde or gnome")
-    fi
-
-    if [[ -n "${GPU_VENDOR:-}" ]] && \
-       [[ "${GPU_VENDOR}" != "nvidia" && "${GPU_VENDOR}" != "amd" && "${GPU_VENDOR}" != "intel" && "${GPU_VENDOR}" != "none" && "${GPU_VENDOR}" != "unknown" ]]; then
-        errors+=("GPU_VENDOR='${GPU_VENDOR}' — must be nvidia, amd, intel, none, or unknown")
-    fi
-
-    if [[ -n "${NOCTALIA_COMPOSITOR:-}" ]] && \
-       [[ "${NOCTALIA_COMPOSITOR}" != "Hyprland" && "${NOCTALIA_COMPOSITOR}" != "niri" && "${NOCTALIA_COMPOSITOR}" != "sway" ]]; then
-        errors+=("NOCTALIA_COMPOSITOR='${NOCTALIA_COMPOSITOR}' — must be Hyprland, niri, or sway")
+        if ! is_dm_name "${LUKS_NAME:-cryptroot}"; then
+            errors+=("LUKS_NAME='${LUKS_NAME}' — only letters, digits, underscore and hyphen")
+        fi
     fi
 
     # --- Format validation ---
@@ -302,83 +333,58 @@ validate_config() {
         errors+=("HOSTNAME='${HOSTNAME}' — invalid (RFC 1123: alphanumeric + hyphens, 1-63 chars)")
     fi
 
+    # The same rule useradd applies; the name also becomes a path under /home.
+    if [[ -n "${USERNAME:-}" ]] && \
+       [[ ! "${USERNAME}" =~ ^[a-z_][a-z0-9_-]{0,31}$ || "${USERNAME}" == "root" ]]; then
+        errors+=("USERNAME='${USERNAME}' — lowercase letters, digits, underscore and hyphen, not root")
+    fi
+
     # A colon separates /etc/passwd fields, so useradd rejects it
     if [[ "${USER_FULLNAME:-}" == *[:$'\n']* ]]; then
         errors+=("USER_FULLNAME — cannot contain a colon or a line break")
     fi
 
-    # Locale: xx_XX.UTF-8
-    # A console font name is used as a GLOB (compgen -G) and as a sed replacement
-    # in system_set_console_font. Catching it here means a bad value from a
-    # hand-edited preset or an inferred --resume config fails the pre-flight gate
-    # instead of silently doing nothing halfway through the chroot.
-    if [[ -n "${CONSOLE_FONT:-}" ]] && \
-       [[ ! "${CONSOLE_FONT}" =~ ^[A-Za-z0-9._-]+$ ]]; then
-        errors+=("CONSOLE_FONT='${CONSOLE_FONT}' — only letters, digits, dot, underscore and hyphen")
-    fi
-
     if [[ -n "${LOCALE:-}" ]] && \
-       [[ ! "${LOCALE}" =~ ^[a-z]{2}_[A-Z]{2}\.UTF-8$ ]]; then
+       [[ ! "${LOCALE}" =~ ^[a-z]{2,3}_[A-Z]{2}\.UTF-8$ ]]; then
         errors+=("LOCALE='${LOCALE}' — must match xx_XX.UTF-8 format")
     fi
 
-    # Mirror must be https:// — the ROOTFS is authenticated only by a checksum
-    # file fetched from the same mirror, so plain http is a MITM hole. http://
-    # is auto-upgraded by slackware_mirror() at runtime; any other scheme is fatal.
-    if [[ -n "${MIRROR_URL:-}" ]] && \
-       [[ ! "${MIRROR_URL}" =~ ^https?:// ]]; then
-        errors+=("MIRROR_URL='${MIRROR_URL}' — must be an http(s):// URL (https strongly preferred)")
+    if [[ -n "${KEYMAP:-}" && ! "${KEYMAP}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
+        errors+=("KEYMAP='${KEYMAP}' — only letters, digits, dot, underscore and hyphen")
+    fi
+
+    if [[ -n "${TIMEZONE:-}" ]] && \
+       [[ ! "${TIMEZONE}" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then
+        errors+=("TIMEZONE='${TIMEZONE}' — must look like Europe/Warsaw")
+    fi
+
+    # http:// is upgraded by slackware_mirror() at runtime; anything else is fatal.
+    if [[ -n "${MIRROR_URL:-}" && ! "${MIRROR_URL}" =~ ^https?://[^[:space:]]+$ ]]; then
+        errors+=("MIRROR_URL='${MIRROR_URL}' — must be an http(s):// URL")
+    fi
+
+    # The size is used once: by the disks phase for a partition, by the swap
+    # phase for a file. An inferred --resume config past that point has none.
+    local size_phase=""
+    case "${SWAP_TYPE:-}" in
+        partition) size_phase="disks" ;;
+        file)      size_phase="swap" ;;
+    esac
+    if [[ -n "${size_phase}" && ! "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]*$ ]] && \
+       _validate_phase_pending "${mode}" "${size_phase}"; then
+        errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB > 0")
     fi
 
     # --- Block device checks (skip in DRY_RUN) ---
-    if [[ "${DRY_RUN:-0}" != "1" ]]; then
-        if [[ -n "${TARGET_DISK:-}" && "${PARTITION_SCHEME:-auto}" != "manual" ]] && \
-           [[ ! -b "${TARGET_DISK}" ]]; then
+    if [[ "${DRY_RUN:-0}" != "1" && -n "${TARGET_DISK:-}" ]]; then
+        if [[ ! -b "${TARGET_DISK}" ]]; then
             errors+=("TARGET_DISK='${TARGET_DISK}' — block device does not exist")
-        fi
-
-        if [[ "${PARTITION_SCHEME:-}" == "dual-boot" && "${ESP_REUSE:-no}" == "yes" ]] && \
-           [[ -n "${ESP_PARTITION:-}" && ! -b "${ESP_PARTITION}" ]]; then
-            errors+=("ESP_PARTITION='${ESP_PARTITION}' — block device does not exist")
-        fi
-
-        # An encrypted root is /dev/mapper/<name>, and that node does not
-        # exist until screen_progress opens the container — which happens
-        # AFTER this gate, on purpose (unlocking prompts for a passphrase and
-        # touches the disk; validation comes first). So a missing mapper node
-        # is not a configuration error here. The raw partition underneath is,
-        # and it exists regardless of the container's state — so a typo in a
-        # hand-edited preset is still caught, just on the field that can
-        # actually be checked at this point.
-        if [[ "${PARTITION_SCHEME:-}" == "dual-boot" ]]; then
-            if [[ "${LUKS_ENABLED:-no}" == "yes" && "${ROOT_PARTITION:-}" == /dev/mapper/* ]]; then
-                if [[ -n "${LUKS_PARTITION:-}" && ! -b "${LUKS_PARTITION}" ]]; then
-                    errors+=("LUKS_PARTITION='${LUKS_PARTITION}' — block device does not exist")
-                fi
-            elif [[ -n "${ROOT_PARTITION:-}" && ! -b "${ROOT_PARTITION}" ]]; then
-                errors+=("ROOT_PARTITION='${ROOT_PARTITION}' — block device does not exist")
+        elif [[ "${PACKAGE_SET:-full}" == "full" ]]; then
+            local bytes
+            bytes=$(disk_size_bytes "${TARGET_DISK}")
+            if [[ "${bytes}" =~ ^[0-9]+$ ]] && (( bytes < MIN_DISK_BYTES )); then
+                errors+=("TARGET_DISK='${TARGET_DISK}' — $(( bytes / 1000000000 )) GB is too small, the full package set needs $(( MIN_DISK_BYTES / 1000000000 )) GB")
             fi
-        fi
-    fi
-
-    # --- Cross-field logic ---
-    if [[ "${SWAP_TYPE:-}" == "file" ]] && \
-       [[ -z "${SWAP_SIZE_MIB:-}" || "${SWAP_SIZE_MIB:-0}" -le 0 ]]; then
-        errors+=("SWAP_TYPE=file requires SWAP_SIZE_MIB > 0")
-    fi
-
-    if [[ "${PARTITION_SCHEME:-}" == "dual-boot" ]] && \
-       [[ -z "${ESP_PARTITION:-}" ]]; then
-        errors+=("PARTITION_SCHEME=dual-boot requires ESP_PARTITION to be set")
-    fi
-
-    if [[ -n "${SHRINK_PARTITION:-}" ]]; then
-        if [[ -n "${SHRINK_PARTITION_FSTYPE:-}" ]] && \
-           [[ "${SHRINK_PARTITION_FSTYPE}" != "ntfs" && "${SHRINK_PARTITION_FSTYPE}" != "ext4" && "${SHRINK_PARTITION_FSTYPE}" != "btrfs" ]]; then
-            errors+=("SHRINK_PARTITION_FSTYPE='${SHRINK_PARTITION_FSTYPE}' — must be ntfs, ext4, or btrfs")
-        fi
-        if [[ -z "${SHRINK_NEW_SIZE_MIB:-}" || "${SHRINK_NEW_SIZE_MIB:-0}" -le 0 ]]; then
-            errors+=("SHRINK_PARTITION set requires SHRINK_NEW_SIZE_MIB > 0")
         fi
     fi
 
@@ -416,17 +422,6 @@ validate_config() {
 validate_config_gate() {
     local mode="full"
     [[ "${MODE:-}" == "resume" ]] && mode="resume"
-
-    # GPU_VENDOR has no _infer_* counterpart — the value comes from
-    # detect_gpu(), which only the wizard runs (via tui/hw_detect.sh). An
-    # inferred --resume config therefore arrives without it, and the desktop
-    # phase genuinely needs it. Re-detecting is the right answer rather than
-    # the strict one: it is the same machine as the first attempt, and
-    # detect_gpu only reads lspci/sysfs — it touches nothing.
-    if [[ "${mode}" == "resume" && -z "${GPU_VENDOR:-}" ]] && \
-       declare -F detect_gpu >/dev/null; then
-        detect_gpu || true
-    fi
 
     local errors
     errors=$(validate_config "${mode}") && return 0
