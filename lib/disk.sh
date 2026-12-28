@@ -339,6 +339,22 @@ luks_ensure_keyfile() {
     _SLACKWARE_SECRET_STDIN="${_LUKS_PASSPHRASE}" try_must "Adding the key to the LUKS container" \
         bash -c 'printf "%s" "${_SLACKWARE_SECRET_STDIN}" | cryptsetup luksAddKey --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - "$1" "$2"' \
         -- "${part}" "${key}"
+    _luks_prefer_key "${part}" "${key}"
+}
+
+# _luks_prefer_key <partition> <key file> — Try the slot of the key first
+#
+# The initrd gives no slot number, so cryptsetup would run the slow derivation of
+# the passphrase on the key and fail before it got to the right slot: seconds and
+# Argon2id's memory at every start. LUKS1 has no priorities. Not worth a stop.
+_luks_prefer_key() {
+    local slot
+    cryptsetup isLuks --type luks2 "$1" 2>/dev/null || return 0
+    slot=$( (LC_ALL=C cryptsetup open --test-passphrase --verbose --key-file "$2" "$1" 2>&1 || true) | \
+        sed -n 's/^Key slot \([0-9][0-9]*\) unlocked.*/\1/p')
+    if [[ -z "${slot}" ]] || ! cryptsetup config --priority prefer --key-slot "${slot}" "$1" 2>/dev/null; then
+        ewarn "Could not mark the key slot as preferred - the system starts, only a little slower"
+    fi
 }
 
 # luks_open_for_resume [question] — Open the container outside the planning path.

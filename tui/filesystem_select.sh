@@ -119,18 +119,6 @@ this is the way back when an upgrade goes wrong." "${default}"; then
 
 # _screen_luks_prompt — Offer encryption of the root partition.
 _screen_luks_prompt() {
-    if [[ "${DRY_RUN:-0}" != "1" ]] && ! command -v cryptsetup >/dev/null 2>&1; then
-        # Said out loud: a preset may have asked for encryption.
-        dialog_msgbox "Encryption Not Available" \
-            "This live medium has no 'cryptsetup', so the disk\n\
-will NOT be encrypted.\n\n\
-To encrypt it, install cryptsetup and come back to this screen." || return 1
-        LUKS_ENABLED="no"
-        export LUKS_ENABLED
-        _luks_discards_off
-        return 0
-    fi
-
     local default=""
     [[ "${LUKS_ENABLED:-yes}" == "no" ]] && default="defaultno"
 
@@ -143,6 +131,18 @@ Everything except the EFI partition is encrypted. You type\n\
 a passphrase at every boot, before the system starts.\n\n\
 There is NO recovery if the passphrase is lost." "${default}" || answer=$?
     [[ ${answer} -gt 1 ]] && return 1
+
+    if [[ ${answer} -eq 0 && "${DRY_RUN:-0}" != "1" ]] && ! command -v cryptsetup >/dev/null 2>&1; then
+        # Look again afterwards: "skip this step" also ends with 0
+        install_live_tools cryptsetup || true
+        if ! command -v cryptsetup >/dev/null 2>&1; then
+            dialog_msgbox "Encryption Not Available" \
+                "This live medium has no 'cryptsetup', so the disk\n\
+will NOT be encrypted.\n\n\
+To encrypt it, install cryptsetup and come back to this screen." || return 1
+            answer=1
+        fi
+    fi
 
     if [[ ${answer} -eq 0 ]]; then
         LUKS_ENABLED="yes"

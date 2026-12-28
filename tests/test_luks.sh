@@ -311,6 +311,22 @@ rc=0; _screen_luks_prompt >/dev/null 2>&1 || rc=$?
 assert_eq "Esc goes back" "1" "${rc}"
 assert_eq "…and does not switch encryption off" "yes" "${LUKS_ENABLED}"
 
+# Live medium without cryptsetup: the installer can install it, so it does
+# _bez_programu <answer: 0 yes, 1 no> <does it appear: yes|no> — LUKS_ENABLED, installed, window
+_bez_programu() {
+    ( DRY_RUN=0 LUKS_ENABLED=yes TARGET_DISK="" ODP="$1" PO="$2"; rm -f "${T}/jest" "${T}/inst" "${T}/okno"
+      dialog_yesno() { return "${ODP}"; }
+      _screen_luks_discards_prompt() { :; }
+      dialog_msgbox() { echo okno > "${T}/okno"; }
+      command() { [[ "$*" != "-v cryptsetup" || -e "${T}/jest" ]] || return 1; builtin command "$@"; }
+      install_live_tools() { echo "$1" > "${T}/inst"; if [[ "${PO}" == yes ]]; then touch "${T}/jest"; fi; }
+      _screen_luks_prompt >/dev/null 2>&1
+      echo "${LUKS_ENABLED} $(cat "${T}/inst" "${T}/okno" 2>/dev/null | paste -sd' ' -)" )
+}
+assert_eq "no cryptsetup, encryption wanted: installed and used" "yes cryptsetup" "$(_bez_programu 0 yes)"
+assert_eq "…it did not appear (refused or skipped): off, and said so" "no cryptsetup okno" "$(_bez_programu 0 no)"
+assert_eq "…encryption not wanted: nothing is installed" "no " "$(_bez_programu 1 no)"
+
 _restore_fn dialog_yesno
 _restore_fn luks_prompt_passphrase
 PARTITION_SCHEME="auto"

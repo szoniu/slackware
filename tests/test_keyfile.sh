@@ -22,7 +22,8 @@ _pasuje() { local s; for s in "${ATRAPA}"/haslo "${ATRAPA}"/slot.*; do [[ -f "$s
 case "$1" in
     status) echo "  device:  $(cat "${ATRAPA}/pod" 2>/dev/null)" ;;
     open)   if [[ "${klucz}" == - ]]; then cat > "${ATRAPA}/wejscie"; else _czytaj "${klucz}" > "${ATRAPA}/wejscie"; fi
-            _pasuje "${ATRAPA}/wejscie" ;;
+            _pasuje "${ATRAPA}/wejscie" && if [[ "$*" == *--verbose* ]]; then echo "Key slot 1 unlocked."; echo "Command successful."; fi ;;
+    isLuks) [[ ! -e "${ATRAPA}/luks1" ]] ;;
     luksAddKey) cat > "${ATRAPA}/wejscie"; _pasuje "${ATRAPA}/wejscie" || exit 2
             _czytaj "${@: -1}" > "${ATRAPA}/slot.$(command ls "${ATRAPA}" | wc -l)" ;;
 esac
@@ -53,6 +54,11 @@ assert_not_contains "hasła nie ma w argumentach" "${HASLO}" "$(cat "${ATRAPA}/a
 assert_not_contains "…ani w logu" "${HASLO}" "$(cat "${LOG_FILE}" "${T}/wy")"
 assert_not_contains "żadna ścieżka klucza nie prowadzi do /tmp" "luks" "$(grep -rhoE '/tmp/[^" ]*' "${LIB_DIR}" "${SCRIPT_DIR}/install.sh")"
 assert_contains "klucz losowy nie potrzebuje wolnego przeliczania" "--pbkdf pbkdf2 --pbkdf-force-iterations 1000" "$(grep luksAddKey "${ATRAPA}/argv")"
+
+assert_eq "slot klucza próbowany pierwszy, bez liczenia hasła" "config --priority prefer --key-slot 1 /dev/x2" "$(grep '^config' "${ATRAPA}/argv")"
+_start; touch "${ATRAPA}/luks1"
+assert_eq "LUKS1 nie zna priorytetów: bez nich, ale z kluczem" "0 1 0" "$(_klucz) $(_slotow) $(grep -c '^config' "${ATRAPA}/argv" || true)"
+_start; _klucz >/dev/null
 
 echo "=== Wznowienie ==="
 suma=$(cat "${ATRAPA}"/slot.* | cksum)

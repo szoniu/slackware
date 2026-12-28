@@ -65,6 +65,7 @@ GRUB nie przekazuje hasła dalej, więc initrd pytałby drugi raz. Dlatego w dru
 - Powstaje od razu na zamontowanym, zaszyfrowanym dysku (`/boot/luks-keyfile`, prawa 000) i nigdzie indziej. Najpierw plik i zapis na dysk, potem slot: odwrotna kolejność po awarii zostawia slot, do którego nikt nie ma klucza.
 - Do initrd trafia tylko wtedy, gdy `/boot` leży w naszym kontenerze. initrd ma prawa 600, także ten zbudowany później przez `geninitrd` w gotowym systemie (sprawdzone).
 - Slot klucza ma PBKDF2 z 1000 iteracji. Losowych 4096 bajtów nie trzeba chronić przed zgadywaniem.
+- W LUKS2 slot klucza jest oznaczony jako preferowany. Bez tego initrd przy każdym starcie najpierw liczy na kluczu Argon2id ze slotu hasła: 1,4 s zamiast 0,05 s (zmierzone na kontenerze w pliku). LUKS1 priorytetów nie zna.
 - Zwykły użytkownik nie przeczyta klucza, initrd ani `crypttab` (sprawdzone na koncie `jan`).
 
 ## TRIM

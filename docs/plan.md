@@ -109,6 +109,8 @@ Wyszły w maszynie wirtualnej i w przeglądzie ultracode. Każda ma test, sprawd
 | Cudzy kontener z LVM nie daje się zamknąć i zajmuje nazwę | właściwego nie da się otworzyć, a komunikat radzi podać hasło | `test_resume` | niesprawdzone |
 | Kopie ustawień zgrane przez `--resume` zostają na live ISO po odmowie, z nazwami dysków z innego startu | następne `--install` bierze je za własny postęp | `test_install` | tak, z przeglądu void |
 | Nazwa `/dev/mapper/cryptroot` zajęta przez inny kontener | przy szukaniu wygląda jak złe hasło | `test_resume` | tak, z przeglądu void |
+| initrd próbuje klucza najpierw na slocie hasła | każdy start dłuższy o czas liczenia hasła | `test_keyfile` | prawdopodobnie, niesprawdzone |
+| Kreator na live ISO bez `cryptsetup` wyłącza szyfrowanie, choć instalator umie go doinstalować | niezaszyfrowany dysk mimo presetu | `test_luks` | niesprawdzone |
 | `--dry-run --resume` zostawia otwarty kontener | odblokowany dysk po próbie na sucho | `test_progress` | niesprawdzone |
 
 ### Zasady na przyszłość z tej samej listy
