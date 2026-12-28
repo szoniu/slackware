@@ -132,6 +132,10 @@ resume_open_luks() {
         RESUME_LOCKED="${parts[*]}"
         return 1
     fi
+    # A taken name would look like a wrong passphrase for every container in turn
+    if _luks_name_taken; then
+        die "/dev/mapper/${LUKS_NAME:-cryptroot} is already open and holds no interrupted installation. Close it (cryptsetup close ${LUKS_NAME:-cryptroot}) and run --resume again. Nothing was changed."
+    fi
     for part in "${parts[@]}"; do
         [[ -n "${part}" ]] || continue
         if ! _resume_unlock "${part}"; then
@@ -142,13 +146,16 @@ resume_open_luks() {
         luks_close
         # Somebody else's container with LVM inside: the live medium may have put
         # it to use at once. Going on, the right container would find its name taken.
-        if [[ -b "/dev/mapper/${LUKS_NAME:-cryptroot}" ]]; then
+        if _luks_name_taken; then
             die "${part} holds no interrupted installation, but cannot be closed again: something on it is in use (see lsblk). Release it (LVM: vgchange -an; then cryptsetup close ${LUKS_NAME:-cryptroot}), run --resume again and press Cancel for ${part}. Nothing was changed."
         fi
         luks_forget_passphrase
     done
     return 1
 }
+
+# _luks_name_taken — is there a mapping under the name this installer uses?
+_luks_name_taken() { [[ -b "/dev/mapper/${LUKS_NAME:-cryptroot}" ]]; }
 
 # _resume_unlock <partition> — ask, open, wait until lsblk knows what is inside
 _resume_unlock() {

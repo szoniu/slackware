@@ -420,16 +420,24 @@ release_other_target() {
     [[ "${DRY_RUN:-0}" != "1" ]] || return 0
     mountpoint -q "${MOUNTPOINT}" 2>/dev/null || return 0
 
-    local source other=""
+    local source other="" mapping=""
     source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | head -1) || source=""
     source="${source%%\[*}"
-    if [[ "${source}" == /dev/mapper/* ]]; then source=$(luks_backing_device "${source#/dev/mapper/}"); fi
+    if [[ "${source}" == /dev/mapper/* ]]; then
+        mapping="${source#/dev/mapper/}"
+        source=$(luks_backing_device "${mapping}")
+    fi
     if [[ "${source}" == /dev/* ]]; then other=$(partition_to_disk "${source}"); fi
     if same_device "${other}" "${TARGET_DISK}"; then return 0; fi
 
     if [[ -n "${other}" ]]; then
         ewarn "The interrupted installation on ${other} is left as it is; ./install.sh --resume can still continue it"
-        TARGET_DISK="${other}" cleanup_target_disk
+        # Only what the installer has put there. cleanup_target_disk would let go of
+        # the whole disk, and that one may carry the running system and its /home.
+        _unmount_target
+        if [[ -n "${mapping}" ]]; then
+            cryptsetup luksClose "${mapping}" 2>/dev/null || ewarn "Could not close LUKS container ${mapping}"
+        fi
     fi
     if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         die "${MOUNTPOINT} is in use by '${source:-something unknown}', which is not on ${TARGET_DISK}. Unmount it (umount -R ${MOUNTPOINT}) and start again. Nothing was changed."
@@ -462,6 +470,8 @@ cleanup_target_disk() {
         if [[ "${kind}" == "file" ]]; then
             local source
             source=$(findmnt -nro SOURCE -T "${dev}" 2>/dev/null) || source=""
+            # An empty pattern matches an empty list: somebody else's swap file
+            [[ -n "${source}" ]] || continue
             grep -qxF -- "${source%%\[*}" <<< "${devices}" || continue
         else
             grep -qxF -- "${dev}" <<< "${devices}" || continue
@@ -780,6 +790,24 @@ mount_filesystems() {
     einfo "Filesystems mounted at ${MOUNTPOINT}"
 }
 
+# _unmount_target — Everything under MOUNTPOINT and nothing else
+_unmount_target() {
+    # Turned on inside the chroot; while it is active the root filesystem stays
+    # busy behind a lazy unmount and the LUKS container cannot be closed
+    if swap_is_active "${MOUNTPOINT}/var/swapfile"; then
+        swapoff "${MOUNTPOINT}/var/swapfile" 2>/dev/null || ewarn "Could not turn off the swap file"
+    fi
+
+    # In reverse order: nested mounts first
+    local -a mounts
+    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || index($2, mp "/") == 1 {print $2}' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
+
+    local mnt
+    for mnt in "${mounts[@]}"; do
+        if [[ -n "${mnt}" ]]; then umount -l "${mnt}" 2>/dev/null || true; fi
+    done
+}
+
 # unmount_filesystems — Unmount everything in reverse order
 unmount_filesystems() {
     einfo "Unmounting filesystems..."
@@ -794,20 +822,7 @@ unmount_filesystems() {
         swapoff "${SWAP_PARTITION}" 2>/dev/null || true
     fi
 
-    # Turned on inside the chroot; while it is active the root filesystem stays
-    # busy behind a lazy unmount and the LUKS container cannot be closed
-    if swap_is_active "${MOUNTPOINT}/var/swapfile"; then
-        swapoff "${MOUNTPOINT}/var/swapfile" 2>/dev/null || ewarn "Could not turn off the swap file"
-    fi
-
-    # Unmount in reverse order — find all mounts under MOUNTPOINT
-    local -a mounts
-    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || $2 ~ "^"mp"/" {print $2}' /proc/mounts 2>/dev/null | sort -r)
-
-    local mnt
-    for mnt in "${mounts[@]}"; do
-        umount -l "${mnt}" 2>/dev/null || true
-    done
+    _unmount_target
 
     # Close the LUKS container last — it can only go once nothing is mounted
     # on top of it.

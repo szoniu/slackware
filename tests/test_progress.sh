@@ -121,21 +121,26 @@ assert_eq "przy --config z inną nazwą kopia na dysku leży tam, gdzie szuka je
     "$(grep -c "^HOSTNAME='proba'" "${MOUNTPOINT}${CONFIG_ON_TARGET}" || true)"
 
 echo "=== Przerwana instalacja na INNYM dysku wciąż zamontowana ==="
-# _inny <źródło pod celem> <dysk pod mapperem> <czy daje się odmontować: tak|nie> — co się stanie z /dev/x
+# _inny <źródło pod celem> <partycja pod mapperem> <czy daje się odmontować: tak|nie>
 _inny() {
-    ( DRY_RUN=0 TARGET_DISK=/dev/x; rm -f "${T}/odmontowane"
-      ZRODLO="$1" POD="$2" DA="$3"; findmnt() { echo "${ZRODLO}"; }
+    ( DRY_RUN=0 TARGET_DISK=/dev/x PROC_MOUNTS="${T}/mounts" MOUNTPOINT=/cel ZRODLO="$1" POD="$2" DA="$3"
+      # /home i /cel2 są na tym samym dysku co stary cel: to może być działający system
+      printf '%s\n' "/dev/y3 /home ext4" "/dev/y4 /cel2 ext4" "x /cel btrfs" "x /cel/home btrfs" "/dev/y1 /cel/boot/efi vfat" > "${T}/mounts"
+      rm -f "${T}/odmontowane"
+      findmnt() { echo "${ZRODLO}"; }
       mountpoint() { [[ ! -e "${T}/odmontowane" ]]; }
-      cryptsetup() { [[ "$1" != status ]] || echo "  device:  ${POD}"; }
-      cleanup_target_disk() { echo "zwalnia ${TARGET_DISK}"; if [[ "${DA}" == tak ]]; then touch "${T}/odmontowane"; fi; }
+      umount() { echo "umount ${*: -1}"; if [[ "${DA}" == tak ]]; then touch "${T}/odmontowane"; fi; }
+      cryptsetup() { if [[ "$1" == status ]]; then echo "  device:  ${POD}"; else echo "$*"; fi; }
+      swap_is_active() { return 1; }
       release_other_target && echo "dalej ${TARGET_DISK}" ) 2>"${T}/err" | paste -sd'|' - || true
 }
-assert_eq "zwykła partycja innego dysku: zwalnia tamten, dalej na wybranym" "zwalnia /dev/y|dalej /dev/x" "$(_inny "/dev/y2[/@]" "" tak)"
-assert_eq "kontener LUKS na innym dysku: tak samo" "zwalnia /dev/y|dalej /dev/x" "$(_inny "/dev/mapper/cryptroot[/@]" /dev/y2 tak)"
+CEL="umount /cel/home|umount /cel/boot/efi|umount /cel"
+assert_eq "zwykła partycja innego dysku: odmontowany tylko cel, nie /home" "${CEL}|dalej /dev/x" "$(_inny "/dev/y2[/@]" "" tak)"
+assert_eq "kontener LUKS na innym dysku: potem zamknięty" "${CEL}|luksClose cryptroot|dalej /dev/x" "$(_inny "/dev/mapper/cryptroot[/@]" /dev/y2 tak)"
 assert_eq "ten sam dysk: nic do zwolnienia" "dalej /dev/x" "$(_inny "/dev/x2[/@]" "" tak)"
 assert_eq "ten sam dysk pod LUKS: też" "dalej /dev/x" "$(_inny "/dev/mapper/cryptroot[/@]" /dev/x2 tak)"
-assert_eq "nie daje się zwolnić: stop" "zwalnia /dev/y" "$(_inny "/dev/y2[/@]" "" nie)"
-assert_contains "…z powodem" "Nothing was changed" "$(cat "${T}/err")"
+assert_eq "nie daje się zwolnić: stop" "${CEL}" "$(_inny "/dev/y2[/@]" "" nie)"
+assert_contains "…z powodem" "Nothing was changed" "$(_inny "/dev/y2[/@]" "" nie >/dev/null; cat "${T}/err")"
 # W obu miejscach, które kasują punkty kontrolne: najpierw zwolnij, potem kasuj
 for x in "${SCRIPT_DIR}/install.sh" "${TUI_DIR}/progress.sh"; do
     assert_eq "punkty innego dysku nie giną (${x##*/})" "release_other_target checkpoint_clear" \

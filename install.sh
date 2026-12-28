@@ -540,6 +540,19 @@ preflight_checks() {
     einfo "Preflight checks passed"
 }
 
+# _adopt_found_installation — Tie the recovered settings to this boot, or stop
+#
+# The copies --resume brings to the live medium name devices as they were when the
+# installation started. Left there after a refusal, the next --install would take
+# them for its own progress and go on with whatever has those names now.
+_adopt_found_installation() {
+    if ! rebase_on_found_partition; then
+        rm -rf "${CONFIG_FILE}" "${CHECKPOINT_DIR}"
+        die "The recovered settings do not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
+    fi
+    config_save "${CONFIG_FILE}"
+}
+
 # --- Entry point ---
 main() {
     # The chroot phase must log somewhere that survives a reboot: /tmp is
@@ -609,8 +622,7 @@ main() {
                     # Config + checkpoints recovered
                     config_load "${CONFIG_FILE}"
                     assert_phases_implemented
-                    rebase_on_found_partition || \
-                        die "The recovered configuration does not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
+                    _adopt_found_installation
                     deserialize_detected_oses
 
                     local completed_list
@@ -629,11 +641,7 @@ main() {
                     if [[ ${infer_rc} -eq 0 ]]; then
                         assert_phases_implemented
                         # fstab may name devices as they were on another boot
-                        rebase_on_found_partition || \
-                            die "The settings on ${RESUME_FOUND_PARTITION} do not match it. Nothing was changed. To install from scratch, run without --resume."
-
-                        # Sufficient config inferred — save and proceed
-                        config_save "${CONFIG_FILE}"
+                        _adopt_found_installation
 
                         local inferred_summary=""
                         inferred_summary+="Partition: ${ROOT_PARTITION:-?}\n"

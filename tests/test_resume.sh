@@ -107,9 +107,8 @@ _skan() {
     (
         printf '%s\n' "$@" > "${T}/odpowiedzi"; : > "${T}/pytania"; : > "${T}/otwarte"
         NON_INTERACTIVE="${BEZ_OBSLUGI:-0}" _LUKS_PASSPHRASE="${Z_WEJSCIA:-}"
-        # Nie cryptroot: tak nazywa się też prawdziwy dysk niejednej maszyny. NIE_ZAMYKA
-        # to istniejące urządzenie dm, więc po luks_close nadal jest zajęte.
-        LUKS_NAME="${NIE_ZAMYKA:-slackware-test-brak}"
+        LUKS_NAME=slackware-test-brak    # nie cryptroot: tak nazywa się też prawdziwy dysk
+        _luks_name_taken() { [[ "${ZAJETA:-}" == od-razu || ( "${ZAJETA:-}" == po-otwarciu && -s "${T}/pytania" ) ]]; }
         dialog_passwordbox() {
             local wpis; echo "$2" >> "${T}/pytania"
             wpis=$(head -1 "${T}/odpowiedzi"); sed -i 1d "${T}/odpowiedzi"
@@ -153,13 +152,8 @@ assert_eq "dwa kontenery: cudzy zamknięty z powrotem, szuka dalej" "0 [/dev/map
 assert_eq "cudzy pominięty: szuka dalej" "0 [/dev/mapper-sdb2] [/dev/sda2] [sdb2]" "$(_skan "" "dobre haslo")"
 _reset; _luks sda2 "cudze haslo" 0
 assert_eq "otwarty, ale bez instalacji: kod 2 i zamknięty" "2 [] [] []" "$(_skan "cudze haslo")"
-DM=$(find /dev/mapper -type l -o -type b 2>/dev/null | head -1 || true)
-if [[ -b "${DM}" ]]; then
-    out=$(NIE_ZAMYKA="${DM##*/}" _skan "cudze haslo" 2>&1 || true)
-    assert_eq "nie daje się zamknąć (LVM w środku): stop zamiast zajętej nazwy" "" "${out}"
-else
-    echo "  POMINIĘTE: brak urządzenia dm na tej maszynie"
-fi
+assert_eq "nazwa zajęta przez inny kontener: stop, a nie 'złe hasło'" " 0" "$(ZAJETA=od-razu _skan "cudze haslo" 2>&1 || true) $(_pytan)"
+assert_eq "cudzy nie daje się zamknąć (LVM w środku): stop zamiast zajętej nazwy" " 1" "$(ZAJETA=po-otwarciu _skan "cudze haslo" 2>&1 || true) $(_pytan)"
 _skan "cudze haslo" >/dev/null
 assert_eq "…a jego hasło nie czeka w pamięci na nową instalację" "" "$(cat "${T}/w-pamieci")"
 _skan "cudze haslo" >/dev/null; Z_WEJSCIA="cudze haslo" BEZ_OBSLUGI=1 _skan "" >/dev/null

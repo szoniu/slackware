@@ -77,6 +77,29 @@ assert_eq "kod 1" "1" "${rc}"
 assert_contains "okna gotowe przed szukaniem" "okna: [atrapa]" "${out}"
 assert_contains "nieotwarte kontenery: stop z ich nazwami, bez nowej instalacji" "were not unlocked: /dev/x2 /dev/y3" "${out}"
 
+# _odmowa <kod skanu> <czy ustawienia pasują: 0|1> — co zostaje na live ISO po --resume
+_odmowa() {
+    { sed '/^try_resume_from_disk() /,$d' "${T}/kopia2/install.sh"; cat <<'KONIEC'
+try_resume_from_disk() { mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/disks"; echo "TARGET_DISK='/dev/stary'" > "${CONFIG_FILE}"; RESUME_FOUND_PARTITION=/dev/x2; return "${KOD_SKANU}"; }
+init_dialog() { DIALOG_CMD=atrapa; }
+take_lock() { :; }
+assert_phases_implemented() { :; }
+infer_config_from_partition() { return 0; }
+rebase_on_found_partition() { TARGET_DISK=/dev/nowy; return "${PASUJE}"; }
+notify() { exit 0; }
+main
+KONIEC
+    } > "${T}/kopia2/odmowa.sh"
+    rm -rf "${T}/cp4" "${T}/k4.conf"
+    KOD_SKANU="$1" PASUJE="$2" CHECKPOINT_DIR="${T}/cp4" CONFIG_FILE="${T}/k4.conf" LOG_FILE="${T}/r.log" \
+        bash "${T}/kopia2/odmowa.sh" --resume >/dev/null 2>&1 < /dev/null || true
+    echo "$([[ -e "${T}/cp4" ]] && echo punkty) $(sed -n "s/^TARGET_DISK='\(.*\)'/\1/p" "${T}/k4.conf" 2>/dev/null)"
+}
+for x in 0 1; do
+    assert_eq "ustawienia nie pasują do dysku (skan ${x}): nic nie zostaje dla następnego --install" " " "$(_odmowa "${x}" 1)"
+    assert_eq "pasują (skan ${x}): zapisane nazwy z tego startu" "punkty /dev/nowy" "$(_odmowa "${x}" 0)"
+done
+
 echo "=== Faza w chroocie (próba na sucho) ==="
 rc=0
 out=$(_run --dry-run __chroot_phase) || rc=$?
