@@ -17,6 +17,25 @@ assert_eq "teksty w ASCII, wyjątkiem jest ramka z ═" "" \
     "$(cd "${SCRIPT_DIR}" && LC_ALL=C.UTF-8 awk '!/^[[:space:]]*#/ { l = $0; gsub(/═/, "", l); if (l ~ /[^\001-\177]/) print FILENAME ":" FNR }' install.sh lib/*.sh tui/*.sh data/*.sh)"
 assert_eq "bez zaokrąglonych ramek" "0" "$(grep -c 'border rounded' "${LIB_DIR}/dialog.sh" || true)"
 
+echo "=== Cudzy tekst nie steruje terminalem ==="
+# Etykieta dysku w postaci z lsblk, nazwa sieci z ukośnikiem, prawdziwy bajt ESC
+# i CSI zapisane w UTF-8. Zostać ma napis, zniknąć znaki sterujące.
+load_libs hardware
+_esc() { printf '%s' "$1" | LC_ALL=C grep -c "$(printf '[\001-\010\013-\037\177]')" || true; }
+gum() { printf '%s\n' "${@: -1}"; }
+lsblk() { echo 'PATH="/dev/sdc1" TYPE="part" SIZE="1G" FSTYPE="ext4" LABEL="x\x1b[2Jy" MOUNTPOINT=""'; }
+out=$(_gum_style_box "Tytuł" "Usunięte zostanie:\n\n  $(disk_contents /dev/sdc)")
+assert_eq "etykieta dysku" "0" "$(_esc "${out}")"
+assert_contains "…widoczna jako tekst" 'x\x1b[2Jy' "${out}"
+assert_contains "…a \n nadal łamie linię" $'zostanie:\n\n  /dev/sdc1' "${out}"
+out=$(_gum_style_box "T" "$(printf 'a\\e[2J b\033[2J c\302\2332J Łódź')")
+assert_eq "nazwa sieci, ESC i CSI" "0" "$(_esc "${out}")"
+assert_eq "CSI w UTF-8 też znika" "0" "$(printf '%s' "${out}" | LC_ALL=C grep -c "$(printf '\302\233')" || true)"
+assert_contains "polskie litery zostają" "Łódź" "${out}"
+unset -f gum lsblk
+AVAILABLE_DISKS=('sdc|1T|M\x1b[2J|usb') DETECTED_OSES=() GPU_DEVICE_NAME='G\e[2J'
+assert_eq "podsumowanie sprzętu" "0" "$(_esc "$(get_hardware_summary)")"
+
 echo "=== Rozpakowanie z repo ==="
 export TMPDIR="${T}"
 ( command() { [[ "$*" == "-v gum" ]] && return 1; builtin command "$@"; }
