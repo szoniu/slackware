@@ -41,8 +41,8 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”: zła kończy się `die`. Krok niezbędny, który może paść niewinnie (sieć), idzie przez `try_must`.
 - Weryfikacja liczy to, co sprawdzone, a nie to, co padło. Pusty wynik nigdy nie znaczy „gotowe”.
 - Postęp instalacji pakietów mówi dziennik `packages/installed`, nie baza `pkgtools`: `installpkg` wpisuje pakiet przed rozpakowaniem i ukrywa błędy `tar`.
-- Od pierwszego zainstalowanego pakietu lista jest zamrożona. Wszystkie pliki idą z jednego serwera, bo `mirrors.slackware.com` część żądań przekierowuje.
-- Kod wyjścia `geninitrd` i `grub-install` niczego nie dowodzi. Sprawdzasz plik initrd i to, czy wpis EFI wskazuje **naszą** partycję ESP.
+- Od startu `pkg_install` (plik `packages/started`) lista jest zamrożona, a wznowienie nie pyta serwera. Wszystkie pliki idą z jednego serwera, bo `mirrors.slackware.com` część żądań przekierowuje.
+- Kod wyjścia `geninitrd` i `grub-install` niczego nie dowodzi. Sprawdzasz plik initrd i to, czy wpis EFI wskazuje **naszą** partycję ESP. Gdy kontrola końcowa pada, cofa punkty faz, które ma powtórzyć `--resume`.
 - Ekran kreatora pokazuje wartość już ustawioną: samo Enter niczego nie zmienia.
 - Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają. Próba na sucho ma własny katalog na punkty kontrolne, konfigurację i `MOUNTPOINT`.
 - Przed zapisem tablicy partycji nic nie może trzymać dysku, a po nim jądro musi znać nowe granice. Sama nazwa `/dev/sda2` niczego nie dowodzi.

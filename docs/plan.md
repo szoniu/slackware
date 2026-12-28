@@ -72,7 +72,7 @@ Z dwóch przeglądów PR (28.12.2026) doszły usterki z tego samego kodu, wszyst
 
 ### Znalezione w etapie 1
 
-Wszystkie wyszły w maszynie wirtualnej albo z odczytu pakietów `-current`; każda ma test.
+Wyszły w maszynie wirtualnej, z odczytu pakietów `-current` i z dwóch przeglądów PR; każda ma test, który czerwienieje po przywróceniu błędu.
 
 | Usterka | Skutek | Test |
 |---|---|---|
@@ -84,6 +84,10 @@ Wszystkie wyszły w maszynie wirtualnej albo z odczytu pakietów `-current`; ka�
 | Grupy użytkownika sprawdzane programem `getent` | bez pełnego pakietu `glibc` użytkownik dostaje tylko `wheel` | `test_system` |
 | Drugie `--install` z nową konfiguracją przy zamontowanym celu | praca bez znajomości partycji, `fstab` bez roota | `test_progress` |
 | Poprawnie podpisana, ale stara lista pakietów | porzucony serwer albo podsunięty dawny stan ze znanymi lukami | `test_pkg` |
+| Lista pakietów zamrażana dopiero po pierwszym zapisie dziennika (20 pakietów) | awaria przed nim miesza dwie wersje drzewa | `test_pkg` |
+| Serwer pytany drugi raz po wyczyszczeniu dysku i przy każdym wznowieniu | inny, starszy serwer albo jego awaria zatrzymuje instalację, która go nie potrzebuje | `test_pkg` |
+| `! cmp -s` na live ISO bez `cmp` | pobieranie w nieskończonej pętli | `test_pkg` |
+| Kontrola końcowa pada, ale faza GRUB-a zostaje zaliczona | każde `--resume` staje w tym samym miejscu | `test_configure` |
 | `--non-interactive` bez terminala pada na okienku postępu | instalacja przez SSH albo z crona nie rusza | `test_livetools` |
 
 ### Zasady na przyszłość z tej samej listy
@@ -119,7 +123,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Decyzja Macieja (ankieta 28.12.2026):** brakujące `curl`, `xz` i `gpg` instalator doinstalowuje sam po jednym pytaniu. Sprawdzone na Voidzie; nazwy pakietów dla Debiana, Fedory, Archa, openSUSE i Alpine sprawdzone w ich spisach, ale nie uruchomione (etap 7).
 - **Decyzja Macieja (ankieta 28.12.2026):** `sshd` jest wyłączony, wbrew domyślnemu ustawieniu dystrybucji. Próba pokazała, że root nie loguje się hasłem, ale użytkownik z `sudo` tak. `instalacja.sh zimny` włącza go tylko na potrzeby testu.
 - **Test (zimny start):** system wstaje do logowania, root i użytkownik logują się na konsoli, sieć i DNS działają, `findmnt` pokazuje `@`, `@home`, `@var-log` i `@snapshots`, `slackpkg update` przechodzi. Całość robi `instalacja.sh calosc`.
-- **Awaria:** zasilanie odcięte po ok. 60 pakietach, potem nowe live ISO i `--resume`. System plików ten sam (UUID), instalacja się kończy, system wstaje. Dziennik po odcięciu miał 40 pozycji, więc 20 pakietów poszło drugi raz.
+- **Awaria:** zasilanie odcięte po ok. 60 pakietach, potem nowe live ISO i `--resume`. System plików ten sam (UUID), instalacja się kończy, system wstaje. Dziennik po odcięciu miał 40 pozycji, więc 20 pakietów poszło drugi raz. To samo po odcięciu przy 9 pakietach, zanim dziennik powstał.
 - **Zepsuty most:** podmieniona lista sum zatrzymuje instalację przed ruszeniem dysku, podmieniony pakiet przed zainstalowaniem czegokolwiek. Pominąć się nie da.
 - **Przebieg z prawdziwego serwera** (`mirrors.slackware.com`, uruchomiony ręcznie na konsoli): pytanie o narzędzia, okna postępu, instalacja, zimny start i `slackpkg update` przechodzą. Instalator wybrał serwer `ftp.slackware.pl` i trzymał się go do końca.
 - Czas w maszynie (4 rdzenie, pakiety z lokalnego serwera): ok. 4 minuty, z czego ok. 2 minuty `installpkg`. Pełny zestaw zmierzymy w etapie 4.
