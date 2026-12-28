@@ -163,24 +163,32 @@ _wifi_pick_ssid() {
         ssids+=("${line}")
     done < <(_wifi_scan_ssids "${iface}")
 
+    # Numbers as tags: a network may be called anything, "skip" included
     local -a menu_items=()
-    local s
-    for s in "${ssids[@]}"; do
-        menu_items+=("${s}" "Wi-Fi network")
+    local i
+    for (( i = 0; i < ${#ssids[@]}; i++ )); do
+        menu_items+=("$(( i + 1 ))" "${ssids[i]}")
     done
-    menu_items+=("__manual__" "Enter SSID manually (hidden network)")
-    menu_items+=("__skip__" "Continue without a network")
+    menu_items+=("manual" "Enter SSID manually (hidden network)")
+    menu_items+=("skip" "Continue without a network")
 
     local choice
     choice=$(dialog_menu "Select Wi-Fi Network" "${menu_items[@]}") || return 1
 
-    if [[ "${choice}" == "__skip__" ]]; then return 2; fi
-    if [[ "${choice}" == "__manual__" ]]; then
-        choice=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1
-    fi
-
-    _WIFI_SSID="${choice}"
+    case "${choice}" in
+        skip)   return 2 ;;
+        manual) _WIFI_SSID=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1 ;;
+        *)      _WIFI_SSID="${ssids[choice - 1]}" ;;
+    esac
     return 0
+}
+
+# _wifi_printable — Drop names with control characters
+# Whoever runs an access point in range picks its name, and the menu prints it to
+# root's terminal: an escape sequence in it would be obeyed. Compared as bytes;
+# the second pattern is the same thing written in UTF-8 (U+0080 to U+009F).
+_wifi_printable() {
+    LC_ALL=C grep -av -e "$(printf '[\001-\037\177]')" -e "$(printf '\302[\200-\237]')" || true
 }
 
 # _wifi_scan_ssids — Print unique, non-empty SSIDs seen by `iw scan`.
@@ -191,7 +199,7 @@ _wifi_scan_ssids() {
 
     if _wifi_nm_active; then
         nmcli -t --escape no -f SSID device wifi list --rescan yes 2>/dev/null \
-            | grep -v '^$' | sort -u | head -40 || true
+            | _wifi_printable | grep -v '^$' | sort -u | head -40 || true
         return 0
     fi
 
@@ -201,8 +209,8 @@ _wifi_scan_ssids() {
         | sed -n 's/^[[:space:]]*SSID: \(.\+\)$/\1/p' \
         | grep -v '^[[:space:]]*$' \
         | sort -u \
-        | head -40 \
-        | while IFS= read -r line; do printf '%b\n' "${line}"; done || true
+        | while IFS= read -r line; do printf '%b\n' "${line}"; done \
+        | _wifi_printable | head -40 || true
 }
 
 # _wifi_connect — Write a wpa_supplicant config, associate, then DHCP.
