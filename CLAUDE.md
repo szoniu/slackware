@@ -1,6 +1,6 @@
 # Instalator Slackware: kontekst dla Claude Code
 
-Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** działa kreator i próba na sucho, prawdziwa instalacja jest zablokowana.
+Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje system konsolowy z krótkiej listy pakietów (`PACKAGE_SET=minimal`, bez LUKS i migawek), a pełny zestaw i pulpit blokuje bramka.
 
 - Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
 - Etapy, lista usterek z testami, maszyna testowa, handoff: `docs/plan.md`. **Zacznij od sekcji „Handoff”.**
@@ -8,7 +8,7 @@ Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na 
 
 ## Skąd jest kod
 
-Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w historii to dosłowna kopia zachowanych plików, więc `git diff 9af053b -- <plik>` pokazuje, co zmieniło się względem void. Wspólną poprawkę z void przenosisz ręcznie: `git -C ../void log b56e23d..origin/main`, potem ocena, czy dotyczy. Numery `void#N` i `gentoo#N` w komentarzach to zgłoszenia w tamtych repo.
+Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w historii to dosłowna kopia zachowanych plików, więc `git diff 9af053b -- <plik>` pokazuje, co zmieniło się względem void. Wspólną poprawkę z void przenosisz ręcznie: `git -C ../void log f84156b..origin/main`, potem ocena, czy dotyczy. Zmiany do **f84156b** (PR #19 void) są już ocenione: wymiana i `mesa` są tu od początku, reszta dotyczyła dual-bootu. Numery `void#N` i `gentoo#N` w komentarzach to zgłoszenia w tamtych repo.
 
 ## Budowa
 
@@ -21,13 +21,16 @@ Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w histo
 | `lib/constants.sh` | ścieżki, `CONFIG_VARS`, `CHECKPOINTS`, `PLANNED_FUNCTIONS` |
 | `lib/config.sh` | zapis, odczyt bez wykonywania, walidacja |
 | `lib/utils.sh` | `try`, punkty kontrolne, sprawdzanie live ISO |
+| `lib/livetools.sh` | brakujące narzędzia live ISO przez jego menedżer pakietów |
+| `lib/pkg.sh` | podpisana lista, pobieranie, weryfikacja, `installpkg`, dziennik postępu |
+| `lib/initrd.sh`, `services.sh` | `geninitrd` z dracutem i kontrola wyniku; usługi w `/etc/rc.d` |
 | `lib/resume.sh` | szukanie przerwanej instalacji, odczyt ustawień z dysku |
 | `lib/disk.sh` | plan i wykonanie partycjonowania, LUKS, montowanie |
-| `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | konta, fstab, TRIM, wymiana, crypttab i dracut, GRUB |
+| `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | nazwa, język, konta, fstab, wymiana, crypttab, GRUB i wpis EFI |
 | `lib/dialog.sh`, `tui/` | okna (`gum` z repo, zapasowo `dialog` i `whiptail`), ekrany kreatora |
 | `tests/` | testy jednostkowe; `tests/e2e/` maszyna wirtualna |
 
-Brakujące funkcje etapów są w `PLANNED_FUNCTIONS`. Bramka patrzy, czy funkcja istnieje: dopisanie jej w `lib/` samo ją odblokowuje.
+Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako `funkcja:etap:część`. Niewybraną część `run_step` pomija, a wybraną bez kodu zatrzymuje bramka, zanim ruszy dysk. Dopisanie funkcji w `lib/` samo ją odblokowuje.
 
 ## Zasady, których pilnują testy
 
@@ -35,7 +38,11 @@ Brakujące funkcje etapów są w `PLANNED_FUNCTIONS`. Bramka patrzy, czy funkcja
 - Tylko cały dysk. Inna wartość `PARTITION_SCHEME` jest odrzucana, nigdy ignorowana.
 - Wartości z konfiguracji i z dysku (`crypttab`, `fstab`) to dane: bez `source` i `eval`, do `bash -c` tylko jako argumenty.
 - Hasło i hash nigdy w argumentach polecenia ani w logu, bo `try` zapisuje całe polecenie. Idą przez środowisko albo stdin.
-- Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”.
+- Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”: zła kończy się `die`. Krok niezbędny, który może paść niewinnie (sieć), idzie przez `try_must`.
+- Weryfikacja liczy to, co sprawdzone, a nie to, co padło. Pusty wynik nigdy nie znaczy „gotowe”.
+- Postęp instalacji pakietów mówi dziennik `packages/installed`, nie baza `pkgtools`: `installpkg` wpisuje pakiet przed rozpakowaniem i ukrywa błędy `tar`.
+- Od pierwszego zainstalowanego pakietu lista jest zamrożona. Wszystkie pliki idą z jednego serwera, bo `mirrors.slackware.com` część żądań przekierowuje.
+- Kod wyjścia `geninitrd` i `grub-install` niczego nie dowodzi. Sprawdzasz plik initrd i to, czy wpis EFI wskazuje **naszą** partycję ESP.
 - Ekran kreatora pokazuje wartość już ustawioną: samo Enter niczego nie zmienia.
 - Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają. Próba na sucho ma własny katalog na punkty kontrolne, konfigurację i `MOUNTPOINT`.
 - Przed zapisem tablicy partycji nic nie może trzymać dysku, a po nim jądro musi znać nowe granice. Sama nazwa `/dev/sda2` niczego nie dowodzi.
@@ -69,11 +76,23 @@ kreator.sh ~/zrzuty                                 # cały kreator ze zrzutami 
 vm.sh stop
 ```
 
+Prawdziwa instalacja z zimnym startem, z kopii drzewa podawanej przez `serwer.py`:
+
+```bash
+vm.sh drzewo                                        # raz: obraz DVD, 5,5 GB
+instalacja.sh calosc proba                          # instalacja, start z dysku, kontrola, logowanie
+instalacja.sh awaria proba && instalacja.sh wznow proba && instalacja.sh czekaj
+instalacja.sh most proba                            # podmieniony pakiet i lista sum
+```
+
+Między przebiegami na tym samym dysku `instalacja.sh czysc`, nigdy samo `wipefs`: zamontowany cel instalator bierze za przerwaną instalację.
+
 ## Jak dodać
 
 - **Zmienną:** `CONFIG_VARS` w `lib/constants.sh`, ekran, walidacja w `validate_config`, a przy danych tej maszyny także `PRESET_HW_VARS`.
 - **Ekran, który sam się pomija:** patrzy na `_WIZARD_DIRECTION`, inaczej Wstecz się od niego odbije.
 - **Ekran:** `tui/<nazwa>.sh` z `screen_<nazwa>` (zwraca `TUI_NEXT`, `TUI_BACK`, `TUI_ABORT`), `source` i `register_wizard_screens` w `install.sh`, wpis w teście „samo Enter”.
+- **Pakiet do krótkiej listy:** `data/packages-minimal.txt` razem z bibliotekami; po instalacji `po-starcie.sh` wypisuje programy bez bibliotek.
 - **Fazę:** `CHECKPOINTS`, `run_inner_phase` albo `INSTALL_PHASES`, a gdy faza zostawia plik, warunek w `checkpoint_validate`.
 
 Repo jest publiczne: bez danych firmowych, adresów sieci domowej i haseł.

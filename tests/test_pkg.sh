@@ -9,7 +9,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 # Klucz w lib/constants.sh jest stały, więc test podmienia go w kopii modułów.
 export GNUPGHOME="${T}/gpg"; mkdir -m 700 "${GNUPGHOME}"
 trap 'gpgconf --kill all 2>/dev/null || true; rm -rf "${T}"' EXIT
-_klucz() { gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-gen-key "$1" ed25519 sign never 2>/dev/null
+# Klucz sprzed roku: podpis starszy niż klucz jest dla gpg nieważny
+_klucz() { gpg --batch --quiet --faked-system-time "$(( $(date +%s) - 365 * 86400 ))" --pinentry-mode loopback --passphrase '' --quick-gen-key "$1" ed25519 sign never 2>/dev/null
            gpg --with-colons --list-keys "$1" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }'; }
 DOBRY=$(_klucz dobry@example.org); OBCY=$(_klucz obcy@example.org)
 cp -a "${LIB_DIR}" "${T}/lib"; cp -a "${DATA_DIR}" "${T}/data"
@@ -146,6 +147,32 @@ _od_nowa; rm "${TREE}"/slackware64/a/grub-*; _lista
 _stop "drzewo bez pakietu potrzebnego do startu" "$(_fazy)"
 assert_contains "…z nazwą w logu" "Not in the package tree: grub" "$(cat "${LOG_FILE}")"
 
+( _PKG_GPGHOME="${GNUPGHOME}"; _pkg_signed "${TREE}/CHECKSUMS.md5" >/dev/null ) && rc=0 || rc=$?
+assert_eq "kontrola: dobry podpis przechodzi, gdy gpg zna oba klucze" "0" "${rc}"
+_lista "${OBCY}"
+( _PKG_GPGHOME="${GNUPGHOME}"; _pkg_signed "${TREE}/CHECKSUMS.md5" >/dev/null ) && rc=0 || rc=$?
+assert_eq "gpg zna obcy klucz i mówi dobry podpis, a liczy się odcisk" "1" "${rc}"
+
+echo "=== Stara, ale poprawnie podpisana lista ==="
+# _podpisana <dni temu> — lista z podpisem sprzed tylu dni
+_podpisana() { rm -f "${TREE}/CHECKSUMS.md5.asc"
+    gpg --batch --quiet --pinentry-mode loopback --passphrase '' -u "${DOBRY}" --faked-system-time "$(( $(date +%s) - $1 * 86400 ))" \
+        --armor --detach-sign "${TREE}/CHECKSUMS.md5" 2>/dev/null; }
+_od_nowa; _podpisana 20
+assert_eq "20 dni: w porządku" "0" "$(_fazy pkg_probe)"
+_od_nowa; _podpisana 90
+assert_eq "90 dni, bez obsługi: stop" "1" "$(_fazy pkg_probe)"
+assert_contains "…z wiekiem" "is 90 days old" "$(cat "${T}/wy")"
+assert_eq "…chyba że podano większy próg" "0" "$(PKG_MAX_AGE_DAYS=100 _fazy pkg_probe)"
+dialog_yesno() { echo "PYTANIE $2" >&2; return "${ODP}"; }
+assert_eq "z obsługą, odpowiedź nie: stop" "1" "$(ODP=1 NON_INTERACTIVE=0 _fazy pkg_probe)"
+assert_contains "…po pytaniu" "signed 90 days ago" "$(cat "${T}/wy")"
+assert_eq "z obsługą, odpowiedź tak: dalej" "0" "$(ODP=0 NON_INTERACTIVE=0 _fazy pkg_probe)"
+unset -f dialog_yesno
+_cofnij() { _podpisana 5; }    # serwer po sprawdzeniu podaje listę starszą niż przed chwilą
+_od_nowa; assert_eq "lista starsza niż widziana przed chwilą: stop" "1" "$(_fazy "pkg_probe _cofnij pkg_index")"
+assert_contains "…z powodem" "older package list" "$(cat "${T}/wy")"
+
 echo "=== Zepsuty most: pakiet ==="
 NANO=slackware64/ap/nano-9-x86_64-1.txz
 _od_nowa; echo zlosliwe >> "${TREE}/${NANO}"
@@ -244,6 +271,8 @@ _od_nowa; echo "aaa_base nie-ma-takiego" > "${T}/data/packages-minimal.txt"
 out=$(PACKAGE_SET=minimal _fazy pkg_probe)
 assert_contains "nazwa spoza drzewa: odmowa przed dyskiem" "1 [ERROR] Not in the package tree: nie-ma-takiego" "${out} $(grep -o '\[ERROR\] Not in.*' "${LOG_FILE}" | head -1)"
 names=$(sed 's/#.*//' "${ORYG_DATA}/packages-minimal.txt" | tr -s ' ' '\n' | sed '/^$/d')
+_od_nowa; echo "nie-ma-takiego" > "${T}/data/packages-minimal.txt"
+assert_eq "żadna nazwa nie pasuje: to też brak, a nie pusta zgoda" "1" "$(PACKAGE_SET=minimal _fazy pkg_probe)"
 assert_eq "lista w repo bez powtórzeń" "" "$(sort <<< "${names}" | uniq -d)"
 for n in "${PKG_ESSENTIAL[@]}"; do assert_true "…i z pakietem ${n}" grep -qx "${n}" <<< "${names}"; done
 fpr=$(env GNUPGHOME="${T}/pusty" sh -c 'mkdir -m 700 "$GNUPGHOME"; gpg --with-colons --show-keys "$1"' _ "${ORYG_DATA}/slackware-key.asc" 2>/dev/null | awk -F: '$1 == "fpr" { print $10; exit }')

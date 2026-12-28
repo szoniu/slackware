@@ -28,6 +28,7 @@ _go() {
         validate_config_gate() { :; }
         disk_execute_plan() { _slad FORMAT; }
         mount_filesystems() { _slad montuj; }
+        findmnt() { echo "${ZAMONTOWANE:-${ROOT_PARTITION}}[/@]"; }
         mountpoint() { [[ "${mounts}" == "1" ]] && grep -q montuj "${T}/slad"; }
         preflight_checks() { :; }
         run_step() { _slad "$1"; }
@@ -55,6 +56,10 @@ assert_eq "partycja nie daje się zamontować: stop" "montuj STOP" "$(_go resume
 assert_contains "…z powodem" "cannot be mounted" "$(cat "${T}/err")"
 # Skasowane punkty kazałyby przejść wszystkie fazy od nowa na gotowym systemie.
 assert_eq "…i bez kasowania punktów kontrolnych" "disks,pkg_install,users" "$(command ls "${T}/cp" | paste -sd, -)"
+DRUGI=$(lsblk -dnpo NAME 2>/dev/null | sed -n 2p); : "${DRUGI:=/dev/null}"
+assert_eq "zamontowane jest co innego niż w konfiguracji: stop" "montuj STOP" "$(ZAMONTOWANE="${DRUGI}" _go install disks "" "${R}" 1 tak)"
+assert_contains "…z obu nazwami i wyjściem" "umount -R" "$(cat "${T}/err")"
+assert_eq "konfiguracja bez partycji, cel nadal zamontowany: stop" "STOP" "$(ZAMONTOWANE="${R}" _go install disks "" "" 1 tak | sed 's/montuj //')"
 assert_eq "partycji nie ma (inna nazwa po restarcie): stop" "STOP" "$(_go resume disks /dev/nie-ma2 /dev/nie-ma2 1 tak)"
 assert_contains "…z powodem" "cannot be mounted" "$(cat "${T}/err")"
 assert_eq "…także bez punktu disks" "STOP" "$(_go resume users /dev/nie-ma2 /dev/nie-ma2 1 tak)"

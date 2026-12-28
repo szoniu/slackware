@@ -2,7 +2,7 @@
 
 Interaktywny instalator Slackware64 `-current` w terminalu, z rodziny instalatorów `void`, `gentoo`, `alpine`, `nixos`, `chimeraos`, `porteux` i `freebsd`.
 
-> **Stan: w budowie. Nie zainstaluje jeszcze systemu.** Działa kreator, wykrywanie sprzętu i próba na sucho. Dopóki brakuje faz z dalszych etapów, instalator odmawia startu i nie dotyka dysku.
+> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć), który służy testom. Pełny zestaw z pulpitem, szyfrowanie i migawki powstają w dalszych etapach; do tego czasu instalator odmawia ich instalacji i nie dotyka dysku.
 
 ## Co da się uruchomić
 
@@ -20,7 +20,11 @@ Docelowo: `./install.sh` instaluje, a `./install.sh --resume` kończy przerwaną
 
 - 64-bitowe UEFI z wyłączonym Secure Bootem (32-bitowe UEFI jest odrzucane),
 - **cały dysk** od 40 GB; dual-bootu pierwsza wersja nie obsługuje,
-- internet. Wi-Fi da się ustawić w kreatorze.
+- internet. Wi-Fi da się ustawić w kreatorze. Brakujące na live ISO narzędzia (`curl`, `xz`, `gpg`) instalator po pytaniu doinstaluje sam.
+
+## Pakiety i podpisy
+
+Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i osobno każdy pakiet, a niezgodność zatrzymuje instalację bez możliwości pominięcia. Lista starsza niż 30 dni wymaga potwierdzenia.
 
 ## Preset
 
@@ -31,4 +35,4 @@ Kreator zapisuje ustawienia do pliku i wczytuje je na innej maszynie; przykład:
 - [Projekt](docs/projekt.md): decyzje, budowa, fakty ze źródłami, ryzyka.
 - [Plan](docs/plan.md): etapy, usterki wzorca i ich testy, handoff.
 - [`CLAUDE.md`](CLAUDE.md): budowa kodu i zasady.
-- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`.
+- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`.

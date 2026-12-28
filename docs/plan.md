@@ -1,10 +1,12 @@
 # Instalator Slackware: plan etapów
 
-Stan: zaakceptowany przez Macieja 28.12.2026, etap 0 zrobiony tego samego dnia. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0 i 1 zrobione tego samego dnia. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Podstawa kodu
 
 Kod pochodzi z `void`, commit **b56e23d** (`main` po scaleniu `fix/kreator-preset`, PR #18). Plan zakładał czekanie na to scalenie; Maciej zdecydował 28.12.2026, żeby nie czekać, więc praca ruszyła od 8217f83. Drzewo plików obu commitów jest identyczne, nie było czego przenosić.
+
+Przed etapem 1 porównane z `void` do **f84156b** (PR #19). Nic do przeniesienia: poprawka partycji wymiany (void#42) i sterownik `mesa` (void#38) były tu od etapu 0, a rozpoznawanie nowej partycji dotyczy dual-bootu, którego tu nie ma.
 
 ## Usterki, których nie wolno skopiować
 
@@ -68,6 +70,22 @@ Wszystkie są też w void b56e23d (zgłoszone jako void#44, #45, #46 i zbiorczo 
 
 Z dwóch przeglądów PR (28.12.2026) doszły usterki z tego samego kodu, wszystkie poprawione z testami: błąd `lsblk` traktowany jak pusty dysk, partycja albo nośnik live ISO jako `TARGET_DISK`, zignorowany błąd odczytu nowej tablicy partycji, ponowna próba z LUKS stająca na zamontowanym rootcie, `--help` rozbierający chroot trwającej instalacji, kroki pominięte przed chrootem bez śladu, próba na sucho kasująca punkty kontrolne i uruchamiająca haki, plik wymiany aktywny po odmontowaniu, Wstecz odbijające się od ekranu sieci, brak drogi bez sieci, nazwy Wi-Fi spoza ASCII, użytkownik o nazwie konta systemowego, „Preset Saved” bez zapisu. Większość jest też w void.
 
+### Znalezione w etapie 1
+
+Wszystkie wyszły w maszynie wirtualnej albo z odczytu pakietów `-current`; każda ma test.
+
+| Usterka | Skutek | Test |
+|---|---|---|
+| `grub-install` 2.16 zostawia stary wpis EFI, gdy zgadza się sama ścieżka programu („already registered”) | po reinstalacji maszyna nie startuje, choć instalator kończy z kodem 0. `void` ma GRUB 2.12 bez tego zachowania | `test_bootloader` |
+| `mirrors.slackware.com` część żądań obsługuje sam, a część przekierowuje; `curl` bez `-L` zapisuje stronę HTML z kodem 0 | lista z jednego serwera, pakiety z drugiego | `test_pkg` |
+| `installpkg` wpisuje pakiet do bazy przed rozpakowaniem i ukrywa błędy `tar` | po awarii albo przy pełnym dysku pakiet wygląda na zainstalowany | `test_pkg` |
+| Skrypt pakietu `openssh` uruchamia ponownie `sshd`, a `sysvinit` budzi init, jeśli nie rozpoznają instalatora | działają na live ISO, nie w systemie docelowym | `test_pkg` |
+| `geninitrd` zwraca kod `update-grub`, nie generatora | brak initrd wygląda na sukces | `test_configure` |
+| Grupy użytkownika sprawdzane programem `getent` | bez pełnego pakietu `glibc` użytkownik dostaje tylko `wheel` | `test_system` |
+| Drugie `--install` z nową konfiguracją przy zamontowanym celu | praca bez znajomości partycji, `fstab` bez roota | `test_progress` |
+| Poprawnie podpisana, ale stara lista pakietów | porzucony serwer albo podsunięty dawny stan ze znanymi lukami | `test_pkg` |
+| `--non-interactive` bez terminala pada na okienku postępu | instalacja przez SSH albo z crona nie rusza | `test_livetools` |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -82,7 +100,7 @@ Z dwóch przeglądów PR (28.12.2026) doszły usterki z tego samego kodu, wszyst
 - `gosc.sh` kasuje dysk, ale tylko ten z numerem seryjnym nadanym przez `vm.sh`.
 - Dysk virtio przedstawia się jako obrotowy, więc kreator nie pyta o TRIM. Etap 2 potrzebuje innego typu dysku w maszynie.
 - **Etapy pulpitu (4-6) w kontenerze** z obrazu `localhost/qemu-virgl`, który już jest na `nuc` (zgoda Macieja 28.12.2026: własna nazwa, bez roota, porty tylko na 127.0.0.1). QEMU z AlmaLinux nie ma `virtio-vga-gl`, a mango i niri potrzebują akceleracji 3D. Informacja od sesji koordynatora i z komentarza w `vm.sh`; sam tego jeszcze nie sprawdziłem.
-- Pakiety z zamrożonej kopii drzewa (obraz DVD `-current` 5,5 GB z [slackware.nl](https://slackware.nl/slackware/slackware64-current-iso/)), żeby dwa przebiegi dawały ten sam wynik. Osobny przebieg z prawdziwego serwera przed końcem etapu 1 i 7.
+- Pakiety z zamrożonej kopii drzewa (obraz DVD `-current` 5,5 GB z [slackware.nl](https://slackware.nl/slackware/slackware64-current-iso/), `vm.sh drzewo`), żeby dwa przebiegi dawały ten sam wynik. Podaje je `serwer.py` w tej samej jednostce co QEMU; maszyna widzi go jako `https://10.0.2.2:8443`. Obraz nie ma katalogów `extra`, `pasture` i `testing`, więc `slackpkg update` wypisuje dla nich 404. Osobny przebieg z prawdziwego serwera przed końcem etapu 1 i 7.
 
 ## Etapy
 
@@ -95,24 +113,32 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - Bramka: dopóki brakuje funkcji z `PLANNED_FUNCTIONS`, instalator odmawia startu, także z `--force`.
 - **Wynik:** testy jednostkowe i `shellcheck` zielone na gospodarzu i w maszynie (tam bez `shellcheck`). Na `nuc` live ISO wstaje, skrypt wchodzi przez SSH, `gosc.sh` przechodzi 49 z 49 na prawdziwym dysku maszyny (btrfs, ext4, LUKS1, wznowienie, ponowna próba po nieudanej), a kreator przechodzi na konsoli od początku do końca na sucho.
 
-### Etap 1: system konsolowy
+### Etap 1: system konsolowy (zrobiony 28.12.2026)
 
-- `lib/pkg.sh`, `lib/services.sh`, konta, język, `fstab`, GRUB na UEFI. btrfs z subwolumenami, bez szyfrowania, krótka lista pakietów.
-- **Test:** system wstaje do logowania, root i użytkownik się logują, sieć działa, `findmnt` pokazuje `@` i `@home`, `slackpkg update` przechodzi.
-- **Awaria:** przerwanie w połowie instalacji pakietów, potem `--resume`: dysk nie jest formatowany, instalacja się kończy.
-- **Zepsuty most:** podmieniony pakiet i podmieniona lista sum zatrzymują instalację bez możliwości pominięcia.
-
-- **Wiadomo z etapu 0:**
-  - Live ISO Voida w wersji `base` nie ma `curl`, `xz` ani `gpg`. Dziś `preflight` tylko je wylicza i przerywa; do rozstrzygnięcia, czy instalator ma je doinstalować.
-  - Konwencje plików ze źródeł `-current`: `/etc/HOSTNAME` z pełną nazwą, `/etc/localtime` jako dowiązanie, `/etc/profile.d/lang.sh`, `/etc/rc.d/rc.keymap` z `loadkeys`. Odczyt jest w `lib/resume.sh`; zapis ma dać plik, który ten odczyt rozumie.
-  - Usługa jest włączona, gdy jej skrypt `rc.*` jest wykonywalny. `drop_dns_info` patrzy tak na `rc.networkmanager`.
-  - `checkpoint_validate` dla faz `pkg_*` opiera się na bazie pakietów; po napisaniu `lib/pkg.sh` sprawdzić, czy warunki pasują.
+- `lib/pkg.sh`, `lib/livetools.sh`, `lib/initrd.sh`, `lib/services.sh`, konfiguracja systemu w `lib/system.sh`. btrfs z subwolumenami, bez szyfrowania, krótka lista 115 pakietów (`data/packages-minimal.txt`).
+- **Decyzja Macieja (ankieta 28.12.2026):** brakujące `curl`, `xz` i `gpg` instalator doinstalowuje sam po jednym pytaniu. Sprawdzone na Voidzie; nazwy pakietów dla Debiana, Fedory, Archa, openSUSE i Alpine sprawdzone w ich spisach, ale nie uruchomione (etap 7).
+- **Test (zimny start):** system wstaje do logowania, root i użytkownik logują się na konsoli, sieć i DNS działają, `findmnt` pokazuje `@`, `@home`, `@var-log` i `@snapshots`, `slackpkg update` przechodzi. Całość robi `instalacja.sh calosc`.
+- **Awaria:** zasilanie odcięte po ok. 60 pakietach, potem nowe live ISO i `--resume`. System plików ten sam (UUID), instalacja się kończy, system wstaje. Dziennik po odcięciu miał 40 pozycji, więc 20 pakietów poszło drugi raz.
+- **Zepsuty most:** podmieniona lista sum zatrzymuje instalację przed ruszeniem dysku, podmieniony pakiet przed zainstalowaniem czegokolwiek. Pominąć się nie da.
+- @PRAWDZIWY@
+- Czas w maszynie (4 rdzenie, pakiety z lokalnego serwera): ok. 4 minuty, z czego ok. 2 minuty `installpkg`. Pełny zestaw zmierzymy w etapie 4.
 
 ### Etap 2: szyfrowanie
 
 - LUKS, `crypttab`, plik klucza, `geninitrd` z `dracut`, TRIM jako świadomy wybór.
 - **Test:** trzy warianty LUKS po kolei, wynik zapisany w `docs/`. Jedno pytanie o hasło, start po zimnym uruchomieniu, `cryptsetup luksDump` zgodny z wyborem, hasła nie ma w logu ani w `/tmp`.
 - **Bramka:** gdy `dracut` nie da pewnego startu, sprawdzamy `mkinitrd`; zmiana wraca do Macieja z porównaniem.
+
+- **Wiadomo z etapu 1 (z prawdziwych startów):**
+  - `initrd_build` ustawia `GENERATOR=dracut` w `/etc/default/geninitrd` i ogląda wynik przez `lsinitrd`. Zmienna `INSIDE_INSTALLER` musi być wtedy nieustawiona, bo `setup.01.mkinitrd` wraca z nią do `mkinitrd`.
+  - `btrfs`, `dm-crypt`, `virtio`, NVMe, AHCI, `vfat` i `efivarfs` są w jądrze 7.3.11 na stałe. initrd `--hostonly` ma ok. 17 MB z `zstd` (21 MB z `gzip`); jego moduły jądra to głównie kryptografia.
+  - `dracut` wybiera `zstd`, a gdy go nie ma, `gzip -9` (ok. 40 s). Program `strings` z `binutils` jest potrzebny `geninitrd` do odczytu wersji jądra.
+  - `hostonly_cmdline=yes` (ustawienie Slackware) zapisuje w initrd `root=UUID=…` i `rootflags=…,subvolid=256,subvol=/@`. Przy LUKS trzeba sprawdzić, co trafi tam obok `rd.luks.*` z GRUB-a, a **etap 3** musi to nadpisać, inaczej start z migawki zamontuje `@`.
+  - Klawiatura w initrd: `dracut` sam bierze mapę z `/etc/rc.d/rc.keymap` (`etc/vconsole.conf` w initrd ma `KEYMAP="pl"`), więc hasło do LUKS w initrd da się wpisać na wybranym układzie. GRUB pyta wcześniej i zawsze na układzie US.
+  - `geninitrd` na końcu sam woła `update-grub`, jeszcze przed fazą `bootloader`, i kasuje osierocone initrd oraz moduły.
+  - GRUB czyta jądro z btrfs ze skompresowanego `@` (`/@/boot/…`) i sam dodaje `rootflags=subvol=@`. W menu są dwa wpisy tego samego jądra: dowiązanie `vmlinuz-generic` i plik z wersją.
+  - Po `grub-install` sprawdzaj wpis EFI po identyfikatorze partycji, nie po nazwie (lista usterek wyżej).
+  - Bramka przepuści LUKS, gdy powstanie `resume_open_luks` (część `luks` w `PLANNED_FUNCTIONS`), czyli `--resume` dla zamkniętego kontenera.
 
 - **Wiadomo z etapu 0:**
   - `/etc/default/geninitrd` ma domyślnie `GENERATOR=mkinitrd`, a dla dracuta `--hostonly` i `KERNEL=/boot/vmlinuz-generic`. Wynik to `/boot/initrd-<wersja>.img`.
@@ -124,6 +150,8 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - `slackpkg-snapshot`, wpisy migawek w GRUB-ie, czarna lista dla naszych pakietów.
 - **Test:** instalacja ze starszej kopii drzewa, aktualizacja do nowszej z innym jądrem, start; potem start z migawki i trwałe cofnięcie razem z jądrem.
 - **Zepsuty most:** uszkodzony initrd po aktualizacji, system wraca z migawki wybranej w menu.
+
+- **Wiadomo z etapu 1:** pakiet `grub` przy aktualizacji uruchamia `/boot/grub/grub-install-slackware.sh`, jeśli istnieje i jest wykonywalny (`GRUB_INSTALL_SCRIPT`). To gotowe miejsce na nasze `grub-install` z kontrolą wpisu EFI.
 
 ### Etap 4: pełny zestaw i Plasma
 
@@ -153,9 +181,11 @@ Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test inst
 
 ## Handoff
 
-- **Zrobione 28.12.2026:** projekt i plan (rano), etap 0 (#1).
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #1 to etap 0, #2 to etap 1, #8 to etap 7.
-- **Na `nuc`:** w `~/vm/slackware` leży obraz live ISO, wyjęte z niego jądro i klucz SSH maszyny. Maszyna jest wyłączona, dysków nie ma.
-- **Następna sesja zaczyna od:** etapu 1 (#2). Najpierw plan kodu dla `lib/pkg.sh` i sekcja „Wiadomo z etapu 0”.
-- **Znane ograniczenie:** gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
-- **Otwarte:** skąd wziąć `curl`, `xz` i `gpg` na ubogim live ISO.
+- **Zrobione 28.12.2026:** projekt i plan (rano), etap 0 (#1), etap 1 (#2).
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #3 to etap 2, #8 to etap 7.
+- **Na `nuc`:** w `~/vm/slackware` leży live ISO, jądro, klucz SSH, certyfikat serwera testowego i `drzewo` (kopia `-current` z 28.12.2026, 5,5 GB). Maszyna jest wyłączona, dysków nie ma.
+- **Następna sesja zaczyna od:** etapu 2 (#3), sekcja „Wiadomo z etapu 1”. Najpierw trzy warianty LUKS na działającym już `instalacja.sh calosc`.
+- **Znane ograniczenia:**
+  - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
+  - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
+  - `sshd` zostaje włączony, jak w dystrybucji (root bez logowania hasłem).

@@ -27,7 +27,13 @@ readonly -a PKG_ESSENTIAL=(aaa_base etc pkgtools kernel-generic grub dracut mkin
 # taken by one running inside the target - and the one of sysvinit pokes init.
 : "${PKG_MARKERS:=/usr/lib/setup/setup /etc/slack-installer}"
 
+# An older list is accepted only after a question. The tree changes almost daily;
+# a list from weeks ago is a dead mirror or somebody replaying a signed but old
+# state with known holes. Own threshold; the e2e tests use a frozen tree.
+: "${PKG_MAX_AGE_DAYS:=30}"
+
 PKG_MIRROR=""
+_PKG_SIGNED_AT=0    # newest list accepted in this run, seconds since 1970
 _PKG_GPGHOME=""
 _PKG_TOOLS=""
 _PKG_VERIFIED=0
@@ -81,12 +87,12 @@ _pkg_gpg() {
 
 # _pkg_signed <file> — is <file>.asc a good signature of <file> by THE key?
 # Exit status 0 of gpg alone is not enough: the fingerprint has to match too.
-# Prints the date of the signature.
+# Prints when it was signed: "2026-12-28 1798431476".
 _pkg_signed() {
     local status
     status=$(_pkg_gpg --status-fd 1 --verify "$1.asc" "$1" 2>>"${LOG_FILE}") || return 1
     awk -v key="${SLACKWARE_KEY_FPR}" \
-        '$2 == "VALIDSIG" && $NF == key { print $4; ok = 1 } END { exit !ok }' <<< "${status}"
+        '$2 == "VALIDSIG" && $NF == key { print $4, $5; ok = 1 } END { exit !ok }' <<< "${status}"
 }
 
 # --- The list of packages ---
@@ -115,18 +121,23 @@ _pkg_resolve_mirror() {
 }
 
 # _pkg_fetch_index <dir> — One attempt at a signed list
-# Returns 1: not downloaded, 2: the signature is wrong, 3: not a usable tree
+# Returns 1: not downloaded, 2: the signature is wrong, 3: not a usable tree,
+# 4: signed, but older than the list this run has already seen
 _pkg_fetch_index() {
-    local dir="$1" file signed_on
+    local dir="$1" file signed_on signed_at
     rm -rf "${dir}"
     mkdir -p "${dir}"
     for file in CHECKSUMS.md5 CHECKSUMS.md5.asc; do
         _pkg_curl -o "${dir}/${file}" "${PKG_MIRROR}/${SLACKWARE_TREE}/${file}" || return 1
     done
     signed_on=$(_pkg_signed "${dir}/CHECKSUMS.md5") || return 2
+    signed_at="${signed_on#* }"
+    [[ "${signed_at}" =~ ^[0-9]+$ ]] || return 2
+    if [[ ${signed_at} -lt ${_PKG_SIGNED_AT} ]]; then return 4; fi
     printf '%s\n' "${PKG_MIRROR}" > "${dir}/mirror"
     _pkg_choose "${dir}" || return 3
-    einfo "Package list signed on ${signed_on}: $(wc -l < "${dir}/list") packages to install"
+    _PKG_SIGNED_AT=${signed_at}
+    einfo "Package list signed on ${signed_on% *}: $(wc -l < "${dir}/list") packages to install"
 }
 
 # _pkg_refresh_index <dir> — A signed list, or no installation
@@ -147,12 +158,14 @@ _pkg_refresh_index() {
                 return 0 ;;
             1)  ewarn "The package list could not be downloaded (attempt ${attempt})" ;;
             2)  ewarn "The signature of the package list does not match (attempt ${attempt})" ;;
+            4)  ewarn "The server returned an OLDER package list than before (attempt ${attempt})" ;;
             *)  break ;;
         esac
     done
     case "${rc}" in
         1) return 1 ;;
         2) die "The package list from ${PKG_MIRROR} is NOT signed by the Slackware key. Nothing from this server will be installed. Choose another server." ;;
+        4) die "${PKG_MIRROR} keeps returning an older package list than a moment ago. Choose another server." ;;
         *) die "The package tree on ${PKG_MIRROR} does not have the packages this installer needs (see ${LOG_FILE})." ;;
     esac
 }
@@ -208,6 +221,26 @@ pkg_probe() {
     try_must "Checking the package server" _pkg_resolve_mirror
     try_must "Checking the signed package list" _pkg_refresh_index "${dir}/index"
     rm -rf "${dir}"
+    _pkg_check_age
+}
+
+# _pkg_check_age — A signature says who, not when: ask before using an old list
+_pkg_check_age() {
+    local days
+    days=$(( ($(date +%s) - _PKG_SIGNED_AT) / 86400 ))
+    if [[ ${days} -lt -1 ]]; then
+        ewarn "The package list was signed in the future - the clock of this machine is wrong"
+    fi
+    if [[ ${days} -le ${PKG_MAX_AGE_DAYS} ]]; then return 0; fi
+    ewarn "The package list on ${PKG_MIRROR} is ${days} days old"
+    if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
+        die "The package list on ${PKG_MIRROR} is ${days} days old, more than ${PKG_MAX_AGE_DAYS}. Choose another server, or set PKG_MAX_AGE_DAYS if this is intended. No disk was changed."
+    fi
+    on_terminal dialog_yesno "Old Package List" \
+        "The package list on this server was signed ${days} days ago:\n\n  ${PKG_MIRROR}\n\n\
+Slackware -current usually changes every few days. The server may be\n\
+abandoned, and the packages may have known security holes.\n\n\
+Install from it anyway?" || die "Aborted: old package list. No disk was changed."
 }
 
 # _pkg_load_journal — Read which packages are done into _PKG_DONE

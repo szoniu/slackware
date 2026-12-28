@@ -3,6 +3,7 @@
 #
 # Przedtem: vm.sh setup && vm.sh drzewo. Kroki można puszczać osobno:
 #   instalacja.sh live <dysk>          live ISO, klucz SSH, instalator w maszynie
+#   instalacja.sh czysc                odmontuj cel i wymaż dysk maszyny
 #   instalacja.sh konf [ZMIENNA=w...]  konfiguracja do /root/k.conf (konf.sh)
 #   instalacja.sh start [argumenty]    install.sh w tle, domyślnie --install
 #   instalacja.sh czekaj [sekundy]     do końca instalacji; kod 0 tylko przy "KOD 0"
@@ -29,7 +30,7 @@ czekaj_na_ssh() {
     return 1
 }
 
-czysty_dysk() { vm ssh 'umount -R /mnt/slackware 2>/dev/null; for d in /dev/vda?* /dev/vda; do [ -b $d ] && wipefs -qa $d; done; rm -rf /tmp/slackware-installer* /root/wynik.log' 2>/dev/null; }
+czysc() { vm ssh 'umount -R /mnt/slackware 2>/dev/null; for d in /dev/vda?* /dev/vda; do [ -b $d ] && wipefs -qa $d; done; rm -rf /tmp/slackware-installer* /root/wynik.log' 2>/dev/null; }
 
 live()  { vm live "$1"; vm wpusc; vm wgraj; }
 # shellcheck disable=SC2120  # argumenty podaje wołający z wiersza poleceń
@@ -37,8 +38,9 @@ konf()  { bash "${HERE}/konf.sh" "$@" | vm ssh 'umask 077; cat > /root/k.conf'; 
 
 start() {
     [[ $# -gt 0 ]] || set -- --install --config /root/k.conf
-    # Certyfikat serwera testowego przez zmienną curla; instalator o nim nie wie
-    vm ssh "rm -f /root/wynik.log; cd /root; CURL_CA_BUNDLE=/root/serwer.crt setsid bash -c 'bash slackware/install.sh $* --non-interactive > wynik.log 2>&1; echo KOD \$? >> wynik.log' > /dev/null 2>&1 < /dev/null &"
+    # Certyfikat serwera testowego przez zmienną curla; instalator o nim nie wie.
+    # Drzewo jest zamrożone, stąd duży dopuszczalny wiek listy.
+    vm ssh "rm -f /root/wynik.log; cd /root; CURL_CA_BUNDLE=/root/serwer.crt PKG_MAX_AGE_DAYS=3650 setsid bash -c 'bash slackware/install.sh $* --non-interactive > wynik.log 2>&1; echo KOD \$? >> wynik.log' > /dev/null 2>&1 < /dev/null &"
 }
 
 czekaj() {
@@ -92,6 +94,7 @@ awaria() {
     vm ssh "${ZAPIS}" | paste -sd' ' | tee "${VM_DIR:-${HOME}/vm/slackware}/przed-awaria.txt"
     # SIGKILL dla QEMU: gość nie ma szansy niczego dopisać na dysk
     systemctl --user kill --signal=SIGKILL vm-slackware.service
+    while vm stan >/dev/null; do sleep 1; done
     echo "zasilanie odcięte (UUID, wpisy w bazie, dziennik: wyżej)"
 }
 
@@ -101,7 +104,8 @@ wznow() {
     przed=$(cut -d' ' -f1 "${VM_DIR:-${HOME}/vm/slackware}/przed-awaria.txt")
     vm ssh 'mount -o ro,subvol=@ /dev/vda2 /mnt && wc -l < /mnt/var/lib/slackware-installer/packages/installed; umount /mnt'
     start --resume
-    sleep 25
+    # Najpierw doinstalowuje narzędzia i szuka instalacji na dyskach
+    for _ in $(seq 1 30); do ! vm ssh "test -s ${DANE}/packages/pending" || break; sleep 2; done
     vm ssh "${ZAPIS}" | paste -sd' '
     po=$(vm ssh 'blkid -s UUID -o value /dev/vda2')
     [[ "${przed}" == "${po}" ]] || die "dysk sformatowany: ${przed} -> ${po}"
@@ -111,7 +115,7 @@ wznow() {
 
 # _most <nazwa nakładki> <oczekiwany powód> — instalacja z zepsutego serwera
 _most() {
-    czysty_dysk || true
+    czysc || true
     konf "MIRROR_URL=https://10.0.2.2:8443/$1"; start
     if czekaj 120 >/dev/null; then die "$1: instalacja PRZESZŁA"; fi
     vm ssh "grep -qF '$2' /tmp/slackware-installer.log" || { vm ssh 'tail -5 /tmp/slackware-installer.log'; die "$1: inny powód niż '$2'"; }
@@ -135,7 +139,7 @@ most() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    live|konf|start|czekaj|zimny|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
+    live|czysc|konf|start|czekaj|zimny|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
     calosc) live "$1"; konf; start; czekaj; zimny "$1"; sprawdz; logowanie ;;
-    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
