@@ -17,6 +17,13 @@ assert_eq "hash ustawiony" 'ok root:$6$x$y:9804:0:::::' "$(_root '$6$x$y')"
 assert_eq "bez hasha konto jest zamknięte" 'ok root:!:9804:0:::::' "$(_root '')"
 assert_eq "pominięty krok ustawiania hasła zatrzymuje instalację" "stop" "$(BREAK=1 _root '$6$x$y')"
 
+echo "=== Grupy użytkownika z /etc/group systemu ==="
+printf 'root:x:0:root\nwheel:x:10:root\naudio:x:17:root,pulse\nvideo:x:18:sddm\n' > "${T}/grupy"
+out=$( ( ROOT_PASSWORD_HASH='$6$a' USERNAME=jan USER_GROUPS=wheel,audio,video,nie-ma,oot; export GROUP_FILE="${T}/grupy" SHADOW_FILE=/dev/null
+         _set_password_hash() { :; }; _configure_sudo_wheel() { :; }; id() { return 1; }; useradd() { echo "useradd $*"; }
+         getent() { return 1; }; system_create_users; cat "${LOG_FILE}" ) 2>/dev/null )
+assert_contains "istniejące grupy, bez programu getent" "useradd -m -G wheel,audio,video -s" "${out}"
+
 echo "=== sudo dla grupy wheel ==="
 _sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"
           SUDO_ROOT="${T}/s" _configure_sudo_wheel >/dev/null 2>&1 && echo ok || echo stop; }
@@ -39,7 +46,9 @@ assert_contains "root na @" "UUID=U-sda3 / btrfs subvol=@,compress=zstd,noatime,
 assert_contains "@home" "UUID=U-sda3 /home btrfs subvol=@home," "${out}"
 assert_contains "ESP" "UUID=U-sda1 /boot/efi vfat" "${out}"
 assert_contains "partycja wymiany" "UUID=U-sda2 none swap" "${out}"
-assert_not_contains "bez tmpfs na /tmp: budowanie pakietów się w nim nie zmieści" "tmpfs" "${out}"
+assert_not_contains "bez tmpfs na /tmp: budowanie pakietów się w nim nie zmieści" " /tmp " "${out}"
+assert_contains "/dev/shm: rc.udev montuje je według fstab" "tmpfs /dev/shm tmpfs nosuid,nodev,noexec" "${out}"
+assert_contains "devpts z grupą tty" "devpts /dev/pts devpts gid=5,mode=620" "${out}"
 out=$(FILESYSTEM=btrfs BTRFS_SUBVOLUMES="" SWAP_TYPE=zram _fstab)
 assert_contains "btrfs bez subwolumenów: root bez subvol=" "/ btrfs compress=zstd,noatime,defaults" "${out}"
 assert_not_contains "stara partycja wymiany nie wchodzi przy zram" "swap" "${out}"

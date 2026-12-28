@@ -1,0 +1,30 @@
+# Krótka lista pakietów (PACKAGE_SET=minimal): system konsolowy z siecią.
+# Służy testom etapów konsolowych, a nie codziennej pracy.
+#
+# Nazwy bez wersji. Slackware nie zna zależności, więc biblioteki są wypisane
+# jawnie. Druga część listy powstała z odczytu DT_NEEDED programów z pierwszej
+# części na drzewie -current z 28.12.2026, bez dodatków, których system
+# konsolowy nie używa (modem, Bluetooth, dirmngr, narzędzia graficzne GRUB-a).
+
+aaa_base aaa_glibc-solibs aaa_libraries aaa_terminfo acl acpid attr bash bin
+btrfs-progs bzip2 coreutils cpio cracklib cryptsetup dbus dcron devs dialog
+dosfstools dracut e2fsprogs efibootmgr elogind etc eudev file findutils gawk
+glibc-zoneinfo grep grub gzip hostname hwdata kbd kernel-generic kmod less libpwquality
+logrotate lvm2 mkinitrd openssl-solibs pam patch pciutils pkgtools procps-ng
+sed shadow sysklogd sysvinit sysvinit-functions sysvinit-scripts tar usbutils
+util-linux which xfsprogs xz
+diffutils nano slackpkg sudo
+# spleen: czcionka, której szuka rc.font; bez niej konsola nie ma polskich liter
+spleen
+# binutils: geninitrd czyta wersję jądra programem strings
+# perl: c_rehash, bez którego update-ca-certificates nie zrobi listy certyfikatów
+binutils perl
+# zstd: dracut woli go od gzip, a initrd powstaje kilka razy szybciej
+glibc-i18n ncurses polkit zstd
+NetworkManager ca-certificates curl dhcpcd gnupg2 iproute2 iputils net-tools
+network-scripts openssh openssl wget
+
+# Biblioteki (newt: nmtui, czyli Wi-Fi z konsoli)
+brotli cyrus-sasl duktape efivar glib2 gnutls icu4c inih libassuan libcbor libedit
+libfido2 libgcrypt libksba libmnl libndp libtasn1 liburing lz4 lzlib lzo
+mozilla-nss nettle newt nghttp2 nghttp3 ngtcp2 npth p11-kit sqlite userspace-rcu

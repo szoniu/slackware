@@ -7,8 +7,12 @@
 #   vm.sh wpusc              klucz SSH na live ISO przez konsolę szeregową
 #   vm.sh ssh [polecenie]    root w maszynie
 #   vm.sh wgraj              skopiuj instalator do /root/slackware w maszynie
+#   vm.sh drzewo             kopia -current z obrazu DVD (5,5 GB) dla serwera pakietów
 #   vm.sh shot <plik.png>    zrzut ekranu; vm.sh qmp … — klawisze (qmp.py)
 #   vm.sh stan | stop        czy działa | wyłącz
+#
+# Obok QEMU działa serwer.py: maszyna widzi go jako https://10.0.2.2:$HTTPS_PORT
+# (na gospodarzu 127.0.0.1). Oba w jednej jednostce systemd i pod jednym limitem.
 #
 # Wszystko leży w $VM_DIR (dyski w plikach) i słucha tylko na 127.0.0.1. Sieć
 # gospodarza bez zmian: QEMU w trybie użytkownika. Partycjonowanie zawsze w
@@ -20,6 +24,7 @@ VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
 NAME="vm-slackware"
 SSH_PORT="${SSH_PORT:-2231}"
 VNC_DISPLAY="${VNC_DISPLAY:-3}"          # 3 = port 5903
+HTTPS_PORT="${HTTPS_PORT:-8443}"
 # Gospodarz niesie też inne usługi: twardy limit na cały proces QEMU, a pamięć
 # gościa mniejsza o to, czego QEMU potrzebuje dla siebie.
 CPUS=4
@@ -30,6 +35,8 @@ LIMITS=(-p MemoryMax=6G -p MemorySwapMax=0 -p "CPUQuota=$(( CPUS * 100 ))%" -p C
 
 LIVE_URL="https://repo-default.voidlinux.org/live/current"
 LIVE_ISO="void-live-x86_64-20250202-base.iso"
+DVD_URL="https://slackware.nl/slackware/slackware64-current-iso"
+DVD_ISO="slackware64-current-install-dvd.iso"
 LIVE_USER="root" LIVE_PASS="voidlinux"
 LIVE_CMDLINE="root=live:CDLABEL=VOID_LIVE ro init=/sbin/init rd.luks=0 rd.md=0 rd.dm=0 loglevel=4 vconsole.keymap=us locale.LANG=en_US.UTF-8 rd.live.overlay.overlayfs=1 console=tty0 console=ttyS0,115200"
 
@@ -72,7 +79,22 @@ setup() {
     [[ -f vmlinuz ]] || python3 "${HERE}/iso.py" "${LIVE_ISO}" /boot/vmlinuz vmlinuz
     [[ -f initrd ]]  || python3 "${HERE}/iso.py" "${LIVE_ISO}" /boot/initrd initrd
     [[ -f id_vm ]]   || ssh-keygen -q -t ed25519 -N "" -C "${NAME}" -f id_vm
+    [[ -f serwer.crt ]] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+        -subj "/CN=${NAME}" -addext "subjectAltName=IP:10.0.2.2" -keyout serwer.key -out serwer.crt 2>/dev/null
+    chmod 600 serwer.key
     echo "gotowe: ${VM_DIR}"
+}
+
+tree() {
+    mkdir -p "${VM_DIR}"; cd "${VM_DIR}"
+    [[ ! -d drzewo ]] || die "${VM_DIR}/drzewo już jest; nowsze: usuń katalog i powtórz"
+    curl -fsSL -C - -o "${DVD_ISO}" "${DVD_URL}/${DVD_ISO}"
+    python3 "${HERE}/iso.py" --drzewo "${DVD_ISO}" drzewo.nowe
+    # Suma obrazu z tego samego serwera niczego by nie dowiodła; liczy się lista w środku
+    ( cd drzewo.nowe && grep -E ' \./slackware64/.*\.txz$' CHECKSUMS.md5 | md5sum -c --quiet - ) || die "drzewo niezgodne z CHECKSUMS.md5"
+    mv drzewo.nowe drzewo
+    rm "${DVD_ISO}"
+    echo "drzewo: ${VM_DIR}/drzewo"
 }
 
 start() {   # live|disk <dysk> [GB]
@@ -110,7 +132,10 @@ start() {   # live|disk <dysk> [GB]
     rm -f qmp.sock serial.sock serial.log
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     systemctl --user reset-failed "${NAME}.service" 2>/dev/null || true
-    systemd-run --user --quiet --collect --unit="${NAME}" "${LIMITS[@]}" -- "$(find_qemu)" "${q[@]}"
+    # shellcheck disable=SC2016  # rozwija wewnętrzny bash
+    systemd-run --user --quiet --collect --unit="${NAME}" "${LIMITS[@]}" -- \
+        bash -c 'if [[ -f "$2/serwer.crt" ]]; then python3 "$1" "$2" "$3" & fi; shift 3; exec "$@"' _ \
+        "${HERE}/serwer.py" "${VM_DIR}" "${HTTPS_PORT}" "$(find_qemu)" "${q[@]}"
     sleep 2
     is_running || { journalctl --user -u "${NAME}" -n 20 --no-pager >&2; die "QEMU nie wystartował"; }
     echo "start: ${mode} ${disk} (ssh 127.0.0.1:${SSH_PORT}, vnc 127.0.0.1:$(( 5900 + VNC_DISPLAY )))"
@@ -135,6 +160,7 @@ upload() {
     local repo; repo="$(cd "${HERE}/../.." && pwd)"
     vm_ssh 'rm -rf /root/slackware && mkdir -p /root/slackware'
     tar -C "${repo}" -cf - install.sh configure.sh lib tui data hooks presets tests | vm_ssh 'tar -C /root/slackware -xf -'
+    [[ ! -f "${VM_DIR}/serwer.crt" ]] || vm_ssh 'cat > /root/serwer.crt' < "${VM_DIR}/serwer.crt"
     echo "instalator w /root/slackware"
 }
 
@@ -149,6 +175,7 @@ cmd="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi
 case "${cmd}" in
     setup) setup ;;
+    drzewo) tree ;;
     live)  start live "$@" ;;
     disk)  start disk "$@" ;;
     wpusc) let_in ;;
@@ -158,5 +185,5 @@ case "${cmd}" in
     qmp)   python3 "${HERE}/qmp.py" "$@" ;;
     stan)  if is_running; then echo "działa"; else echo "nie działa"; exit 1; fi ;;
     stop)  stop ;;
-    *)     sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *)     sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

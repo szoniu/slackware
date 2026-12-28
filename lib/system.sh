@@ -1,6 +1,171 @@
 #!/usr/bin/env bash
-# system.sh — Accounts, fstab and maintenance jobs of the installed system
+# system.sh — Name, language, accounts, fstab and jobs of the installed system
+#
+# SYS_ROOT is empty in production; tests point the writers at a directory.
 source "${LIB_DIR}/protection.sh"
+
+# system_configure — Phase: what the setup program of Slackware asks about
+# The formats are those of /usr/lib/setup in the official installer. Each has a
+# reader in lib/resume.sh, which has to understand what is written here.
+system_configure() {
+    _set_hostname
+    _set_timezone
+    _set_locale
+    _set_keymap
+    _configure_slackpkg
+    _run_setup_scripts
+}
+
+# _set_shell_line <file> <prefix> <value> — "<prefix><value>", exactly once
+# Replaces the active line or adds one; comments stay.
+_set_shell_line() {
+    local file="$1" prefix="$2" value="$3" text
+    text=$(awk -v prefix="${prefix}" -v line="${prefix}${value}" '
+        index($0, prefix) == 1 { if (!done) print line; done = 1; next }
+        { print }
+        END { if (!done) print line }' "${file}") || return 1
+    # Not mv: the file keeps its owner and mode
+    printf '%s\n' "${text}" > "${file}"
+}
+
+# _set_hostname — /etc/HOSTNAME holds a full name, rc.M hands it to hostname
+_set_hostname() {
+    local etc="${SYS_ROOT:-}/etc" full="${HOSTNAME}.localdomain"
+    echo "${full}" > "${etc}/HOSTNAME"
+    touch "${etc}/hosts"
+    sed -i "/darkstar/d; /[[:space:]]${full//./\\.}[[:space:]]/d" "${etc}/hosts"
+    printf '127.0.0.1\t\t%s %s\n' "${full}" "${HOSTNAME}" >> "${etc}/hosts"
+    einfo "Host name: ${full}"
+}
+
+# _set_timezone — a link, as timeconfig makes it, and a clock kept in UTC
+_set_timezone() {
+    local root="${SYS_ROOT:-}" zone="${TIMEZONE}"
+    if [[ ! -f "${root}/usr/share/zoneinfo/${zone}" ]]; then
+        record_problem "Time zone '${zone}' does not exist - set to UTC (change it with timeconfig)"
+        zone="UTC"
+    fi
+    rm -f "${root}/etc/localtime" "${root}/etc/localtime-copied-from"
+    ln -s "/usr/share/zoneinfo/${zone}" "${root}/etc/localtime"
+    {
+        echo "# /etc/hardwareclock"
+        echo "#"
+        echo "# Tells how the hardware clock time is stored."
+        echo "# You should run timeconfig to edit this file."
+        echo
+        echo "UTC"
+    } > "${root}/etc/hardwareclock"
+    einfo "Time zone: ${zone}"
+}
+
+# _set_locale — LANG for login shells
+_set_locale() {
+    local root="${SYS_ROOT:-}" lang="${LOCALE}"
+    if [[ ! -d "${root}/usr/lib64/locale/${lang%.UTF-8}.utf8" ]]; then
+        record_problem "Language '${lang}' is not in the system - set to en_US.UTF-8"
+        lang="en_US.UTF-8"
+    fi
+    _set_shell_line "${root}/etc/profile.d/lang.sh" "export LANG=" "${lang}"
+    if [[ -f "${root}/etc/profile.d/lang.csh" ]]; then
+        _set_shell_line "${root}/etc/profile.d/lang.csh" "setenv LANG " "${lang}"
+    fi
+    einfo "Language: ${lang}"
+}
+
+# _set_keymap — the console keyboard; rc.M runs the script when it is executable
+_set_keymap() {
+    local root="${SYS_ROOT:-}" map="${KEYMAP:-us}" found
+    found=$(find "${root}/usr/share/kbd/keymaps" -name "${map}.map.gz" 2>/dev/null | head -1) || found=""
+    if [[ -z "${found}" ]]; then
+        record_problem "Keyboard map '${map}' does not exist - the console keeps the US layout"
+        return 0
+    fi
+    {
+        echo "#!/bin/sh"
+        echo "# Load the keyboard map. More maps are in /usr/share/kbd/keymaps."
+        echo "if [ -x /usr/bin/loadkeys ]; then"
+        echo " /usr/bin/loadkeys ${map}.map"
+        echo "fi"
+    } > "${root}/etc/rc.d/rc.keymap"
+    chmod 755 "${root}/etc/rc.d/rc.keymap"
+    einfo "Console keyboard: ${map}"
+}
+
+# _configure_slackpkg — one server, the signing key and the -current switch
+#
+# Without the key slackpkg downloads one by itself on the first update; without
+# the "current" file it stops to ask whether -current is really wanted.
+_configure_slackpkg() {
+    local root="${SYS_ROOT:-}" file gpg
+    file="${root}/etc/slackpkg/mirrors"
+    if [[ ! -f "${file}" ]]; then
+        record_problem "slackpkg is not installed - the system has no tool for updates"
+        return 0
+    fi
+    sed -i -E 's|^[[:space:]]*([a-z]+://)|# \1|' "${file}"
+    echo "$(slackware_mirror)/${SLACKWARE_TREE}/" >> "${file}"
+    mkdir -p "${root}/var/lib/slackpkg"
+    touch "${root}/var/lib/slackpkg/current"
+
+    # slackpkg takes the first of these it finds, each has its own keyring
+    for gpg in gpg1 gpg2 gpg; do
+        command -v "${gpg}" &>/dev/null || continue
+        try "Importing the Slackware key for slackpkg (${gpg})" \
+            env HOME="${root}/root" "${gpg}" --batch --import "${DATA_DIR}/slackware-key.asc"
+    done
+    # Daemons gpg has started would keep the target busy after the installation
+    HOME="${root}/root" gpgconf --kill all &>/dev/null || true
+    einfo "slackpkg: $(tail -1 "${file}")"
+}
+
+# _run_setup_scripts — Scripts the packages leave for after the installation
+#
+# Only those that do not ask anything: certificates, fonts, MIME types, icons.
+# The rest are dialogs about things already settled here (time zone, services,
+# boot loader) or not needed (mouse on the console, LILO).
+_run_setup_scripts() {
+    local root="${SYS_ROOT:-}" script name
+    for script in "${root}"/var/lib/pkgtools/setup/setup.*; do
+        name="${script##*/setup.}"
+        case "${name}" in
+            0[2-9].*|1[0-9].*|htmlview|cups-genppdupdate) ;;
+            *) continue ;;
+        esac
+        [[ -x "${script}" ]] || continue
+        # shellcheck disable=SC2016  # expanded by the inner bash
+        try "Running setup script ${name}" \
+            bash -c 'cd "$1/" && "./var/lib/pkgtools/setup/setup.$2" / "$3" < /dev/null' _ "${root}" "${name}" "${ROOT_PARTITION:-}"
+    done
+    # setup.11.cacerts hides its errors, and without the result https does not work
+    if [[ -d "${root}/etc/ssl/certs" && ! -s "${root}/etc/ssl/certs/ca-certificates.crt" ]]; then
+        record_problem "The list of certificate authorities is empty - run update-ca-certificates --fresh"
+    fi
+}
+
+# system_finalize — Last phase: would this system start?
+# Everything above can report success while a file is missing. Checked here, so
+# that the answer comes from the installer and not from a black screen.
+system_finalize() {
+    local root="${SYS_ROOT:-}" cfg kernel initrd
+    local -a problems=()
+    cfg="${root}${GRUB_CFG}"
+    kernel=$(sed -nE 's#^[[:space:]]*linux[[:space:]]+[^[:space:]]*(/vmlinuz-[^[:space:]]+).*#\1#p' "${cfg}" 2>/dev/null | head -1) || kernel=""
+    initrd=$(sed -nE 's#^[[:space:]]*initrd[[:space:]]+[^[:space:]]*(/initrd-[^[:space:]]+).*#\1#p' "${cfg}" 2>/dev/null | head -1) || initrd=""
+    if [[ -z "${kernel}" || ! -s "${root}/boot${kernel}" ]]; then problems+=("${GRUB_CFG} does not start an existing kernel"); fi
+    if [[ -z "${initrd}" || ! -s "${root}/boot${initrd}" ]]; then problems+=("${GRUB_CFG} does not load an existing initrd"); fi
+    if ! compgen -G "${root}/boot/efi/EFI/${EFI_BOOTLOADER_ID}/grub*.efi" >/dev/null; then
+        problems+=("no boot loader on the EFI partition")
+    fi
+    if ! awk '!/^#/ && $2 == "/" { ok = 1 } END { exit !ok }' "${root}/etc/fstab" 2>/dev/null; then
+        problems+=("/etc/fstab has no root filesystem")
+    fi
+    if [[ ${#problems[@]} -gt 0 ]]; then
+        local problem
+        for problem in "${problems[@]}"; do eerror "  - ${problem}"; done
+        die "The installed system would not start: ${problems[0]}"
+    fi
+    einfo "The installed system has a kernel, an initrd, a boot loader and an fstab"
+}
 
 # generate_fstab — Generate /etc/fstab
 generate_fstab() {
@@ -62,6 +227,12 @@ generate_fstab() {
             fi
         fi
 
+        # As the official installer writes them. rc.udev runs "mount /dev/shm",
+        # which does nothing without its line here.
+        echo "devpts            /dev/pts      devpts  gid=5,mode=620          0 0"
+        echo "proc              /proc         proc    defaults                0 0"
+        echo "tmpfs             /dev/shm      tmpfs   nosuid,nodev,noexec     0 0"
+
         # No tmpfs on /tmp: Slackware does not use one, and source builds unpack
         # there — a Rust build in RAM would not fit on a small machine.
 
@@ -112,7 +283,9 @@ system_create_users() {
         local g
         IFS=',' read -ra _groups <<< "${groups}"
         for g in "${_groups[@]}"; do
-            if getent group "${g}" &>/dev/null; then
+            # The file, not getent: that one comes with the full glibc package, and
+            # without it every group looked missing and was left out
+            if grep -q "^${g}:" "${GROUP_FILE:-/etc/group}" 2>/dev/null; then
                 valid_groups+="${valid_groups:+,}${g}"
             else
                 ewarn "Group '${g}' does not exist, skipping"

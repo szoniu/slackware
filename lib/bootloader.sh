@@ -37,7 +37,7 @@ bootloader_install() {
             grub-mkconfig -o "${GRUB_CFG}"
     fi
 
-    _verify_efi_entries
+    _ensure_efi_entry
 
     einfo "Bootloader installation complete"
 }
@@ -90,24 +90,40 @@ _configure_grub() {
     einfo "GRUB configured (${GRUB_DROPIN})"
 }
 
-# _verify_efi_entries — Is there a firmware boot entry for the new system?
-_verify_efi_entries() {
+# _efi_entry_exists <partition GUID> — does the firmware start OUR loader from
+# THIS partition? The name of an entry says nothing about where it points.
+_efi_entry_exists() {
+    [[ -n "$1" ]] || return 1
+    efibootmgr -v 2>/dev/null | grep -iF "GPT,$1," | grep -iF "\\EFI\\${EFI_BOOTLOADER_ID}\\grubx64.efi" >/dev/null
+}
+
+# _ensure_efi_entry — Make sure the firmware knows the new system
+#
+# grub-install 2.16 only compares the path of the loader. When an earlier
+# installation left an entry with the same path, it reports "already registered"
+# and exits with 0, while the entry points at a partition that has been erased:
+# the machine then finds nothing to start (28.12.2026, second installation on
+# one disk). Entries of others are left alone, even with our name: it may be
+# Slackware on another disk.
+_ensure_efi_entry() {
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         einfo "[DRY-RUN] Would verify EFI boot entries"
         return 0
     fi
 
-    local entries
-    entries=$(efibootmgr 2>/dev/null) || true
-    if [[ -z "${entries}" ]]; then
-        ewarn "Could not read EFI boot entries - check them with efibootmgr before rebooting"
-        return 0
+    local guid
+    guid=$(blkid -s PARTUUID -o value "${ESP_PARTITION:-}" 2>/dev/null) || guid=""
+    if [[ -n "${guid}" ]] && ! _efi_entry_exists "${guid}"; then
+        ewarn "No EFI boot entry for ${ESP_PARTITION} yet - adding one"
+        try "Adding the EFI boot entry" \
+            efibootmgr --create --disk "$(partition_to_disk "${ESP_PARTITION}")" --part "${ESP_PARTITION##*[!0-9]}" \
+            --label "${EFI_BOOTLOADER_ID}" --loader "\\EFI\\${EFI_BOOTLOADER_ID}\\grubx64.efi"
     fi
-    elog "EFI boot entries:"$'\n'"${entries}"
+    elog "EFI boot entries:"$'\n'"$(efibootmgr -v 2>&1 || true)"
 
-    if grep -qF "${EFI_BOOTLOADER_ID}" <<< "${entries}"; then
-        einfo "EFI boot entry present: ${EFI_BOOTLOADER_ID}"
+    if _efi_entry_exists "${guid}"; then
+        einfo "EFI boot entry present: ${EFI_BOOTLOADER_ID} on ${ESP_PARTITION}"
     else
-        ewarn "No ${EFI_BOOTLOADER_ID} EFI boot entry found - the machine may not boot from this disk"
+        record_problem "The firmware has no boot entry for ${ESP_PARTITION:-the EFI partition} - the machine may not start from this disk (see efibootmgr)"
     fi
 }

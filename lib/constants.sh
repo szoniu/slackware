@@ -37,6 +37,9 @@ unset HOSTNAME
 # Package server: ${MIRROR_URL}/${SLACKWARE_TREE}/ holds CHECKSUMS.md5
 readonly DEFAULT_MIRROR="https://mirrors.slackware.com/slackware"
 readonly SLACKWARE_TREE="slackware64-current"
+# The key every package and CHECKSUMS.md5 is signed with (data/slackware-key.asc,
+# also https://www.slackware.com/gpg-key). A different key in that file is refused.
+readonly SLACKWARE_KEY_FPR="EC5649DA401E22ABFA6736EF6A4463C040102233"
 
 # Default btrfs layout (name:mountpoint pairs) — the filesystem screen offers it
 # and config_load falls back to it when a btrfs config never set one.
@@ -90,23 +93,18 @@ readonly -a CHECKPOINTS=(
     "finalize"
 )
 
-# Functions the phases call that do not exist yet, with the stage of docs/plan.md
-# that brings them. The gate in install.sh refuses to touch a disk while any of
-# them is missing: a half-written installer must not wipe a disk it cannot fill.
-# A stage that adds a function changes nothing here — the gate looks at what is
+# Steps that belong to a feature, as "function:stage:feature". Two uses:
+#   - run_step leaves out a step whose feature is not selected (feature_wanted);
+#   - the gate in install.sh refuses to touch a disk while a SELECTED feature has
+#     no code yet. The stage is the one of docs/plan.md that brings it: a
+#     half-written installer must not wipe a disk it cannot fill.
+# A stage that adds a function changes nothing here: the gate looks at what is
 # defined, not at this list alone.
 readonly -a PLANNED_FUNCTIONS=(
-    "pkg_index:1"
-    "pkg_download:1"
-    "pkg_verify:1"
-    "pkg_install:1"
-    "system_configure:1"
-    "initrd_build:1"
-    "services_enable:1"
-    "system_finalize:1"
-    "snapshots_setup:3"
-    "desktop_install:4"
-    "desktop_build:5"
+    "resume_open_luks:2:luks"
+    "snapshots_setup:3:snapshots"
+    "desktop_install:4:desktop"
+    "desktop_build:5:desktop"
 )
 
 # What screen_user_config collects and a preset may lack. Read by

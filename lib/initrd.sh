@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# initrd.sh — The initial ramdisk, built once, after fstab and crypttab
+#
+# Through Slackware's geninitrd with dracut as its generator, so that a kernel
+# update builds the next one exactly the same way.
+source "${LIB_DIR}/protection.sh"
+
+# initrd_build — Phase
+initrd_build() {
+    local root="${SYS_ROOT:-}" conf kernel version
+    conf="${root}/etc/default/geninitrd"
+    [[ -f "${conf}" ]] || die "${conf} is missing - the mkinitrd package is not installed"
+
+    # The file has no drop-in directory; everything else in it stays
+    sed -i 's/^[[:space:]]*GENERATOR=.*/GENERATOR=dracut/' "${conf}"
+    if ! grep -q '^GENERATOR=dracut$' "${conf}"; then echo 'GENERATOR=dracut' >> "${conf}"; fi
+
+    kernel=$(readlink -f "${root}/boot/vmlinuz-generic") || kernel=""
+    version="${kernel##*/vmlinuz-}"
+    [[ -f "${kernel}" && -d "${root}/lib/modules/${version}" ]] || \
+        die "No kernel with its modules in ${root}/boot - the system would not start"
+
+    # An old file must not pass for a new one
+    rm -f "${root}/boot/initrd-${version}.img"
+    try_must "Building the initrd for ${version} (dracut)" _initrd_generate "${version}"
+}
+
+# _initrd_generate <version> — Run geninitrd and look at what came out
+#
+# geninitrd ends with update-grub and returns ITS status: a dracut that failed
+# looks like success. An initrd that cannot mount the root is a system that does
+# not start, so the file is opened and checked.
+_initrd_generate() {
+    local image="${SYS_ROOT:-}/boot/initrd-$1.img" list
+    "${GENINITRD:-/usr/sbin/geninitrd}" || true
+    if [[ ! -s "${image}" ]]; then
+        eerror "geninitrd did not produce ${image}"
+        return 1
+    fi
+    list=$(lsinitrd "${image}" 2>&1) || { eerror "${image} cannot be read"; return 1; }
+    # The dracut hook that mounts the root, and an init to run it
+    if ! grep -q 'dracut/hooks/mount' <<< "${list}" || ! grep -qE ' init( |$)' <<< "${list}"; then
+        eerror "${image} is incomplete - it could not mount the root filesystem"
+        return 1
+    fi
+    einfo "Initrd: ${image} ($(du -h "${image}" | cut -f1))"
+}

@@ -38,10 +38,14 @@ source "${LIB_DIR}/resume.sh"
 source "${LIB_DIR}/dialog.sh"
 source "${LIB_DIR}/config.sh"
 source "${LIB_DIR}/hardware.sh"
+source "${LIB_DIR}/livetools.sh"
 source "${LIB_DIR}/disk.sh"
+source "${LIB_DIR}/pkg.sh"
 source "${LIB_DIR}/network.sh"
+source "${LIB_DIR}/initrd.sh"
 source "${LIB_DIR}/bootloader.sh"
 source "${LIB_DIR}/system.sh"
+source "${LIB_DIR}/services.sh"
 source "${LIB_DIR}/swap.sh"
 source "${LIB_DIR}/luks.sh"
 source "${LIB_DIR}/chroot.sh"
@@ -109,9 +113,10 @@ cleanup() {
     local rc=$?
 
     # Restore terminal echo (gum backend may disable it)
-    stty echo </dev/tty 2>/dev/null || true
+    { stty echo </dev/tty; } 2>/dev/null || true
 
     remove_bundled_gum
+    pkg_cleanup
 
     # Restore stderr if it was redirected to log file (fd 4 saved by screen_progress)
     if { true >&4; } 2>/dev/null; then
@@ -228,6 +233,7 @@ fi
 
 # run_configuration_wizard — Launch all TUI screens
 run_configuration_wizard() {
+    if [[ "${MODE}" != "configure" ]]; then assert_phases_implemented; fi
     init_dialog
 
     register_wizard_screens \
@@ -256,6 +262,8 @@ run_configuration_wizard() {
     if [[ "${MODE}" != "configure" ]]; then
         MODE="full"
         RESUME_FOUND_PARTITION=""
+        # Once more: the answers may include a feature without code
+        assert_phases_implemented
         checkpoint_clear
     fi
 }
@@ -291,11 +299,28 @@ run_inner_phase() {
     checkpoint_set "${name}"
 }
 
+# step_wanted — does this step belong to what was selected?
+# Steps that are not listed in PLANNED_FUNCTIONS belong to every installation.
+step_wanted() {
+    local entry
+    for entry in "${PLANNED_FUNCTIONS[@]}"; do
+        if [[ "${entry%%:*}" == "$1" ]]; then
+            feature_wanted "${entry##*:}"
+            return
+        fi
+    done
+    return 0
+}
+
 # run_step — Call one function of a phase; in a dry run only name it
 #
 # The functions write to /etc of the system they run in. A dry run happens on
 # the live medium (or on a developer's machine), where that is the wrong /etc.
 run_step() {
+    if ! step_wanted "$1"; then
+        einfo "Leaving out $1 (not selected)"
+        return 0
+    fi
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         if declare -F "$1" >/dev/null; then
             einfo "[DRY-RUN] Would run $1"
@@ -343,18 +368,22 @@ _do_chroot_phases() {
     einfo "=== All chroot phases complete ==="
 }
 
-# missing_phase_functions — "function (stage N)" lines for what is not written yet
+# missing_phase_functions — "function (feature, stage N)" for selected features
+# that have no code yet
 missing_phase_functions() {
-    local entry
+    local entry name stage feature
     for entry in "${PLANNED_FUNCTIONS[@]}"; do
-        declare -F "${entry%%:*}" >/dev/null || echo "${entry%%:*} (stage ${entry##*:})"
+        IFS=: read -r name stage feature <<< "${entry}"
+        if feature_wanted "${feature}" && ! declare -F "${name}" >/dev/null; then
+            echo "${name} (${feature}, stage ${stage})"
+        fi
     done
 }
 
 # assert_phases_implemented — Refuse a real installation while phases are missing
 #
-# Called before the wizard and before anything touches a disk. Without it this
-# skeleton would happily partition the disk and then have nothing to put on it.
+# Called before the wizard, after it, and wherever a configuration was read: what
+# is missing depends on what was selected. Always before anything touches a disk.
 # --force does not get around it.
 assert_phases_implemented() {
     local missing
@@ -365,10 +394,10 @@ assert_phases_implemented() {
         return 0
     fi
     eerror "This installer is NOT finished yet and will not touch any disk."
-    eerror "Missing (see docs/plan.md):"
+    eerror "Missing for this configuration (see docs/plan.md):"
     local line
     while IFS= read -r line; do eerror "  - ${line}"; done <<< "${missing}"
-    eerror "What works: ./install.sh --configure and ./install.sh --dry-run"
+    eerror "What works: ./install.sh --configure, ./install.sh --dry-run and the console system for tests (tests/e2e)"
     exit 1
 }
 
@@ -393,15 +422,21 @@ run_post_install() {
     fi
     skipped_report=$(cat "${SKIPPED_LOG}" "${target_skipped}" 2>/dev/null | cut -f2 | sort -u | sed 's/^/  - /') || true
 
+    # The installer's directory on the target: password hashes, a copy of itself,
+    # checkpoints that would make --resume pick up a finished system
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        rm -rf "${MOUNTPOINT:?}${TARGET_STATE_DIR:?}"
+    fi
+
     unmount_filesystems
 
     # Keys that are on the installed system now; the live copy has no more use
     rm -f "${LUKS_KEYFILE_STAGE}" "${WIFI_PROFILE_STAGE}"
 
     if [[ -n "${skipped_report}" ]]; then
-        ewarn "Some steps were skipped - see /var/log/slackware-installer-skipped.log on the installed system"
+        ewarn "Some steps were skipped or did not work - see /var/log/slackware-installer-skipped.log on the installed system"
         notify "Installation Incomplete" \
-            "SOME STEPS WERE SKIPPED after a failure (you chose 'continue').\n\n\
+            "SOME STEPS WERE SKIPPED OR DID NOT WORK.\n\n\
 The system may be INCOMPLETE - finish these manually\n\
 (also in /var/log/slackware-installer-skipped.log there):\n\n\
 ${skipped_report//$'\n'/\\n}"
@@ -464,13 +499,20 @@ preflight_checks() {
 
     local missing
     missing=$(missing_live_tools)
+    if [[ -n "${missing}" && "${DRY_RUN}" != "1" ]]; then
+        install_live_tools "${missing}" || true
+        missing=$(missing_live_tools)
+    fi
     if [[ -n "${missing}" ]]; then
         eerror "This live medium lacks tools the installation needs:"
         eerror "  ${missing//$'\n'/ }"
         if [[ "${DRY_RUN}" != "1" ]]; then
-            die "Install them with the live medium's package manager, then run ./install.sh --install"
+            die "Install them with the live medium's package manager, then run ./install.sh --install. No disk was changed."
         fi
     fi
+
+    # Last question before the disk: can packages be downloaded and verified here?
+    if [[ "${DRY_RUN}" != "1" ]]; then pkg_probe; fi
 
     einfo "Preflight checks passed"
 }
@@ -516,10 +558,6 @@ main() {
     einfo "Mode: ${MODE}"
     [[ "${DRY_RUN}" == "1" ]] && ewarn "DRY-RUN mode enabled"
 
-    if [[ "${MODE}" != "configure" ]]; then
-        assert_phases_implemented
-    fi
-
     case "${MODE}" in
         full)
             run_configuration_wizard
@@ -531,6 +569,7 @@ main() {
             ;;
         install)
             config_load "${CONFIG_FILE}"
+            assert_phases_implemented
             deserialize_detected_oses
             init_dialog
             screen_progress
@@ -544,6 +583,7 @@ main() {
                 0)
                     # Config + checkpoints recovered
                     config_load "${CONFIG_FILE}"
+                    assert_phases_implemented
                     rebase_on_found_partition || \
                         die "The recovered configuration does not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
                     deserialize_detected_oses
@@ -565,6 +605,7 @@ main() {
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
 
                     if [[ ${infer_rc} -eq 0 ]]; then
+                        assert_phases_implemented
                         # fstab may name devices as they were on another boot
                         rebase_on_found_partition || \
                             die "The settings on ${RESUME_FOUND_PARTITION} do not match it. Nothing was changed. To install from scratch, run without --resume."
@@ -600,6 +641,7 @@ main() {
                     ;;
                 2)
                     # Nothing found — fall back to full mode
+                    assert_phases_implemented
                     init_dialog
                     notify "Resume: Nothing Found" \
                         "No previous installation data found on any partition.\n\nStarting full installation."
@@ -617,6 +659,7 @@ main() {
             fi
             export _IN_CHROOT=1
             config_load "${CONFIG_FILE}"
+            assert_phases_implemented
             deserialize_detected_oses
             _do_chroot_phases
             ;;
