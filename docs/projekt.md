@@ -128,6 +128,8 @@ Skrypty bierzemy z odmiany SlackBuilds.org dla `-current` (gałąź Ponce), a dl
 
 **Próby wykonane u nas:**
 
+- 28.12.2026, etap 1: instalacja z live ISO Voida do pustej maszyny, zimny start, wznowienie po odcięciu zasilania. Opis i pułapki: [`plan.md`](plan.md), „Etap 1”.
+
 - `installpkg --root` uruchomiony z Debiana (jednorazowy kontener) zainstalował 13 pakietów z `-current`, a `chroot` do wyniku działał. To pokazuje, że droga „dowolny live ISO” jest możliwa; pełnego zestawu i startu systemu to nie dowodzi.
 - Podpis `CHECKSUMS.md5` sprawdza się w GnuPG 2.5.24 na Voidzie.
 
@@ -136,7 +138,8 @@ Skrypty bierzemy z odmiany SlackBuilds.org dla `-current` (gałąź Ponce), a dl
 | Ryzyko | Co robimy |
 |---|---|
 | GRUB z LUKS2 i Argon2 u nas niesprawdzony | trzy warianty w etapie 2, LUKS1 jako pewny |
-| Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight` i jasny komunikat, bez obejścia |
+| Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight`, przed ruszeniem dysku, i jasny komunikat, bez obejścia |
+| Podpis nie mówi, czy lista pakietów jest aktualna | lista starsza niż 30 dni (próg własny) wymaga potwierdzenia, a cofnięcie się listy w trakcie zatrzymuje instalację |
 | Aktualizacja `-current` zrywa zgodność bibliotek | migawka przed, kontrola bibliotek i przebudowa po, Plasma jako zapas |
 | `nuc` niesie DNS domu | limity pamięci i rdzeni, jedna maszyna naraz, przedtem `tailnet-wolne.sh` |
 | Ósma kopia wspólnych błędów | testy na każdą pozycję z listy usterek, sprawdzone mutacjami |

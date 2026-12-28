@@ -62,6 +62,7 @@ _detect_and_handle_resume() {
         if [[ "${_KEEP_DISK}" == "1" && "${DRY_RUN:-0}" != "1" ]] && ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
             die "'${ROOT_PARTITION:-unset}' with the interrupted installation cannot be mounted. Nothing was changed. To install from scratch, run ./install.sh"
         fi
+        _assert_config_matches_target
         _validate_and_clean_checkpoints
         return 0
     fi
@@ -74,6 +75,20 @@ _detect_and_handle_resume() {
     _confirm_disk_erase "${TARGET_DISK}" || die "Nothing was changed"
     checkpoint_clear
     return 1
+}
+
+# _assert_config_matches_target — Is what is mounted the root the config names?
+#
+# A second --install with a fresh copy of the config file finds the target of the
+# first one still mounted and goes on with it. That config knows no partitions:
+# fstab would come out without a root (28.12.2026, in the test machine).
+_assert_config_matches_target() {
+    if [[ "${_KEEP_DISK}" != "1" || "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    local mounted
+    mounted=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | head -1) || mounted=""
+    mounted="${mounted%%\[*}"
+    same_device "${mounted}" "${ROOT_PARTITION:-}" || \
+        die "${MOUNTPOINT} holds an interrupted installation (${mounted:-unknown device}), but the configuration says the root is '${ROOT_PARTITION:-unset}'. Nothing was changed. Continue with ./install.sh --resume, or unmount it (umount -R ${MOUNTPOINT}) to start over."
 }
 
 # _validate_and_clean_checkpoints — Validate each checkpoint, remove invalid ones

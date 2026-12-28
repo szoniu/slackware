@@ -10,6 +10,32 @@ btrfs_root_on_subvolume() {
     [[ "${FILESYSTEM:-}" == "btrfs" && -n "${BTRFS_SUBVOLUMES-@}" ]]
 }
 
+# feature_wanted — is an optional part of the system selected?
+# "desktop" is everything but the short package list for tests.
+feature_wanted() {
+    case "$1" in
+        luks)      [[ "${LUKS_ENABLED:-no}" == "yes" ]] ;;
+        snapshots) [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]] ;;
+        desktop)   [[ "${PACKAGE_SET:-full}" != "minimal" ]] ;;
+        *)         return 0 ;;
+    esac
+}
+
+# record_problem — Something is missing, but the system will work without it
+# Ends up in the summary and in a file on the installed system.
+record_problem() {
+    ewarn "$1"
+    { printf '%s\t%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo '?')" "$1" \
+        >> "${SKIPPED_LOG}"; } 2>/dev/null || true
+}
+
+# try_must — try() without the "skip this step" answer
+# For steps an installation cannot do without. A failed VERIFICATION does not
+# belong here either: that ends in die, with no menu at all.
+try_must() {
+    _TRY_NO_SKIP=1 try "$@"
+}
+
 # try — Execute a command with interactive recovery on failure
 # Usage: try "description" command [args...]
 try() {
@@ -50,7 +76,7 @@ try() {
         eerror "Command: $*"
 
         if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
-            die "Non-interactive mode - aborting on failure: ${desc}"
+            die "Non-interactive mode - aborting on failure: ${desc} (see ${LOG_FILE})"
         fi
 
         # Restore stderr for dialog UI if it was redirected (fd 4 saved by screen_progress)
@@ -67,24 +93,32 @@ try() {
         # died on the unset DIALOG_CMD instead of offering a choice.
         if [[ -n "${DIALOG_CMD:-}" ]] && command -v "${DIALOG_CMD}" &>/dev/null; then
             # Full dialog UI available
-            choice=$(dialog_menu "Command Failed: ${desc}" \
-                "retry"    "Retry the command" \
-                "shell"    "Drop to a shell (type 'exit' to return)" \
-                "continue" "Skip this step and continue" \
-                "log"      "View last 50 lines of log" \
-                "abort"    "Abort installation") || choice="abort"
+            local -a answers=(
+                "retry"    "Retry the command"
+                "shell"    "Drop to a shell (type 'exit' to return)"
+                "continue" "Skip this step and continue"
+                "log"      "View last 50 lines of log"
+                "abort"    "Abort installation"
+            )
+            if [[ "${_TRY_NO_SKIP:-0}" == "1" ]]; then answers=("${answers[@]:0:4}" "${answers[@]:6}"); fi
+            choice=$(dialog_menu "Command Failed: ${desc}" "${answers[@]}") || choice="abort"
         else
             # No dialog (e.g. inside chroot) — simple text menu
             echo "" >&2
             echo "=== FAILED: ${desc} ===" >&2
-            echo "  (r)etry  | (s)hell  | (c)ontinue  | (a)bort" >&2
-            local _reply=""
-            read -r -p "Choice [r/s/c/a]: " _reply < /dev/tty || _reply="a"
-            case "${_reply}" in
-                r*) choice="retry" ;;
-                s*) choice="shell" ;;
-                c*) choice="continue" ;;
-                *)  choice="abort" ;;
+            local _reply="" _keys="r/s/c/a"
+            if [[ "${_TRY_NO_SKIP:-0}" == "1" ]]; then
+                _keys="r/s/a"
+                echo "  (r)etry  | (s)hell  | (a)bort     This step cannot be skipped." >&2
+            else
+                echo "  (r)etry  | (s)hell  | (c)ontinue  | (a)bort" >&2
+            fi
+            read -r -p "Choice [${_keys}]: " _reply < /dev/tty || _reply="a"
+            case "${_keys}:${_reply}" in
+                *:r*)        choice="retry" ;;
+                *:s*)        choice="shell" ;;
+                r/s/c/a:c*)  choice="continue" ;;
+                *)           choice="abort" ;;
             esac
         fi
 
@@ -154,8 +188,9 @@ countdown() {
 missing_live_tools() {
     local -a need=(
         sfdisk blkid lsblk mount umount mountpoint findmnt chroot
-        mkfs.vfat curl tar xz gpg md5sum awk sed
-    )
+        mkfs.vfat curl xz gpg md5sum awk sed split find xargs
+        flock numfmt tput du
+    )   # the last line is what installpkg runs
     case "${FILESYSTEM:-btrfs}" in
         btrfs) need+=(mkfs.btrfs btrfs) ;;
         ext4)  need+=(mkfs.ext4) ;;
@@ -168,6 +203,8 @@ missing_live_tools() {
     for tool in "${need[@]}"; do
         command -v "${tool}" &>/dev/null || printf '%s\n' "${tool}"
     done
+    # installpkg uses options only GNU tar has; busybox and bsdtar call themselves tar too
+    [[ "$(tar --version 2>/dev/null)" == *"GNU tar"* ]] || echo "tar"
 }
 
 # is_efi — Check if booted in EFI mode
@@ -235,11 +272,18 @@ ensure_dns() {
 
 # has_network — Can we reach the outside?
 # https first: some networks (and QEMU's user-mode one) drop ICMP, and https is
-# what the installer needs anyway.
+# what the installer needs anyway. A live medium may have no curl yet, hence the
+# bare connection: refusing to start there would also prevent installing curl.
 has_network() {
     curl -fsS -o /dev/null --max-time 10 "${DEFAULT_MIRROR}/" &>/dev/null || \
     ping -c 1 -W 3 slackware.com &>/dev/null || \
-    ping -c 1 -W 3 google.com &>/dev/null
+    ping -c 1 -W 3 google.com &>/dev/null || \
+    timeout 10 bash -c 'exec 3<>"/dev/tcp/$1/443"' _ "${NETWORK_PROBE_HOST:-mirrors.slackware.com}" &>/dev/null
+}
+
+# on_terminal — Run with stderr on the screen while a phase sends it to the log
+on_terminal() {
+    if { true >&4; } 2>/dev/null; then "$@" 2>&4; else "$@"; fi
 }
 
 # checkpoint_set — Mark a phase as completed

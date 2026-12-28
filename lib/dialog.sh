@@ -64,7 +64,7 @@ _setup_gum_theme() {
     # With echo off, responses are never displayed. _gum_drain_tty removes them
     # from the input buffer before each interactive gum command.
     # gum handles its own raw mode internally; echo is restored by cleanup or on exit.
-    stty -echo </dev/tty 2>/dev/null || true
+    { stty -echo </dev/tty; } 2>/dev/null || true
     _GUM_ECHO_OFF=1
 
     # Accent: cyan (6), text: white (7), bg: default terminal
@@ -181,8 +181,10 @@ _gum_style_box() {
 # --- Primitives ---
 
 # dialog_infobox — Display a message without waiting for input (returns immediately)
+# A status line only: a run without a terminal (cron, ssh without -t) goes on.
 dialog_infobox() {
     local title="$1" text="$2"
+    if ! { : > /dev/tty; } 2>/dev/null; then return 0; fi
     if [[ "${DIALOG_CMD}" == "gum" ]]; then
         printf '\033[H\033[2J' >/dev/tty
         _gum_backtitle

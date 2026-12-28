@@ -30,8 +30,8 @@ export MOUNTPOINT="${T}/mnt"
 # load_libs — wczytaj moduły w kolejności z install.sh (albo tylko podane)
 load_libs() {
     local m
-    local -a all=(constants logging utils resume dialog config hardware disk network
-                  bootloader system swap luks chroot hooks preset)
+    local -a all=(constants logging utils resume dialog config hardware livetools disk pkg network
+                  initrd bootloader system services swap luks chroot hooks preset)
     if [[ $# -gt 0 ]]; then all=("$@"); fi
     for m in "${all[@]}"; do source "${LIB_DIR}/${m}.sh"; done
 }

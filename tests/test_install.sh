@@ -16,6 +16,8 @@ _run() {
 }
 
 echo "=== Niedokończony instalator nie dotyka dysku ==="
+# --resume szuka instalacji na dyskach; test nie ma czego szukać na tej maszynie
+mkdir -p "${T}/bezdyskow"; printf '#!/bin/sh\nexit 0\n' > "${T}/bezdyskow/lsblk"; chmod +x "${T}/bezdyskow/lsblk"
 cat > "${T}/run.conf" <<'CONF'
 TARGET_DISK='/dev/nie-ma-takiego'
 FILESYSTEM='btrfs'
@@ -29,11 +31,21 @@ CONF
 for mode in "" --install --resume "--install --force --non-interactive"; do
     rc=0
     # shellcheck disable=SC2086  # argumenty mają się rozdzielić
-    out=$(_run ${mode}) || rc=$?
+    out=$(PATH="${T}/bezdyskow:${PATH}" _run ${mode}) || rc=$?
     assert_eq "tryb '${mode:-pełny}': kod 1" "1" "${rc}"
-    assert_contains "…mówi, czego brakuje i w którym etapie" "pkg_install (stage 1)" "${out}"
+    assert_contains "…mówi, czego brakuje i w którym etapie" "desktop_install (desktop, stage 4)" "${out}"
     assert_not_contains "…nie zaczyna żadnej fazy" "Phase:" "${out}"
 done
+# Mały zestaw bez migawek i LUKS ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
+cp "${T}/run.conf" "${T}/pelny.conf"
+_brama() { cp "${T}/pelny.conf" "${T}/run.conf"; printf '%s\n' "PACKAGE_SET='minimal'" "$@" >> "${T}/run.conf"
+           _run --install --non-interactive || true; }
+out=$(_brama)
+assert_not_contains "mały zestaw przechodzi przez bramkę" "NOT finished yet" "${out}"
+assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not exist" "${out}"
+assert_contains "LUKS bez kodu etapu 2: odmowa" "(luks, stage 2)" "$(_brama "LUKS_ENABLED='yes'")"
+assert_contains "migawki bez kodu etapu 3: odmowa" "snapshots_setup (snapshots, stage 3)" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
+cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
 
 echo "=== Faza w chroocie (próba na sucho) ==="
@@ -56,13 +68,15 @@ assert_contains "próba na sucho tylko nazywa kroki" "Would run generate_fstab" 
 K="${T}/kopia"; mkdir -p "${K}"
 cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data} "${K}/"
 {
-    for f in "${PLANNED_FUNCTIONS[@]%%:*}" install_staged_wifi_profile system_create_users generate_fstab \
-             luks_configure_system setup_periodic_trim verify_luks_discards bootloader_install swap_setup; do
+    for f in "${PLANNED_FUNCTIONS[@]%%:*}" system_configure install_staged_wifi_profile system_create_users generate_fstab \
+             luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup \
+             services_enable system_finalize; do
         echo "${f}() { echo ${f} >> '${T}/kroki'; }"
     done
 } >> "${K}/lib/preset.sh"
 I="${K}/install.sh"
 rm -rf "${T}/kroki"
+echo "ENABLE_SNAPSHOTS='yes'" >> "${T}/run.conf"
 _run --dry-run __chroot_phase >/dev/null
 assert_false "próba na sucho nie wywołuje żadnego kroku" test -e "${T}/kroki"
 sed -i 's|LOG_FILE="/var/log/|LOG_FILE="'"${T}"'/|; s|SKIPPED_LOG="/var/log/|SKIPPED_LOG="'"${T}"'/|' "${I}"
@@ -81,6 +95,12 @@ assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chro
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
     "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install desktop_build snapshots_setup system_finalize" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
+rm -rf "${T}/kroki" "${T}/w-chroocie"
+sed -i "/ENABLE_SNAPSHOTS/d" "${T}/run.conf"; echo "PACKAGE_SET='minimal'" >> "${T}/run.conf"
+_run __chroot_phase >/dev/null
+assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|snapshots' "${T}/kroki")"
+assert_true "…a ich fazy zaliczone" test -f "${T}/w-chroocie/desktop"
+cp "${T}/pelny.conf" "${T}/run.conf"
 I="${SCRIPT_DIR}/install.sh"
 
 echo "=== Lista faz ==="
@@ -92,7 +112,7 @@ assert_eq "fazy zewnętrzne zgodne z CHECKPOINTS" "$(printf '%s\n' "${CHECKPOINT
 echo "=== Podpisu pakietu nie da się pominąć przez try ==="
 # try() ma opcję „pomiń ten krok”; weryfikacja nie może przez nią przechodzić.
 assert_eq "żadne try nie woła pkg_verify ani gpg" "" \
-    "$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}"/lib/*.sh "${SCRIPT_DIR}"/tui/*.sh | grep -E '\btry\b.*(pkg_verify|gpg)' || true)"
+    "$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}"/lib/*.sh "${SCRIPT_DIR}"/tui/*.sh | grep -E '\btry(_must)?\b.*(pkg_verify|_pkg_signed|_pkg_gpg|--verify)' || true)"
 
 echo "=== Próba na sucho nie zostawia śladu ==="
 mkdir -p "${T}/pbin" "${T}/haki" "${T}/cp" "${T}/cel${TARGET_STATE_DIR}/checkpoints"
@@ -197,6 +217,13 @@ out=$( env -i PATH="${T}/pbin:${PATH}" LIB_DIR="${LIB_DIR}" LOG_FILE=/dev/null S
         try "krok" false' 2>&1 < /dev/null || true )
 assert_contains "menu tekstowe" "(r)etry" "${out}"
 assert_not_contains "bez błędu nieustawionej zmiennej" "DIALOG_CMD" "${out}"
+
+echo "=== Krok niezbędny nie ma w menu pominięcia ==="
+_menu() { ( load_libs logging dialog; DIALOG_CMD=bash NON_INTERACTIVE=0 DRY_RUN=0
+            dialog_menu() { shift; printf '%s|' "$@" > "${T}/menu"; echo abort; }; "$1" "krok" false ) >/dev/null 2>&1 || true; cat "${T}/menu"; }
+assert_contains "try: pominąć wolno" "|continue|Skip this step and continue|" "$(_menu try)"
+assert_eq "try_must: nie wolno, reszta bez zmian" \
+    "retry|Retry the command|shell|Drop to a shell (type 'exit' to return)|log|View last 50 lines of log|abort|Abort installation|" "$(_menu try_must)"
 
 echo "=== Powód zatrzymania widać na ekranie, nie tylko w logu ==="
 out=$( { ( exec 4>&2 2>>"${LOG_FILE}"; die "powód na ekran" ); } 2>&1 || true )
