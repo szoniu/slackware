@@ -33,6 +33,7 @@ assert_eq "GUID wielkimi literami to ten sam" "0 " "$(_efi "$(_wpis Slackware "$
 assert_eq "po poprzedniej instalacji został wpis na skasowaną partycję: dodaje własny" "1 " "$(_efi "$(_wpis Slackware "${STARA}")")"
 assert_eq "…na właściwy dysk i partycję" "--create --disk /dev/vda --part 1 --label Slackware --loader \\EFI\\Slackware\\grubx64.efi" "$(cat "${T}/efi.log")"
 assert_contains "…a stary zostawia, bo może to być Slackware z innego dysku" "${STARA}" "$(cat "${T}/wpisy")"
+assert_eq "wpis nieaktywny firmware pomija: dodaje własny" "1 " "$(_efi "$(_wpis Slackware "${NOWA}" | sed 's/^Boot0002\*/Boot0002 /')")"
 assert_eq "brak wpisu: dodaje" "1 " "$(_efi "")"
 assert_eq "inny system na tej samej partycji to nie nasz wpis" "1 " "$(_efi "$(_wpis Inny "${NOWA}")")"
 ( ESP_PARTITION=/dev/nvme0n1p1; _efi "" >/dev/null )

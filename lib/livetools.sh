@@ -29,7 +29,7 @@ _live_package_for() {
         mkfs.xfs)                   pkg="xfsprogs" ;;
         awk)                        pkg="gawk" ;;
         tput)                       pkg="ncurses" ;;
-        xargs)                      pkg="findutils" ;;
+        find|xargs)                 pkg="findutils" ;;
         chroot|md5sum|split|numfmt|du) pkg="coreutils" ;;
         sfdisk|blkid|lsblk|findmnt|flock|mount|umount|mountpoint|mkswap|swapon) pkg="util-linux" ;;
         *) return 1 ;;

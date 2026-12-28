@@ -102,6 +102,11 @@ _pkg_curl() {
         --retry 3 --speed-limit 1000 --speed-time 60 "$@"
 }
 
+_pkg_is_plain_url() {
+    local re='^https://[A-Za-z0-9._~:/%+-]+$'
+    [[ "$1" =~ ${re} ]]
+}
+
 # _pkg_resolve_mirror — Settle on ONE server for the whole installation
 #
 # mirrors.slackware.com serves some requests itself and redirects others to a
@@ -116,8 +121,18 @@ _pkg_resolve_mirror() {
         return 1
     }
     PKG_MIRROR="${asked}"
-    if [[ "${effective}" == https://*"${tail}" ]]; then PKG_MIRROR="${effective%"${tail}"}"; fi
+    # The address comes from the server and goes into a curl config file
+    if [[ "${effective}" == *"${tail}" ]] && _pkg_is_plain_url "${effective}"; then
+        PKG_MIRROR="${effective%"${tail}"}"
+    fi
     einfo "Package server: ${PKG_MIRROR}"
+}
+
+# _pkg_saved_mirror <dir> — the server the list on the disk came from
+_pkg_saved_mirror() {
+    local saved=""
+    read -r saved < "$1/index/mirror" 2>/dev/null || true
+    if _pkg_is_plain_url "${saved}"; then printf '%s' "${saved}"; else slackware_mirror; fi
 }
 
 # _pkg_fetch_index <dir> — One attempt at a signed list
@@ -174,7 +189,8 @@ _pkg_refresh_index() {
 #
 # Sorted by path in the C locale, which is the order of the official installer:
 # series a first, aaa_* at its beginning. Lines of an unexpected shape are left
-# out; the names go into paths and on command lines.
+# out; the names go into paths and on command lines. Called where errexit is off,
+# so a list cut short by a full disk has to be caught here.
 _pkg_choose() {
     local dir="$1" missing
     awk '
@@ -188,22 +204,27 @@ _pkg_choose() {
                 name = path
                 sub(/^.*\//, "", name)
                 sub(/-[^-]+-[^-]+-[^-]+$/, "", name)
-                if (path in asc) print sum[path], asc[path], path, name
+                print sum[path], (path in asc ? asc[path] : "-"), path, name
             }
-        }' "${dir}/CHECKSUMS.md5" | LC_ALL=C sort -k3,3 > "${dir}/all"
+        }' "${dir}/CHECKSUMS.md5" | LC_ALL=C sort -k3,3 > "${dir}/all" || return 1
 
     if [[ "${PACKAGE_SET:-full}" == "minimal" ]]; then
         sed 's/#.*//' "${DATA_DIR}/packages-minimal.txt" | tr -s ' \t' '\n\n' | sed '/^$/d' > "${dir}/names"
-        awk 'FILENAME == ARGV[1] { want[$1] = 1; next } $4 in want' "${dir}/names" "${dir}/all" > "${dir}/list"
+        awk 'FILENAME == ARGV[1] { want[$1] = 1; next } $4 in want' "${dir}/names" "${dir}/all" > "${dir}/list" || return 1
     else
         printf '%s\n' "${PKG_ESSENTIAL[@]}" > "${dir}/names"
-        cp "${dir}/all" "${dir}/list"
+        cp "${dir}/all" "${dir}/list" || return 1
     fi
     # FILENAME, not NR == FNR: with an empty first file that one takes the second
     # for the first and finds nothing missing.
     missing=$(awk 'FILENAME == ARGV[1] { have[$4] = 1; next } !($1 in have)' "${dir}/list" "${dir}/names" | paste -sd' ' -)
     if [[ -n "${missing}" ]]; then
         eerror "Not in the package tree: ${missing}"
+        return 1
+    fi
+    missing=$(awk '$2 == "-" { print $3 }' "${dir}/list" | paste -sd' ' -)
+    if [[ -n "${missing}" ]]; then
+        eerror "Listed without a signature: ${missing}"
         return 1
     fi
     return 0
@@ -217,6 +238,12 @@ _pkg_choose() {
 # clock sane, are the packages of the chosen set there.
 pkg_probe() {
     local dir
+    if [[ -f "$(_pkg_dir)/started" ]]; then
+        # Resuming: list and packages are on the disk and are verified again there
+        einfo "The package list is already on the target disk - not asking the server"
+        _pkg_keyring
+        return 0
+    fi
     dir=$(mktemp -d "${TMPDIR:-/tmp}/slackware-index.XXXXXX") || die "Cannot create a temporary directory"
     try_must "Checking the package server" _pkg_resolve_mirror
     try_must "Checking the signed package list" _pkg_refresh_index "${dir}/index"
@@ -234,13 +261,13 @@ _pkg_check_age() {
     if [[ ${days} -le ${PKG_MAX_AGE_DAYS} ]]; then return 0; fi
     ewarn "The package list on ${PKG_MIRROR} is ${days} days old"
     if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
-        die "The package list on ${PKG_MIRROR} is ${days} days old, more than ${PKG_MAX_AGE_DAYS}. Choose another server, or set PKG_MAX_AGE_DAYS if this is intended. No disk was changed."
+        die "The package list on ${PKG_MIRROR} is ${days} days old, more than ${PKG_MAX_AGE_DAYS}. Choose another server, or set PKG_MAX_AGE_DAYS if this is intended. Nothing was changed."
     fi
     on_terminal dialog_yesno "Old Package List" \
         "The package list on this server was signed ${days} days ago:\n\n  ${PKG_MIRROR}\n\n\
 Slackware -current usually changes every few days. The server may be\n\
 abandoned, and the packages may have known security holes.\n\n\
-Install from it anyway?" || die "Aborted: old package list. No disk was changed."
+Install from it anyway?" "defaultno" || die "Aborted: old package list. Nothing was changed."
 }
 
 # _pkg_load_journal — Read which packages are done into _PKG_DONE
@@ -293,19 +320,23 @@ pkg_index() {
     ( umask 077; mkdir -p "${dir}" )
     _pkg_load_journal
 
-    # Once the first package is on the disk the list is frozen: a newer one would
-    # mix two states of the tree. All packages were downloaded before that point.
-    if [[ ${#_PKG_DONE[@]} -gt 0 ]]; then
+    # From the moment pkg_install starts the list is frozen: a newer one would mix
+    # two states of the tree. Not "when the journal has entries": the first ones
+    # are written after a batch, and a crash before that left packages behind that
+    # nothing knew about. All files were downloaded before that point.
+    if [[ -f "${dir}/started" ]]; then
         _pkg_keyring
         _pkg_signed "${dir}/index/CHECKSUMS.md5" >/dev/null || \
             die "The package list saved on the disk is damaged. Start the installation from scratch."
         _pkg_choose "${dir}/index" || die "The package list saved on the disk is damaged. Start the installation from scratch."
-        PKG_MIRROR=$(head -1 "${dir}/index/mirror")
+        PKG_MIRROR=$(_pkg_saved_mirror "${dir}")
         einfo "Continuing with the package list of the interrupted installation (${#_PKG_DONE[@]} packages done)"
         return 0
     fi
 
-    try_must "Choosing the package server" _pkg_resolve_mirror
+    # preflight has settled on one already; asking again could end up on another,
+    # with an older state of the tree
+    if [[ -z "${PKG_MIRROR}" ]]; then try_must "Choosing the package server" _pkg_resolve_mirror; fi
     try_must "Downloading the signed package list" _pkg_refresh_index "${dir}/index"
 }
 
@@ -379,14 +410,14 @@ _pkg_download_all() {
             return 1
         fi
         # First pass: nothing has been tried yet, the list is fresh
-        if [[ ${before} -ne -1 && ${#_PKG_DONE[@]} -eq 0 ]]; then
+        if [[ ${before} -ne -1 && ! -f "${dir}/started" ]]; then
             if [[ ${stalled} -gt 0 ]]; then sleep "${PKG_RETRY_DELAY}"; fi
             rc=0
             _pkg_fetch_index "${dir}/index.new" || rc=$?
             if [[ ${rc} -ne 0 ]]; then
                 # Ours is signed and complete or not; a bad new one changes neither
                 ewarn "Could not check whether the server has changed (code ${rc}) - keeping the current list"
-            elif ! cmp -s "${dir}/index.new/CHECKSUMS.md5" "${dir}/index/CHECKSUMS.md5"; then
+            elif [[ "$(md5sum < "${dir}/index.new/CHECKSUMS.md5")" != "$(md5sum < "${dir}/index/CHECKSUMS.md5")" ]]; then
                 ewarn "The package server has changed in the meantime - downloading the differences"
                 rm -rf "${dir}/index"
                 mv "${dir}/index.new" "${dir}/index"
@@ -418,7 +449,7 @@ _pkg_download_all() {
 pkg_download() {
     local dir
     dir=$(_pkg_dir)
-    [[ -n "${PKG_MIRROR}" ]] || PKG_MIRROR=$(head -1 "${dir}/index/mirror")
+    [[ -n "${PKG_MIRROR}" ]] || PKG_MIRROR=$(_pkg_saved_mirror "${dir}")
     _pkg_keyring
     _pkg_load_journal
     try_must "Downloading packages" _pkg_download_all "${dir}"
@@ -522,16 +553,19 @@ pkg_install() {
 
     # As in the official installer, nothing is mounted inside the target yet:
     # the devs package would otherwise replace device nodes of the live medium.
-    if mountpoint -q "${MOUNTPOINT}/dev" 2>/dev/null || mountpoint -q "${MOUNTPOINT}/proc" 2>/dev/null; then
-        chroot_teardown
-    fi
+    local inner
+    for inner in dev proc sys run; do
+        if mountpoint -q "${MOUNTPOINT}/${inner}" 2>/dev/null; then chroot_teardown; break; fi
+    done
+    : > "${dir}/started"
+    _pkg_sync
     # Left by an installpkg that was killed
     rm -rf "${MOUNTPOINT}"/installpkg-* "${MOUNTPOINT}/var/lib/pkgtools/setup/tmp"
 
     _PKG_TOOLS=$(mktemp -d "${TMPDIR:-/tmp}/slackware-pkgtools.XXXXXX") || die "Cannot create a temporary directory"
     path=$(awk '$4 == "pkgtools" { print $3 }' "${dir}/index/list")
     if [[ -f "${dir}/files/${path}" ]]; then
-        xz -dc "${dir}/files/${path}" | tar -xf - -C "${_PKG_TOOLS}" || die "Cannot unpack ${path}"
+        tar -xf "${dir}/files/${path}" -C "${_PKG_TOOLS}" || die "Cannot unpack ${path}"
     fi
     _pkg_make_markers
 

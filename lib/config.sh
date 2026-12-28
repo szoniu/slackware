@@ -374,8 +374,9 @@ validate_config() {
     fi
 
     # http:// is upgraded by slackware_mirror() at runtime; anything else is fatal.
-    if [[ -n "${MIRROR_URL:-}" && ! "${MIRROR_URL}" =~ ^https?://[^[:space:]]+$ ]]; then
-        errors+=("MIRROR_URL='${MIRROR_URL}' - must be an http(s):// URL")
+    # Quotes and backslashes would mean something in the config file curl reads.
+    if [[ -n "${MIRROR_URL:-}" && ! "${MIRROR_URL}" =~ ^https?://[A-Za-z0-9._~:/%+-]+$ ]]; then
+        errors+=("MIRROR_URL='${MIRROR_URL}' - must be an http(s):// URL without special characters")
     fi
 
     # The size is used once: by the disks phase for a partition, by the swap

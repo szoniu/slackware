@@ -72,6 +72,8 @@ _bad "hash z dwukropkiem" "ROOT_PASSWORD_HASH" 'ROOT_PASSWORD_HASH=$6$a:b'
 _bad "dwukropek w pełnym imieniu" "USER_FULLNAME" USER_FULLNAME=a:b
 _ok  "polskie znaki w pełnym imieniu" "USER_FULLNAME=Żaneta Łoś"
 _bad "serwer ftp" "MIRROR_URL" MIRROR_URL=ftp://example.org/slackware
+_bad "adres serwera z cudzysłowem" "MIRROR_URL" 'MIRROR_URL=https://example.org/x"y'
+_bad "adres serwera z ukośnikiem wstecznym" "MIRROR_URL" 'MIRROR_URL=https://example.org/x\y'
 _ok  "serwer http (podniesiony do https)" MIRROR_URL=http://example.org/slackware
 assert_eq "slackware_mirror podnosi do https i zdejmuje ukośnik" "https://example.org/s" \
     "$(MIRROR_URL=http://example.org/s/ slackware_mirror 2>/dev/null)"

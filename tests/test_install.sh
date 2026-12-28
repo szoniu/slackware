@@ -112,7 +112,7 @@ assert_eq "fazy zewnętrzne zgodne z CHECKPOINTS" "$(printf '%s\n' "${CHECKPOINT
 echo "=== Podpisu pakietu nie da się pominąć przez try ==="
 # try() ma opcję „pomiń ten krok”; weryfikacja nie może przez nią przechodzić.
 assert_eq "żadne try nie woła pkg_verify ani gpg" "" \
-    "$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}"/lib/*.sh "${SCRIPT_DIR}"/tui/*.sh | grep -E '\btry(_must)?\b.*(pkg_verify|_pkg_signed|--verify)' || true)"
+    "$(sed -e ':a' -e '/\\$/N; s/\\\n//; ta' "${SCRIPT_DIR}/install.sh" "${SCRIPT_DIR}"/lib/*.sh "${SCRIPT_DIR}"/tui/*.sh | grep -E '\btry(_must)?\b.*(pkg_verify|_pkg_signed|_pkg_gpg|--verify)' || true)"
 
 echo "=== Próba na sucho nie zostawia śladu ==="
 mkdir -p "${T}/pbin" "${T}/haki" "${T}/cp" "${T}/cel${TARGET_STATE_DIR}/checkpoints"
@@ -217,6 +217,13 @@ out=$( env -i PATH="${T}/pbin:${PATH}" LIB_DIR="${LIB_DIR}" LOG_FILE=/dev/null S
         try "krok" false' 2>&1 < /dev/null || true )
 assert_contains "menu tekstowe" "(r)etry" "${out}"
 assert_not_contains "bez błędu nieustawionej zmiennej" "DIALOG_CMD" "${out}"
+
+echo "=== Krok niezbędny nie ma w menu pominięcia ==="
+_menu() { ( load_libs logging dialog; DIALOG_CMD=bash NON_INTERACTIVE=0 DRY_RUN=0
+            dialog_menu() { shift; printf '%s|' "$@" > "${T}/menu"; echo abort; }; "$1" "krok" false ) >/dev/null 2>&1 || true; cat "${T}/menu"; }
+assert_contains "try: pominąć wolno" "|continue|Skip this step and continue|" "$(_menu try)"
+assert_eq "try_must: nie wolno, reszta bez zmian" \
+    "retry|Retry the command|shell|Drop to a shell (type 'exit' to return)|log|View last 50 lines of log|abort|Abort installation|" "$(_menu try_must)"
 
 echo "=== Powód zatrzymania widać na ekranie, nie tylko w logu ==="
 out=$( { ( exec 4>&2 2>>"${LOG_FILE}"; die "powód na ekran" ); } 2>&1 || true )

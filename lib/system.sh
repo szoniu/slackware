@@ -142,27 +142,42 @@ _run_setup_scripts() {
     fi
 }
 
+# _boot_problem <text> <phase>... — note a problem and have the phases repeated
+# Their checkpoints say "done"; without this every --resume would skip them and
+# stop at the same check again. Adds to the caller's list.
+_boot_problem() {
+    local phase
+    problems+=("$1")
+    shift
+    for phase in "$@"; do checkpoint_forget "${phase}"; done
+}
+
 # system_finalize — Last phase: would this system start?
 # Everything above can report success while a file is missing. Checked here, so
 # that the answer comes from the installer and not from a black screen.
 system_finalize() {
-    local root="${SYS_ROOT:-}" cfg kernel initrd
+    local root="${SYS_ROOT:-}" cfg entry kernel initrd
     local -a problems=()
     cfg="${root}${GRUB_CFG}"
-    kernel=$(sed -nE 's#^[[:space:]]*linux[[:space:]]+[^[:space:]]*(/vmlinuz-[^[:space:]]+).*#\1#p' "${cfg}" 2>/dev/null | head -1) || kernel=""
-    initrd=$(sed -nE 's#^[[:space:]]*initrd[[:space:]]+[^[:space:]]*(/initrd-[^[:space:]]+).*#\1#p' "${cfg}" 2>/dev/null | head -1) || initrd=""
-    if [[ -z "${kernel}" || ! -s "${root}/boot${kernel}" ]]; then problems+=("${GRUB_CFG} does not start an existing kernel"); fi
-    if [[ -z "${initrd}" || ! -s "${root}/boot${initrd}" ]]; then problems+=("${GRUB_CFG} does not load an existing initrd"); fi
-    if ! compgen -G "${root}/boot/efi/EFI/${EFI_BOOTLOADER_ID}/grub*.efi" >/dev/null; then
-        problems+=("no boot loader on the EFI partition")
+    # The first menu entry is the one that starts by itself
+    entry=$(awk '/^[[:space:]]*menuentry / { if (seen++) exit } seen { print }' "${cfg}" 2>/dev/null) || entry=""
+    kernel=$(sed -nE 's#^[[:space:]]*linux[[:space:]]+[^[:space:]]*(/vmlinuz-[^[:space:]]+).*#\1#p' <<< "${entry}" | head -1) || kernel=""
+    initrd=$(sed -nE 's#^[[:space:]]*initrd[[:space:]]+[^[:space:]]*(/initrd-[^[:space:]]+).*#\1#p' <<< "${entry}" | head -1) || initrd=""
+    if [[ -z "${kernel}" || ! -s "${root}/boot${kernel}" ]]; then _boot_problem "${GRUB_CFG} does not start an existing kernel" bootloader; fi
+    if [[ -z "${initrd}" || ! -s "${root}/boot${initrd}" ]]; then _boot_problem "${GRUB_CFG} does not load an existing initrd" initrd bootloader; fi
+    if btrfs_root_on_subvolume && [[ "${entry}" != *"rootflags=subvol=@"* ]]; then
+        _boot_problem "${GRUB_CFG} does not name the @ subvolume" bootloader
     fi
-    if ! awk '!/^#/ && $2 == "/" { ok = 1 } END { exit !ok }' "${root}/etc/fstab" 2>/dev/null; then
-        problems+=("/etc/fstab has no root filesystem")
+    if [[ -z "$(find "${root}/boot/efi/EFI/${EFI_BOOTLOADER_ID}" -name 'grub*.efi' -size +0 2>/dev/null)" ]]; then
+        _boot_problem "no boot loader on the EFI partition" bootloader
+    fi
+    if ! awk '$1 !~ /^#/ && $2 == "/" { ok = 1 } END { exit !ok }' "${root}/etc/fstab" 2>/dev/null; then
+        _boot_problem "/etc/fstab has no root filesystem" fstab initrd
     fi
     if [[ ${#problems[@]} -gt 0 ]]; then
         local problem
         for problem in "${problems[@]}"; do eerror "  - ${problem}"; done
-        die "The installed system would not start: ${problems[0]}"
+        die "The installed system would not start: ${problems[0]}. Run ./install.sh --resume to repeat the steps behind it."
     fi
     einfo "The installed system has a kernel, an initrd, a boot loader and an fstab"
 }
@@ -285,7 +300,7 @@ system_create_users() {
         for g in "${_groups[@]}"; do
             # The file, not getent: that one comes with the full glibc package, and
             # without it every group looked missing and was left out
-            if grep -q "^${g}:" "${GROUP_FILE:-/etc/group}" 2>/dev/null; then
+            if awk -F: -v g="${g}" '$1 == g { found = 1 } END { exit !found }' "${GROUP_FILE:-/etc/group}" 2>/dev/null; then
                 valid_groups+="${valid_groups:+,}${g}"
             else
                 ewarn "Group '${g}' does not exist, skipping"

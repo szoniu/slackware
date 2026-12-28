@@ -125,7 +125,14 @@ echo "=== Jeden serwer na całą instalację ==="
 _od_nowa; MIRROR_URL=https://przekierowuje
 assert_eq "przechodzi" "0" "$(_fazy)"
 assert_eq "do serwera z ustawień idzie tylko pierwsze pytanie" "1" "$(grep -c przekierowuje "${T}/zadania")"
+_od_nowa
+( _pkg_curl() { printf 'https://pierwszy/x"y/slackware64-current/PACKAGES.TXT'; }; MIRROR_URL=https://pierwszy; _pkg_resolve_mirror; echo "${PKG_MIRROR}" ) > "${T}/wy" 2>/dev/null
+assert_eq "adres z cudzysłowem nie trafia do pliku konfiguracji curla" "https://pierwszy" "$(tail -1 "${T}/wy")"
+assert_eq "próba i faza pytają o serwer raz" "1" "$(MIRROR_URL=https://przekierowuje _fazy "pkg_probe pkg_index" >/dev/null; grep -c przekierowuje "${T}/zadania")"
 unset MIRROR_URL
+printf '#!/bin/sh\nexit 127\n' > "${BIN}/cmp"; chmod +x "${BIN}/cmp"
+_od_nowa; assert_eq "bez programu cmp pobieranie się kończy" "0" "$(_fazy "pkg_index pkg_download")"
+rm "${BIN}/cmp"
 
 echo "=== Zepsuty most: lista sum ==="
 _stop() { assert_eq "$1: kod 1" "1" "$2"; assert_eq "…nic nie zainstalowane" "" "$(_zainstalowane)"; }
@@ -143,6 +150,9 @@ assert_not_contains "…bez menu, w którym dałoby się iść dalej" "(r)etry" 
 _od_nowa; cp "${T}/data/slackware-key.asc" "${T}/klucz"; gpg --armor --export "${OBCY}" >> "${T}/data/slackware-key.asc"
 _stop "dodatkowy klucz w pliku z kluczem" "$(_fazy)"
 mv "${T}/klucz" "${T}/data/slackware-key.asc"
+_od_nowa; rm "${TREE}"/slackware64/ap/nano-*.asc; _lista
+_stop "pakiet bez podpisu na liście nie znika po cichu" "$(_fazy)"
+assert_contains "…z nazwą w logu" "Listed without a signature: ap/nano-9-x86_64-1.txz" "$(cat "${LOG_FILE}")"
 _od_nowa; rm "${TREE}"/slackware64/a/grub-*; _lista
 _stop "drzewo bez pakietu potrzebnego do startu" "$(_fazy)"
 assert_contains "…z nazwą w logu" "Not in the package tree: grub" "$(cat "${LOG_FILE}")"
@@ -164,9 +174,10 @@ _od_nowa; _podpisana 90
 assert_eq "90 dni, bez obsługi: stop" "1" "$(_fazy pkg_probe)"
 assert_contains "…z wiekiem" "is 90 days old" "$(cat "${T}/wy")"
 assert_eq "…chyba że podano większy próg" "0" "$(PKG_MAX_AGE_DAYS=100 _fazy pkg_probe)"
-dialog_yesno() { echo "PYTANIE $2" >&2; return "${ODP}"; }
+dialog_yesno() { echo "PYTANIE $2 (${3:-domyślnie tak})" >&2; return "${ODP}"; }
 assert_eq "z obsługą, odpowiedź nie: stop" "1" "$(ODP=1 NON_INTERACTIVE=0 _fazy pkg_probe)"
 assert_contains "…po pytaniu" "signed 90 days ago" "$(cat "${T}/wy")"
+assert_contains "…w którym sam Enter znaczy nie" "(defaultno)" "$(cat "${T}/wy")"
 assert_eq "z obsługą, odpowiedź tak: dalej" "0" "$(ODP=0 NON_INTERACTIVE=0 _fazy pkg_probe)"
 unset -f dialog_yesno
 _cofnij() { _podpisana 5; }    # serwer po sprawdzeniu podaje listę starszą niż przed chwilą
@@ -231,13 +242,23 @@ rm "${T}/zabij-przy-mkinitrd-1-x86_64-1"; rm -f "${T}/kolejnosc" "${T}/zadania"
 # W międzyczasie serwer poszedł dalej
 rm -rf "${SRV}"; cp -a "${T}/nowe" "${SRV}"
 assert_eq "wznowienie kończy instalację" "0" "$(_osobno)"
-assert_eq "…instaluje tylko brakujące, z przerwanym od nowa" "etc" "$(head -1 "${T}/kolejnosc" | cut -d- -f1 | sed 's/kernel.*/etc/; s/mkinitrd/etc/')"
+assert_eq "…zaczyna od pierwszego, którego dziennik nie potwierdza" "kernel-generic-7.3-x86_64-1" "$(head -1 "${T}/kolejnosc" | cut -d' ' -f1)"
 assert_not_contains "…bez powtarzania gotowych" "aaa_base" "$(cat "${T}/kolejnosc")"
 assert_eq "…z listy zamrożonej na początku" "${WSZYSTKIE}" "$(_zainstalowane)"
 assert_false "…bez pobierania czegokolwiek" test -e "${T}/zadania"
 assert_eq "śmieci po zabitym installpkg usunięte" "" "$(find "${MOUNTPOINT}" -maxdepth 1 -name 'installpkg-*')"
 sed -i 's/^#//' "${P}/index/CHECKSUMS.md5"; echo "x" >> "${P}/index/CHECKSUMS.md5"
 assert_eq "zmieniona lista na dysku: stop" "1" "$(_osobno)"
+
+_od_nowa; touch "${T}/zabij-przy-dracut-1-x86_64-1"
+assert_eq "zabity przed pierwszym zapisem dziennika" "137" "$(_osobno 2>/dev/null)"
+assert_false "…dziennika nie ma, choć pakiet już jest na dysku" test -s "${P}/installed"
+rm "${T}/zabij-przy-dracut-1-x86_64-1" "${T}/zadania"; rm -rf "${SRV}"; cp -a "${T}/nowe" "${SRV}"
+assert_eq "wznowienie przechodzi" "0" "$(_osobno)"
+assert_eq "…z tej samej wersji drzewa, choć serwer ma nowszą" "${WSZYSTKIE}" "$(_zainstalowane)"
+_od_nowa; _fazy "pkg_index pkg_download pkg_verify" >/dev/null; : > "${P}/started"; rm -rf "${SRV}" "${T}/zadania"
+assert_eq "wznowienie z kompletem na dysku nie potrzebuje serwera" "0" "$(_fazy "pkg_probe pkg_index pkg_download pkg_verify pkg_install")"
+assert_false "…ani jednego żądania" test -e "${T}/zadania"
 
 echo "=== installpkg kończy się zerem, choć nic nie rozpakował ==="
 _od_nowa; touch "${T}/cichy-blad-grub-2-x86_64-1"

@@ -188,7 +188,7 @@ countdown() {
 missing_live_tools() {
     local -a need=(
         sfdisk blkid lsblk mount umount mountpoint findmnt chroot
-        mkfs.vfat curl xz gpg md5sum awk sed split xargs
+        mkfs.vfat curl xz gpg md5sum awk sed split find xargs
         flock numfmt tput du
     )   # the last line is what installpkg runs
     case "${FILESYSTEM:-btrfs}" in

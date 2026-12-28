@@ -108,6 +108,10 @@ assert_eq "kod 0, ale bez pliku: stop (stary plik nie uchodzi za nowy)" "stop" "
 _initrd 'echo nowy > "$IMG"' '-rwx 1 root init\n'
 assert_eq "initrd bez montowania roota: stop" "stop" "${WYNIK}"
 
+_initrd 'echo nowy > "$IMG"' ''; _atrapa lsinitrd 'exit 1'
+( GENINITRD="${ATRAPY}/geninitrd"; initrd_build ) >/dev/null 2>&1 && WYNIK=ok || WYNIK=stop
+assert_eq "initrd, którego nie da się odczytać: stop" "stop" "${WYNIK}"
+
 echo "=== Końcowa kontrola startu ==="
 # _gotowy <plik do opróżnienia albo ""> [wzorzec linii do usunięcia z grub.cfg]
 _gotowy() {
@@ -118,13 +122,22 @@ _gotowy() {
     echo "UUID=1 / btrfs subvol=@ 0 1" > "${R}/etc/fstab"
     if [[ "$1" == */* ]]; then : > "${R}/$1"; fi
     if [[ -n "${2:-}" ]]; then sed -i "/$2/d" "${R}/boot/grub/grub.cfg"; fi
-    ( system_finalize ) >/dev/null 2>&1 && echo ok || echo stop
+    # Drugi wpis jest zawsze dobry: liczy się pierwszy, bo to on startuje sam
+    printf "menuentry 'y' {\n\tlinux\t/@/boot/vmlinuz-7.3.11 root=UUID=1 ro rootflags=subvol=@\n\tinitrd\t/@/boot/initrd-7.3.11.img\n}\n" >> "${R}/boot/grub/grub.cfg"
+    if [[ -n "${3:-}" ]]; then echo "$3" > "${R}/etc/fstab"; fi
+    ( FILESYSTEM=btrfs BTRFS_SUBVOLUMES="@:/"; system_finalize ) >/dev/null 2>&1 && echo ok || echo stop
 }
 assert_eq "komplet" "ok" "$(_gotowy "")"
+_punkty() { mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}"/{users,fstab,initrd,bootloader}; _gotowy "$@" >/dev/null; command ls "${CHECKPOINT_DIR}" | paste -sd' ' -; }
+assert_eq "bez GRUB-a: wznowienie powtórzy jego fazę, a nie stanie na tej samej kontroli" "fstab initrd users" "$(_punkty efi)"
+assert_eq "bez initrd: powtórzy initrd i GRUB-a" "fstab users" "$(_punkty boot/initrd-7.3.11.img)"
+assert_eq "komplet: punkty zostają" "bootloader fstab initrd users" "$(_punkty "")"
 assert_eq "pusty initrd" "stop" "$(_gotowy boot/initrd-7.3.11.img)"
 assert_eq "grub.cfg bez linii initrd" "stop" "$(_gotowy "" initrd)"
 assert_eq "puste jądro" "stop" "$(_gotowy boot/vmlinuz-7.3.11)"
 assert_eq "bez programu rozruchowego" "stop" "$(_gotowy efi)"
+assert_eq "pusty plik programu rozruchowego" "stop" "$(_gotowy boot/efi/EFI/Slackware/grubx64.efi)"
 assert_eq "bez roota w fstab" "stop" "$(_gotowy etc/fstab)"
+assert_eq "root w fstab tylko w komentarzu z wcięciem" "stop" "$(_gotowy "" "" "  # / btrfs")"
 
 finish
