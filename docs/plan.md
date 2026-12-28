@@ -224,7 +224,7 @@ Podjęte 28.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia prz
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #4 to etap 3, #8 to etap 7.
 - **Na `nuc`:** w `~/vm/slackware` leży live ISO, jądro, klucz SSH, certyfikat serwera testowego i `drzewo` (kopia `-current` z 28.12.2026, 5,5 GB). Maszyna jest wyłączona, dysków nie ma.
 - **Następna sesja zaczyna od:** etapu 3 (#4), „Wiadomo z etapu 1” i „Wiadomo z etapu 2”. Próby od razu na zaszyfrowanym dysku: `instalacja.sh calosc proba LUKS_ENABLED=yes`.
-- **Niesprawdzone:** `--resume` szyfrowanej instalacji z oknami na konsoli (w maszynie szło bez obsługi, okna sprawdza tylko test jednostkowy); start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
+- **Niesprawdzone:** `--resume` szyfrowanej instalacji z oknami w całości w maszynie (tam szło bez obsługi; pytania o hasło i komunikaty sprawdza `test_resume_okna` na prawdziwym `gum`, z podstawionym dyskiem); start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
