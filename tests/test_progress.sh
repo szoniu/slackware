@@ -21,9 +21,9 @@ _go() {
         MODE="$1" RESUME_FOUND_PARTITION="$3" ROOT_PARTITION="$4" ESP_PARTITION=/dev/x1
         TARGET_DISK=$(partition_to_disk "${4:-/dev/x}")   # cel leży na wybranym dysku
         local mounts="$5" klawisz="$6" p
-        DRY_RUN=0 NON_INTERACTIVE=0 LUKS_ENABLED="${SZYFR:-no}" LUKS_PARTITION=/dev/x2 _LUKS_PASSPHRASE=""
+        DRY_RUN=0 NON_INTERACTIVE="${BEZ_OBSLUGI:-0}" LUKS_ENABLED="${SZYFR:-no}" LUKS_PARTITION=/dev/x2 _LUKS_PASSPHRASE="${Z_WEJSCIA:-}"
         luks_open_for_resume() { [[ "${SZYFR:-no}" != yes ]] || _LUKS_PASSPHRASE="stare haslo"; }
-        luks_prompt_passphrase() { _slad "nowe-haslo"; _LUKS_PASSPHRASE="nowe haslo"; }
+        if [[ -z "${Z_WEJSCIA:-}" ]]; then luks_prompt_passphrase() { _slad "nowe-haslo"; _LUKS_PASSPHRASE="nowe haslo"; }; fi
         luks_ensure_keyfile() { [[ "${SZYFR:-no}" != yes ]] || _slad "klucz:${_LUKS_PASSPHRASE% *}"; }
         rm -rf "${T}/cp" "${MOUNTPOINT}"; mkdir -p "${T}/cp" "${MOUNTPOINT}"; CHECKPOINT_DIR="${T}/cp"
         for p in $2; do touch "${T}/cp/${p}"; done
@@ -84,6 +84,10 @@ export SZYFR=yes
 assert_eq "nowa instalacja: pytanie, format, potem klucz" "nowe-haslo FORMAT montuj klucz:nowe ${PKG} chroot" "$(_go full "" "" "" 1 tak)"
 assert_eq "wznowienie: stare hasło, klucz sprawdzony przed fazami" "montuj klucz:stare montuj ${PKG} chroot" "$(_go resume disks "${R}" "${R}" 1 tak)"
 assert_eq "od nowa na tym samym dysku: pyta o nowe" "montuj nowe-haslo FORMAT montuj klucz:nowe ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
+# Tu działa prawdziwe luks_prompt_passphrase: hasło ze stdin sprawdzone, zanim ruszy dysk
+assert_eq "--passphrase-stdin z hasłem, którego GRUB nie przeczyta: stop przed formatem" "STOP" "$(BEZ_OBSLUGI=1 Z_WEJSCIA="złe hasło 1" _go full "" "" "" 1 tak)"
+assert_contains "…z powodem" "GRUB cannot read" "$(cat "${T}/err")"
+assert_eq "…z dobrym: instaluje bez pytań" "FORMAT montuj klucz:dobre ${PKG} chroot" "$(BEZ_OBSLUGI=1 Z_WEJSCIA="dobre haslo" _go full "" "" "" 1 tak)"
 unset SZYFR
 _LUKS_PASSPHRASE=stare; NON_INTERACTIVE=0 luks_forget_passphrase
 assert_eq "kreator zaczyna bez hasła w pamięci" "[] 1" "[${_LUKS_PASSPHRASE}] $(sed -n '/^run_configuration_wizard/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c luks_forget_passphrase)"

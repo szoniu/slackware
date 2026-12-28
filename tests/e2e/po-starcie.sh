@@ -31,6 +31,7 @@ if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
         luks2-argon2id) ok "luksDump: wersja i KDF hasła, potem klucza" "2 argon2id pbkdf2" "$(awk '/^Version:/{print $2}' <<< "${dump}") ${kdf}" ;;
         luks2-pbkdf2)   ok "luksDump: wersja i KDF hasła, potem klucza" "2 pbkdf2 pbkdf2" "$(awk '/^Version:/{print $2}' <<< "${dump}") ${kdf}" ;;
         luks1)          ok "luksDump: wersja i liczba slotów" "1 2" "$(awk '/^Version:/{print $2}' <<< "${dump}") $(grep -c 'ENABLED' <<< "${dump}")" ;;
+        *)              ok "wariant znany skryptowi" "tak" "nie: '${LUKS_VARIANT}'" ;;
     esac
     grep -E 'Time cost|Memory|Threads|Iterations|sector:' <<< "${dump}" | tr -s ' \t' ' ' | paste -sd';' - | sed 's/^/  parametry:/'
     ok "klucz bez praw dla kogokolwiek" "0 root" "$(stat -c '%a %U' /boot/luks-keyfile)"

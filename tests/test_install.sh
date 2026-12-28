@@ -62,6 +62,21 @@ assert_eq "pierwsza linia wejścia; reszta przepada, potomkowie hasła nie widz�
     "[ze spacja i \\ ' ] potomek:0 wejscie:" "$(printf '%s\n' "ze spacja i \\ ' " druga | _haslo --passphrase-stdin)"
 assert_eq "hasło ze środowiska jest pomijane" "[] potomek:0 wejscie:" "$(_haslo < /dev/null)"
 
+echo "=== --resume pyta o hasło w trakcie szukania, więc okna muszą być gotowe ==="
+mkdir -p "${T}/kopia2"; cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data,hooks} "${T}/kopia2/"
+sed -i '$d' "${T}/kopia2/install.sh"
+cat >> "${T}/kopia2/install.sh" <<'KONIEC'
+try_resume_from_disk() { echo "okna: [${DIALOG_CMD:-BRAK}]"; RESUME_LOCKED="/dev/x2 /dev/y3"; return 3; }
+init_dialog() { DIALOG_CMD=atrapa; }
+take_lock() { :; }
+cryptsetup() { :; }
+main
+KONIEC
+rc=0; out=$(CHECKPOINT_DIR="${T}/cp3" LOG_FILE="${T}/r.log" bash "${T}/kopia2/install.sh" --resume 2>&1 < /dev/null) || rc=$?
+assert_eq "kod 1" "1" "${rc}"
+assert_contains "okna gotowe przed szukaniem" "okna: [atrapa]" "${out}"
+assert_contains "nieotwarte kontenery: stop z ich nazwami, bez nowej instalacji" "were not unlocked: /dev/x2 /dev/y3" "${out}"
+
 echo "=== Faza w chroocie (próba na sucho) ==="
 rc=0
 out=$(_run --dry-run __chroot_phase) || rc=$?

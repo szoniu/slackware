@@ -74,7 +74,9 @@ otworz() {
         sleep 0.1
     done
     t1=$(date +%s%N)
-    echo "GRUB: $(tail -c "+${od}" "${log}" | grep -aoE "${wynik}" | head -2 | tr -d '\r' | paste -sd'|' -) - po $(( (t1 - t0) / 1000000 )) ms"
+    ODPOWIEDZ=$(tail -c "+${od}" "${log}" | grep -aoE "${wynik}" | head -2 | tr -d '\r' | paste -sd'|' -)
+    [[ -n "${ODPOWIEDZ}" ]] || { vm shot "${VM_DIR}/grub.png"; die "GRUB nie odpowiedział na hasło (zrzut: grub.png)"; }
+    echo "GRUB: ${ODPOWIEDZ} - po $(( (t1 - t0) / 1000000 )) ms"
 }
 
 # kdf <dysk> <opcje luksConvertKey> — inne parametry hasła na gotowym systemie i zimny start
@@ -88,9 +90,10 @@ kdf() {
 # pomylka <dysk> — złe hasło w GRUB-ie, potem dobre
 pomylka() {
     vm stop; vm disk "$1"
-    otworz zle-haslo-1; sleep 1
-    tail -c 300 "${VM_DIR}/serial.log" | tr -d '\r' | tail -4
-    otworz; czekaj_na_ssh 60 || die "po pomyłce system nie wstał"
+    otworz zle-haslo-1; [[ "${ODPOWIEDZ}" == *"Invalid passphrase"* ]] || die "GRUB nie odrzucił złego hasła"
+    sleep 1
+    otworz; [[ "${ODPOWIEDZ}" == *opened* ]] || die "GRUB nie przyjął dobrego hasła po pomyłce"
+    czekaj_na_ssh 60 || die "po pomyłce system nie wstał"
 }
 
 # start_z_dysku <dysk> — zimny start; hasło tylko raz, w GRUB-ie
@@ -126,7 +129,11 @@ zimny() {
     vm stop; start_z_dysku "$1"
 }
 
-sprawdz() { vm ssh "$(paste -sd' ' "${VM_DIR}/konf.txt" 2>/dev/null) bash -s" < "${HERE}/po-starcie.sh"; }
+sprawdz() {
+    # Wariant niepodany w konf to ten, który dostaje instalacja z kreatora
+    local domyslny; domyslny=$(sed -n 's/^readonly LUKS_VARIANT_DEFAULT="\(.*\)"$/\1/p' "${HERE}/../../lib/constants.sh")
+    vm ssh "LUKS_VARIANT=${domyslny} $(paste -sd' ' "${VM_DIR}/konf.txt" 2>/dev/null) bash -s" < "${HERE}/po-starcie.sh"
+}
 
 logowanie() {
     local kto haslo

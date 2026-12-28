@@ -43,19 +43,25 @@ uruchom() {
 }
 
 tajemnice() {
-    local zle=0 p k=/mnt/@/boot/luks-keyfile
+    local zle=0 p k=/mnt/@/boot/luks-keyfile wzory=/root/.wzory haslo
+    # Także w postaci, w jakiej hasło zapisałby config_save (@Q) i try (%q)
+    haslo=$(cat "${HASLO}")
+    ( umask 077; { printf '%s\n' "${haslo}"; p="${haslo@Q}"; printf '%s\n' "${p:1:-1}"; printf '%q\n' "${haslo}"; } | sort -u > "${wzory}" )
     _zle() { echo "ŹLE: $*"; zle=1; }
     if [[ -s /root/przeciek.log ]]; then _zle "hasło w argumentach procesu"; fi
     if [[ -b /dev/mapper/cryptroot ]]; then _zle "instalator nie zamknął kontenera"; fi
     # /run/overlayfs to te same pliki live ISO drugi raz, razem z /root/.haslo i testami
-    p=$(grep -rlaF --exclude-dir=overlayfs -f "${HASLO}" /tmp /var/tmp /var/log /run /root/wynik.log 2>/dev/null)
+    p=$(grep -rlaF --exclude-dir=overlayfs -f "${wzory}" /tmp /var/tmp /var/log /run /root/wynik.log 2>/dev/null)
     if [[ -n "${p}" ]]; then _zle "hasło na live ISO: ${p}"; fi
     cel ro
-    p=$(grep -rlaF -f "${HASLO}" /mnt/@/{etc,var,root,tmp,boot,home} /mnt/@var-log /mnt/@home 2>/dev/null)
+    p=$(grep -rlaF -f "${wzory}" /mnt/@/{etc,var,root,tmp,boot,home} /mnt/@var-log /mnt/@home 2>/dev/null)
     if [[ -n "${p}" ]]; then _zle "hasło w zainstalowanym systemie: ${p}"; fi
     if [[ ! -s "${k}" ]]; then _zle "brak klucza"; fi
-    p=$(find /tmp /var/tmp /run /root /mnt -xdev -type f -size 4096c ! -path "${k}" -exec cmp -s {} "${k}" \; -print 2>/dev/null)
-    if [[ -n "${p}" ]]; then _zle "kopia klucza: ${p}"; fi
+    # Subwolumeny btrfs to dla find osobne urządzenia, więc /mnt bez -xdev. Sam klucz ma
+    # się znaleźć: bez tego pusty wynik mógłby znaczyć, że szukanie nie działa.
+    p=$( { find /tmp /var/tmp /run /root -xdev -type f -size 4096c -exec cmp -s {} "${k}" \; -print
+           find /mnt -type f -size 4096c -exec cmp -s {} "${k}" \; -print; } 2>/dev/null | paste -sd' ' -)
+    if [[ "${p}" != "${k}" ]]; then _zle "klucz powinien być tylko w ${k}, a jest w: ${p:-nigdzie}"; fi
     bez_celu
     if [[ ${zle} -eq 0 ]]; then echo "hasło i klucz: tylko tam, gdzie mają być"; fi
     return "${zle}"
