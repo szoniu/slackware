@@ -22,19 +22,20 @@ for uklad in "$@"; do
     vm ssh "loadkeys -C /dev/tty1 us; rm -f /tmp/klawisze"
     vm qmp type 'cat > /tmp/klawisze\n'; sleep 1
     vm ssh "loadkeys -C /dev/tty1 ${uklad}" || { echo "${uklad}: brak układu na live ISO"; continue; }
-    # Spacja po każdym znaku: martwy klawisz oddaje wtedy sam siebie. QEMU kolejkuje
-    # klawisze i gubi nadmiar, stąd kawałki z przerwami i czekanie na plik.
+    # Dwie spacje po każdym znaku: martwy klawisz zjada pierwszą i oddaje sam siebie,
+    # druga rozdziela. QEMU kolejkuje klawisze i gubi nadmiar, stąd kawałki z przerwami.
     for (( i = 0; i < ${#znaki}; i += 24 )); do
-        vm qmp type "$(sed 's/./& /g; s/\\/\\\\/g' <<< "${znaki:i:24}")"; sleep 4
+        vm qmp type "$(sed 's/./&  /g; s/\\/\\\\/g' <<< "${znaki:i:24}")"; sleep 5
     done
     vm qmp key ret; sleep 1; vm qmp key ctrl-d
     for (( i = 0; i < 20; i++ )); do if vm ssh 'test -s /tmp/klawisze'; then break; fi; sleep 1; done
     vm ssh 'cat /tmp/klawisze' > "${TMPDIR:-/tmp}/klawisze.$$"
     python3 - "${uklad}" "${znaki}" "${TMPDIR:-/tmp}/klawisze.$$" <<'PY'
+import re
 import sys
 uklad, znaki, plik = sys.argv[1:]
-jest = open(plik, encoding="utf-8", errors="replace").read().rstrip("\n").split(" ")
-if len(jest) < len(znaki):
+jest = re.findall(r"(\S+) {1,2}", open(plik, encoding="utf-8", errors="replace").read())
+if len(jest) != len(znaki):
     print("%s: odczytane %d z %d klawiszy, porównanie niepewne" % (uklad, len(jest), len(znaki)))
 rozne = ["%s->%s" % (a, b or "nic") for a, b in zip(znaki, jest) if a != b]
 print("%s: %s" % (uklad, "bez różnic" if not rozne else "%d różnic: %s" % (len(rozne), " ".join(rozne))))
