@@ -1,8 +1,9 @@
 # Instalator Slackware: kontekst dla Claude Code
 
-Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje system konsolowy z krótkiej listy pakietów (`PACKAGE_SET=minimal`, bez LUKS i migawek), a pełny zestaw i pulpit blokuje bramka.
+Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje system konsolowy z krótkiej listy pakietów (`PACKAGE_SET=minimal`, także z LUKS), a pełny zestaw, pulpit i migawki blokuje bramka.
 
 - Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
+- Szyfrowanie: co zmierzono, GRUB, klawiatura, klucz, ratunek: `docs/luks.md`.
 - Etapy, lista usterek z testami, maszyna testowa, handoff: `docs/plan.md`. **Zacznij od sekcji „Handoff”.**
 - Zadania: [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues), kod na GitHubie.
 
@@ -38,6 +39,10 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Tylko cały dysk. Inna wartość `PARTITION_SCHEME` jest odrzucana, nigdy ignorowana.
 - Wartości z konfiguracji i z dysku (`crypttab`, `fstab`) to dane: bez `source` i `eval`, do `bash -c` tylko jako argumenty.
 - Hasło i hash nigdy w argumentach polecenia ani w logu, bo `try` zapisuje całe polecenie. Idą przez środowisko albo stdin.
+- Klucz LUKS powstaje tylko na zamontowanym, zaszyfrowanym dysku (`luks_ensure_keyfile`), nigdy w `/tmp`. Najpierw plik, potem slot. Do initrd trafia tylko, gdy `/boot` leży w naszym kontenerze, a initrd czyta tylko root.
+- Hasło otwarte przy wznowieniu nie jest hasłem nowego kontenera: przed nową instalacją `luks_forget_passphrase`. Nowe przechodzi `luks_passphrase_problem`, bo GRUB zna tylko ASCII i układ US.
+- Przed `checkpoint_clear` i nowym partycjonowaniem `release_other_target`: pod celem może wisieć przerwana instalacja z innego dysku.
+- `grub-install` czyta tylko `/etc/default/grub`, `grub.d` jest dla `grub-mkconfig`.
 - Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”: zła kończy się `die`. Krok niezbędny, który może paść niewinnie (sieć), idzie przez `try_must`.
 - Weryfikacja liczy to, co sprawdzone, a nie to, co padło. Pusty wynik nigdy nie znaczy „gotowe”.
 - Postęp instalacji pakietów mówi dziennik `packages/installed`, nie baza `pkgtools`: `installpkg` wpisuje pakiet przed rozpakowaniem i ukrywa błędy `tar`.
@@ -55,6 +60,7 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 
 - Funkcja nie kończy się samym `[[ … ]] && …`: pod `set -e` fałsz przerywa instalator.
 - Zaślepka w teście widzi zmienne lokalne funkcji, która ją woła (`answer`, `IFS`). Nazywaj zmienne zaślepek inaczej.
+- Bez `grep -q` w potoku: kończy po pierwszym trafieniu, a `pipefail` robi z „jest” „nie ma”. Pisz `grep … >/dev/null`.
 - `$(dialog_yesno …)` łapie też samo okno; odpowiedzią jest kod wyjścia. Esc to 128 albo 255, nie „nie”.
 - `HOSTNAME` ustawia sam bash; `constants.sh` ją kasuje.
 
@@ -83,6 +89,8 @@ vm.sh drzewo                                        # raz: obraz DVD, 5,5 GB
 instalacja.sh calosc proba                          # instalacja, start z dysku, kontrola, logowanie
 instalacja.sh awaria proba && instalacja.sh wznow proba && instalacja.sh czekaj
 instalacja.sh most proba                            # podmieniony pakiet i lista sum
+instalacja.sh calosc proba LUKS_ENABLED=yes         # to samo na zaszyfrowanym dysku
+instalacja.sh pomylka proba                         # złe hasło w GRUB-ie, potem dobre
 ```
 
 Między przebiegami na tym samym dysku `instalacja.sh czysc`, nigdy samo `wipefs`: zamontowany cel instalator bierze za przerwaną instalację.

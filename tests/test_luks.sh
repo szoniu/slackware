@@ -44,7 +44,6 @@ assert_eq "root points at the mapper device" "/dev/mapper/cryptroot" "${ROOT_PAR
 plan_text=$(printf '%s\n' "${DISK_ACTIONS[@]}")
 assert_contains "plan formats the container"   "luksFormat" "${plan_text}"
 assert_contains "plan opens the container"     "luksOpen"   "${plan_text}"
-assert_contains "plan adds the initramfs keyfile" "luksAddKey" "${plan_text}"
 assert_contains "mkfs targets the mapper"      "mkfs.ext4" "${plan_text}"
 
 # Ordering matters: formatting the filesystem before opening the container
@@ -59,6 +58,49 @@ assert_eq "luksFormat precedes luksOpen" "yes" "$( [[ ${fmt_idx} -lt ${open_idx}
 assert_eq "luksOpen precedes mkfs"       "yes" "$( [[ ${open_idx} -lt ${mkfs_idx} ]] && echo yes || echo no )"
 
 echo ""
+echo "=== Variants of the container ==="
+_format_args() {
+    ( LUKS_VARIANT="$1"; _setup_config; disk_plan_auto; printf '%s\n' "${DISK_ACTIONS[@]}" ) 2>/dev/null | \
+        sed -n 's/.*|||cryptsetup luksFormat --batch-mode \(.*\) --key-file.*/\1/p' || true
+}
+assert_eq "LUKS2 with Argon2id" "--type luks2 --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 --pbkdf-force-iterations 4" "$(_format_args luks2-argon2id)"
+assert_eq "LUKS2 with PBKDF2" "--type luks2 --pbkdf pbkdf2" "$(_format_args luks2-pbkdf2)"
+assert_eq "LUKS1" "--type luks1" "$(_format_args luks1)"
+assert_eq "not set: the default one" "$(_format_args "${LUKS_VARIANT_DEFAULT}")" "$(_format_args "")"
+assert_eq "an unknown one never becomes a plan" "" "$(_format_args luks9)"
+
+echo ""
+echo "=== A passphrase GRUB cannot read is refused ==="
+# shellcheck disable=SC2016
+assert_eq "letters, digits, spaces and symbols" "" "$(luks_passphrase_problem 'Ab1 ~!@#$%^&*()_+{}|:"<>?[];,./`\-=')"
+assert_contains "Polish letters" "GRUB cannot read" "$(luks_passphrase_problem "zażółć gęślą")"
+assert_contains "a tab" "GRUB cannot read" "$(luks_passphrase_problem $'abcdefgh\ti')"
+assert_contains "too short" "at least 8" "$(luks_passphrase_problem "abcdefg")"
+assert_contains "longer than GRUB reads" "at most 250" "$(luks_passphrase_problem "$(printf 'a%.0s' {1..251})")"
+# _entered <answers...> — what luks_prompt_passphrase ends up with
+_entered() {
+    ( printf '%s\n' "$@" > "${T}/odpowiedzi"; NON_INTERACTIVE=0; _LUKS_PASSPHRASE=""
+      dialog_passwordbox() {
+          local wpis; wpis=$(head -1 "${T}/odpowiedzi"); sed -i 1d "${T}/odpowiedzi"
+          [[ -n "${wpis}" ]] && echo "${wpis}"
+      }
+      dialog_msgbox() { echo "okno: $1"; }
+      luks_prompt_passphrase && echo "${_LUKS_PASSPHRASE}" ) 2>/dev/null | paste -sd'|' -
+}
+assert_eq "asked again until it can be typed at the start" "okno: Passphrase Not Usable|dobre haslo 1" \
+    "$(_entered "złe hasło 1" "dobre haslo 1" "dobre haslo 1")"
+assert_eq "two different entries: again" "okno: Passphrases Differ|dobre haslo 1" \
+    "$(_entered "dobre haslo 1" "dobre haslo 2" "dobre haslo 1" "dobre haslo 1")"
+_unattended() {
+    ( NON_INTERACTIVE=1 _LUKS_PASSPHRASE="$1"; dialog_passwordbox() { echo PYTANIE >&2; echo x; }
+      luks_prompt_passphrase ) 2>&1 && echo ok || echo stop
+}
+assert_eq "unattended, from standard input: no questions" "ok" "$(_unattended "dobre haslo 1")"
+assert_contains "unattended without one: stop" "stop" "$(_unattended "")"
+assert_not_contains "…and no question" "PYTANIE" "$(_unattended "")"
+assert_contains "unattended with one GRUB cannot read: stop" "GRUB cannot read" "$(_unattended "złe hasło 1")"
+
+echo ""
 echo "=== The passphrase never leaks ==="
 
 # Every LUKS action must be flagged secret...
@@ -69,7 +111,7 @@ for i in "${!DISK_STDIN[@]}"; do
         assert_eq "secret payload $i is the passphrase" "correct horse battery staple" "${DISK_STDIN[$i]}"
     fi
 done
-assert_eq "three secret actions (format, open, addkey)" "3" "${secret_count}"
+assert_eq "two secret actions (format, open)" "2" "${secret_count}"
 
 # ...and the sfdisk script must NOT be, or it would be masked pointlessly
 assert_eq "sfdisk stdin is not marked secret" "0" "${DISK_SECRET[0]}"
@@ -154,9 +196,9 @@ assert_not_contains "…and not systemd's 'discard' spelling, which dracut ignor
 : > "${T}/kf"
 assert_contains "an installed keyfile is named" "${T}/kf luks" "$(KEYFILE="${T}/kf" _crypttab_for no)"
 steps=$( LUKS_ENABLED=yes
-         _luks_write_crypttab() { echo crypttab; }; _luks_install_keyfile() { echo keyfile; }; _luks_write_dracut_conf() { :; }
+         _luks_write_crypttab() { echo crypttab; }; _luks_check_keyfile() { echo keyfile; }; _luks_write_dracut_conf() { :; }
          luks_configure_system 2>/dev/null | paste -sd' ' - )
-assert_eq "the keyfile is installed before crypttab is written" "keyfile crypttab" "${steps}"
+assert_eq "the keyfile is checked before crypttab is written" "keyfile crypttab" "${steps}"
 
 # Kernel cmdline — dracut reads this even when crypttab is not in the image
 get_uuid() { echo "1234abcd-5678-90ef-1234-567890abcdef"; }
@@ -268,6 +310,22 @@ LUKS_ENABLED="yes"; _ANS_LUKS=255
 rc=0; _screen_luks_prompt >/dev/null 2>&1 || rc=$?
 assert_eq "Esc goes back" "1" "${rc}"
 assert_eq "…and does not switch encryption off" "yes" "${LUKS_ENABLED}"
+
+# Live medium without cryptsetup: the installer can install it, so it does
+# _bez_programu <answer: 0 yes, 1 no> <does it appear: yes|no> — LUKS_ENABLED, installed, window
+_bez_programu() {
+    ( DRY_RUN=0 LUKS_ENABLED=yes TARGET_DISK="" ODP="$1" PO="$2"; rm -f "${T}/jest" "${T}/inst" "${T}/okno"
+      dialog_yesno() { return "${ODP}"; }
+      _screen_luks_discards_prompt() { :; }
+      dialog_msgbox() { echo okno > "${T}/okno"; }
+      command() { [[ "$*" != "-v cryptsetup" || -e "${T}/jest" ]] || return 1; builtin command "$@"; }
+      install_live_tools() { echo "$1" > "${T}/inst"; if [[ "${PO}" == yes ]]; then touch "${T}/jest"; fi; }
+      _screen_luks_prompt >/dev/null 2>&1
+      echo "${LUKS_ENABLED} $(cat "${T}/inst" "${T}/okno" 2>/dev/null | paste -sd' ' -)" )
+}
+assert_eq "no cryptsetup, encryption wanted: installed and used" "yes cryptsetup" "$(_bez_programu 0 yes)"
+assert_eq "…it did not appear (refused or skipped): off, and said so" "no cryptsetup okno" "$(_bez_programu 0 no)"
+assert_eq "…encryption not wanted: nothing is installed" "no " "$(_bez_programu 1 no)"
 
 _restore_fn dialog_yesno
 _restore_fn luks_prompt_passphrase
@@ -398,7 +456,6 @@ assert_contains "…and the keyfile" "${T}/klucz" "${dracut_conf}"
     LUKS_ENABLED="yes"; LUKS_PARTITION="/dev/sda2"
     LUKS_KEYFILE_TARGET="/nonexistent-keyfile"
     tmp=$(mktemp -d); LUKS_CRYPTTAB="${tmp}/crypttab"
-    LUKS_KEYFILE_STAGE="/nonexistent-stage"
     _luks_write_crypttab >/dev/null 2>&1
     printf '%s|%s' "$(cat "${tmp}/crypttab")" "$(luks_grub_cmdline)"
     rm -rf "${tmp}"
@@ -409,6 +466,14 @@ assert_not_contains "an unset LUKS_ALLOW_DISCARDS never enables discard" \
 assert_contains "…but the rest of the wiring is still written" "luks" "${unset_out}"
 
 # --- verify_luks_discards: the post-phase check the repo's doctrine asks for ---
+# A long listing: with `grep -q` lsinitrd died of SIGPIPE and pipefail made
+# "found" look like "missing" (28.12.2026, a false alarm on a good system).
+vd_out=$( LUKS_ALLOW_DISCARDS=yes LUKS_CRYPTTAB="${T}/ct"; echo "x luks,allow-discards" > "${T}/ct"
+          compgen() { echo /boot/initrd-1.img; }
+          lsinitrd() { echo "etc/crypttab"; seq 1 200000; }
+          dmsetup() { echo "allow_discards"; seq 1 200000; }
+          verify_luks_discards 2>&1 )
+assert_not_contains "a crypttab that is in the initrd is found" "missing from" "${vd_out}"
 vd_out=$(LUKS_ALLOW_DISCARDS="no" verify_luks_discards 2>&1)
 assert_eq "verification is silent when TRIM was not requested" "" "${vd_out}"
 
@@ -594,7 +659,7 @@ LUKS_NAME="cryptroot"
 echo ""
 echo "=== Config plumbing ==="
 
-for var in LUKS_ENABLED LUKS_NAME LUKS_PARTITION LUKS_ALLOW_DISCARDS; do
+for var in LUKS_ENABLED LUKS_VARIANT LUKS_NAME LUKS_PARTITION LUKS_ALLOW_DISCARDS; do
     found=0
     for known in "${CONFIG_VARS[@]}"; do
         [[ "${known}" == "${var}" ]] && found=1 && break
@@ -608,6 +673,10 @@ for known in "${CONFIG_VARS[@]}"; do
     [[ "${known}" == *PASSPHRASE* ]] && found=1
 done
 assert_eq "no passphrase variable in CONFIG_VARS" "0" "${found}"
+_variant_error() { ( LUKS_ENABLED="$1" LUKS_VARIANT="$2"; validate_config 2>/dev/null || true ) | grep -c LUKS_VARIANT || true; }
+assert_eq "an unknown variant is refused before anything is written" "1" "$(_variant_error yes luks9)"
+assert_eq "a known one is accepted" "0" "$(_variant_error yes luks1)"
+assert_eq "without encryption it does not matter" "0" "$(_variant_error no luks9)"
 
 echo ""
 echo "=== GRUB: cryptodisk configured before grub-install ==="
@@ -616,14 +685,16 @@ echo "=== GRUB: cryptodisk configured before grub-install ==="
 # runs, not on the order of lines in the source.
 _bootloader() {
     (
-        GRUB_DROPIN="${T}/grub.d/i.cfg" GRUB_CFG="${T}/grub.cfg"
+        GRUB_DROPIN="${T}/grub.d/i.cfg" GRUB_CFG="${T}/grub.cfg" GRUB_DEFAULTS="${T}/grub-defaults"
         rm -rf "${T}/grub.d"; : > "${GRUB_CFG}"
+        printf '#GRUB_ENABLE_CRYPTODISK=y\nGRUB_ENABLE_CRYPTODISK=n\nGRUB_TIMEOUT=10' > "${GRUB_DEFAULTS}"
         get_uuid() { echo "${FAKE_UUID-1234abcd}"; }
         LUKS_PARTITION=/dev/sda2 LUKS_KEYFILE_TARGET=/nonexistent
         try() {
             shift
             case "$1" in
-                grub-install)  echo "install:$(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${GRUB_DROPIN}" 2>/dev/null)" ;;
+                # The real one sources this file only and does not know the drop-ins
+                grub-install)  echo "install:$( source "${GRUB_DEFAULTS}"; if [[ "${GRUB_ENABLE_CRYPTODISK}" == y ]]; then echo 1; else echo 0; fi )" ;;
                 grub-mkconfig) echo "mkconfig" ;;
             esac >> "${T}/grub.steps"
         }
@@ -640,6 +711,7 @@ _cmdline() { ( unset GRUB_CMDLINE_LINUX; source "${T}/grub.d/i.cfg"; echo "${GRU
 FILESYSTEM=ext4 LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=no
 assert_eq "LUKS: cryptodisk is on when grub-install runs" "install:1|mkconfig" "$(_bootloader)"
 assert_eq "LUKS parameters reach the cmdline" "rd.luks.uuid=1234abcd" "$(_cmdline)"
+assert_eq "…once, the rest of the file as it was" "#GRUB_ENABLE_CRYPTODISK=y GRUB_TIMEOUT=10 GRUB_ENABLE_CRYPTODISK=y" "$(paste -sd' ' "${T}/grub-defaults" | tr -s ' ')"
 assert_eq "no UUID: stop instead of a system that cannot boot" "" "$(FAKE_UUID="" _bootloader)"
 LUKS_ENABLED=no
 assert_eq "no LUKS: no cryptodisk" "install:0|mkconfig" "$(_bootloader)"

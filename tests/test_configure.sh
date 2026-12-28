@@ -112,6 +112,15 @@ _initrd 'echo nowy > "$IMG"' ''; _atrapa lsinitrd 'exit 1'
 ( GENINITRD="${ATRAPY}/geninitrd"; initrd_build ) >/dev/null 2>&1 && WYNIK=ok || WYNIK=stop
 assert_eq "initrd, którego nie da się odczytać: stop" "stop" "${WYNIK}"
 
+# Z LUKS ten sam initrd musi jeszcze umieć otworzyć kontener
+export LUKS_ENABLED=yes LUKS_KEYFILE_TARGET=/nie-ma-klucza; chown() { :; }
+_initrd 'echo nowy > "$IMG"' "${DOBRY}"
+assert_eq "LUKS, a initrd bez cryptroot-ask: stop" "stop" "${WYNIK}"
+_initrd 'echo nowy > "$IMG"' "${DOBRY}-r 1 root root 1 Jan 1 sbin/cryptroot-ask\n-r 1 root root 1 Jan 1 sbin/cryptsetup\n-r 1 root root 1 Jan 1 etc/crypttab\n"
+assert_eq "LUKS, komplet: dobry" "ok" "${WYNIK}"
+assert_eq "…i tylko dla roota" "rw-------" "$(file_mode "${IMG}")"
+LUKS_ENABLED=no; unset -f chown
+
 echo "=== Końcowa kontrola startu ==="
 # _gotowy <plik do opróżnienia albo ""> [wzorzec linii do usunięcia z grub.cfg]
 _gotowy() {

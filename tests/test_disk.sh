@@ -50,7 +50,7 @@ _steps() {
       : > "${T}/steps"
       try() { case "$*" in
                   *sfdisk*) echo sfdisk ;; *luksFormat*) echo luksFormat ;; *luksOpen*) echo luksOpen ;;
-                  *luksAddKey*) echo luksAddKey ;; *mkfs*) echo "mkfs:$(grep -oE '/dev/[a-z0-9/]+' <<< "$*" | tail -1)" ;;
+                  *mkfs*) echo "mkfs:$(grep -oE '/dev/[a-z0-9/]+' <<< "$*" | tail -1)" ;;
                   *) echo "$1" ;; esac >> "${T}/steps"; }
       cleanup_target_disk() { :; }; _reread_partition_table() { :; }
       wait_for_block_device() { echo "czekaj:$1" >> "${T}/steps"; [[ "$1" != "${MISSING:-}" ]]; }
@@ -61,7 +61,7 @@ TARGET_DISK=/dev/sda FILESYSTEM=btrfs SWAP_TYPE=zram LUKS_ENABLED=no
 assert_eq "bez szyfrowania" "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 mkfs:/dev/sda1 mkfs:/dev/sda2" "$(_steps)"
 LUKS_ENABLED=yes LUKS_NAME=proba0   # nazwa, której maszyna z testami na pewno nie używa
 assert_eq "LUKS: czeka na partycję, nie na mapper; mkfs dopiero po otwarciu" \
-    "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 mkfs:/dev/sda1 luksFormat luksOpen luksAddKey mkfs:/dev/mapper/proba0" "$(_steps)"
+    "sfdisk czekaj:/dev/sda1 czekaj:/dev/sda2 mkfs:/dev/sda1 luksFormat luksOpen mkfs:/dev/mapper/proba0" "$(_steps)"
 # Otwarty kontener o tej nazwie należy do innego dysku (naszego już by nie było
 # po sprzątaniu). mkfs sformatowałby tamten.
 LUKS_NAME=control    # /dev/mapper/control istnieje na każdym Linuksie z dm

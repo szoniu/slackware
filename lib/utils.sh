@@ -294,6 +294,9 @@ checkpoint_set() {
     local name="$1"
     local meta="${2:-}"
     mkdir -p "${CHECKPOINT_DIR}"
+    # What the checkpoint stands for goes to the disk first. In void a checkpoint
+    # survived a power cut and 1174 files of its phase were empty.
+    sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
     if [[ -n "${meta}" ]]; then
         printf '%s\n' "${meta}" > "${CHECKPOINT_DIR}/${name}"
     else
@@ -404,6 +407,14 @@ partition_path() {
 luks_backing_device() {
     # status exits non-zero for a closed mapping; "not open" is an answer here
     { cryptsetup status "$1" 2>/dev/null || true; } | sed -n 's/^[[:space:]]*device:[[:space:]]*//p' | head -1
+}
+
+# on_luks_container <path> — does this path lie inside OUR container?
+on_luks_container() {
+    local source name="${LUKS_NAME:-cryptroot}"
+    source=$(findmnt -nro SOURCE -T "$1" 2>/dev/null | head -1) || return 1
+    same_device "${source%%\[*}" "/dev/mapper/${name}" && \
+        same_device "$(luks_backing_device "${name}")" "${LUKS_PARTITION:-}"
 }
 
 # same_device — do two paths name the same device?

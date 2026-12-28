@@ -133,6 +133,7 @@ cleanup() {
         chroot_teardown || true
     fi
     if [[ -n "${_DRY_DIR}" ]]; then rm -rf "${_DRY_DIR}"; fi
+    if [[ -n "${_DRY_LUKS_OPENED:-}" ]]; then cryptsetup luksClose "${_DRY_LUKS_OPENED}" 2>/dev/null || true; fi
     release_lock
 
     if [[ ${rc} -ne 0 ]]; then
@@ -151,7 +152,12 @@ DRY_RUN=0
 FORCE=0
 NON_INTERACTIVE=0
 CONFIG_GIVEN=0
+PASSPHRASE_STDIN=0
 export DRY_RUN FORCE NON_INTERACTIVE
+# Only from the keyboard or --passphrase-stdin. One inherited from the environment
+# would be passed on to every program the installer starts.
+unset _LUKS_PASSPHRASE
+_LUKS_PASSPHRASE=""
 
 usage() {
     cat <<'EOF'
@@ -172,6 +178,8 @@ Options:
   --dry-run       Simulate installation without destructive operations
   --force         Continue past failed prerequisite checks
   --non-interactive  Abort on any error (no recovery menu)
+  --passphrase-stdin  With --non-interactive: read the LUKS passphrase from the
+                  first line of standard input
   --help          Show this help message
 EOF
 }
@@ -214,6 +222,10 @@ while [[ $# -gt 0 ]]; do
             NON_INTERACTIVE=1
             shift
             ;;
+        --passphrase-stdin)
+            PASSPHRASE_STDIN=1
+            shift
+            ;;
         --help|-h)
             usage
             exit 0
@@ -231,12 +243,20 @@ if [[ "${MODE}" == "resume" && ${CONFIG_GIVEN} -eq 1 ]]; then
     die "--resume reads the configuration from the disk; it cannot be combined with --config"
 fi
 
+if [[ ${PASSPHRASE_STDIN} -eq 1 ]]; then
+    [[ "${NON_INTERACTIVE}" == "1" ]] || die "--passphrase-stdin only works together with --non-interactive"
+    IFS= read -r _LUKS_PASSPHRASE || true
+    # Nothing started later may read what is left of it
+    exec < /dev/null
+fi
+
 # --- Main functions ---
 
 # run_configuration_wizard — Launch all TUI screens
 run_configuration_wizard() {
     if [[ "${MODE}" != "configure" ]]; then assert_phases_implemented; fi
     init_dialog
+    luks_forget_passphrase
 
     register_wizard_screens \
         screen_welcome \
@@ -266,6 +286,7 @@ run_configuration_wizard() {
         RESUME_FOUND_PARTITION=""
         # Once more: the answers may include a feature without code
         assert_phases_implemented
+        release_other_target
         checkpoint_clear
     fi
 }
@@ -432,8 +453,8 @@ run_post_install() {
 
     unmount_filesystems
 
-    # Keys that are on the installed system now; the live copy has no more use
-    rm -f "${LUKS_KEYFILE_STAGE}" "${WIFI_PROFILE_STAGE}"
+    # It is on the installed system now; the live copy has no more use
+    rm -f "${WIFI_PROFILE_STAGE}"
 
     if [[ -n "${skipped_report}" ]]; then
         ewarn "Some steps were skipped or did not work - see /var/log/slackware-installer-skipped.log on the installed system"
@@ -519,6 +540,19 @@ preflight_checks() {
     einfo "Preflight checks passed"
 }
 
+# _adopt_found_installation — Tie the recovered settings to this boot, or stop
+#
+# The copies --resume brings to the live medium name devices as they were when the
+# installation started. Left there after a refusal, the next --install would take
+# them for its own progress and go on with whatever has those names now.
+_adopt_found_installation() {
+    if ! rebase_on_found_partition; then
+        rm -rf "${CONFIG_FILE}" "${CHECKPOINT_DIR}"
+        die "The recovered settings do not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
+    fi
+    config_save "${CONFIG_FILE}"
+}
+
 # --- Entry point ---
 main() {
     # The chroot phase must log somewhere that survives a reboot: /tmp is
@@ -579,6 +613,8 @@ main() {
             ;;
         resume)
             local resume_rc=0
+            # First, because an encrypted disk needs its passphrase
+            init_dialog
             try_resume_from_disk || resume_rc=$?
 
             case ${resume_rc} in
@@ -586,10 +622,8 @@ main() {
                     # Config + checkpoints recovered
                     config_load "${CONFIG_FILE}"
                     assert_phases_implemented
-                    rebase_on_found_partition || \
-                        die "The recovered configuration does not match ${RESUME_FOUND_PARTITION}. Nothing was changed. To install from scratch, run without --resume."
+                    _adopt_found_installation
                     deserialize_detected_oses
-                    init_dialog
 
                     local completed_list
                     completed_list=$(completed_checkpoints)
@@ -601,19 +635,13 @@ main() {
                     ;;
                 1)
                     # Only checkpoints, no config — try inference from partition
-                    init_dialog
-
                     local infer_rc=0
                     infer_config_from_partition "${RESUME_FOUND_PARTITION}" "${RESUME_FOUND_FSTYPE}" || infer_rc=$?
 
                     if [[ ${infer_rc} -eq 0 ]]; then
                         assert_phases_implemented
                         # fstab may name devices as they were on another boot
-                        rebase_on_found_partition || \
-                            die "The settings on ${RESUME_FOUND_PARTITION} do not match it. Nothing was changed. To install from scratch, run without --resume."
-
-                        # Sufficient config inferred — save and proceed
-                        config_save "${CONFIG_FILE}"
+                        _adopt_found_installation
 
                         local inferred_summary=""
                         inferred_summary+="Partition: ${ROOT_PARTITION:-?}\n"
@@ -644,13 +672,19 @@ main() {
                 2)
                     # Nothing found — fall back to full mode
                     assert_phases_implemented
-                    init_dialog
                     notify "Resume: Nothing Found" \
                         "No previous installation data found on any partition.\n\nStarting full installation."
 
                     run_configuration_wizard
                     screen_progress
                     run_post_install
+                    ;;
+                3)
+                    # A new installation offered here would be a guess: the
+                    # interrupted one may well be behind the passphrase
+                    command -v cryptsetup >/dev/null 2>&1 || \
+                        die "Encrypted partitions were found (${RESUME_LOCKED}), but this live medium has no cryptsetup to open them. Nothing was changed. Install cryptsetup and run --resume again."
+                    die "No interrupted installation on the unencrypted partitions, and these encrypted ones were not unlocked: ${RESUME_LOCKED}. Nothing was changed. Run --resume again with the passphrase, or ./install.sh to install from scratch."
                     ;;
             esac
             ;;

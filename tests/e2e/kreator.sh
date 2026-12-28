@@ -34,8 +34,7 @@ vm qmp type 'clear; cd /root/slackware && ./install.sh --dry-run\n'; sleep 9
 ekran witaj ret 5;       ekran wymagania ret;    ekran preset ret 7;      ekran sprzet ret
 ekran dysk ret;          ekran pusty_dysk ret;   ekran system_plikow ret; ekran uklad ret
 ekran migawki ret;       ekran luks ret;         ekran haslo1 "t:tajne haslo 1"
-# Pytania o TRIM nie ma: dysk virtio przedstawia się jako obrotowy
-ekran haslo2 "t:tajne haslo 1"
+ekran haslo2 "t:tajne haslo 1"; ekran trim ret
 ekran wymiana ret;       ekran host ret;         ekran serwer ret;        ekran strefa ret
 ekran jezyk ret;         ekran klawiatura ret;   ekran sesje ret
 ekran root1 "t:abc12345"; ekran root2 "t:abc12345"; ekran login ret;      ekran imie ret
@@ -45,7 +44,7 @@ ekran podsumowanie ret;  ekran ostrzezenie ret;  ekran potwierdzenie "t:YES" 18
 ekran koniec ret
 
 log=$(vm ssh cat /tmp/slackware-installer.log)
-if grep -q '\[INFO\] Done\.$' <<< "${log}" && [[ -z "$(vm ssh lsblk -nro NAME /dev/vda | tail -n +2)" ]]; then
+if grep -q '\[INFO\] Done\.$' <<< "${log}" && [[ -z "$(vm ssh lsblk -nro NAME /dev/sda | tail -n +2)" ]]; then
     echo "OK: kreator doszedł do końca, dysk bez partycji (zrzuty: ${OUT})"
 else
     tail -15 <<< "${log}"

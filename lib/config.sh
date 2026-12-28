@@ -326,6 +326,9 @@ validate_config() {
         if [[ "${SWAP_TYPE:-}" == "partition" ]]; then
             errors+=("SWAP_TYPE=partition is not encrypted - with LUKS choose zram, a swap file or none")
         fi
+        if [[ " ${LUKS_VARIANTS[*]} " != *" ${LUKS_VARIANT:-${LUKS_VARIANT_DEFAULT}} "* ]]; then
+            errors+=("LUKS_VARIANT='${LUKS_VARIANT}' - must be one of: ${LUKS_VARIANTS[*]}")
+        fi
         if ! is_dm_name "${LUKS_NAME:-cryptroot}"; then
             errors+=("LUKS_NAME='${LUKS_NAME}' - only letters, digits, underscore and hyphen")
         fi

@@ -7,19 +7,32 @@
 #   instalacja.sh konf [ZMIENNA=w...]  konfiguracja do /root/k.conf (konf.sh)
 #   instalacja.sh start [argumenty]    install.sh w tle, domyślnie --install
 #   instalacja.sh czekaj [sekundy]     do końca instalacji; kod 0 tylko przy "KOD 0"
+#   instalacja.sh w_gosciu tajemnice   gdzie po instalacji zostało hasło i klucz LUKS
 #   instalacja.sh zimny <dysk>         klucz SSH do systemu, wyłączenie, start z dysku
 #   instalacja.sh sprawdz              po-starcie.sh w zainstalowanym systemie
 #   instalacja.sh logowanie            root i użytkownik na konsoli, klawiaturą
-#   instalacja.sh calosc <dysk>        wszystko po kolei na czystym dysku
+#   instalacja.sh przebuduj <dysk>     geninitrd w gotowym systemie (jak po aktualizacji jądra) i zimny start
+#   instalacja.sh kdf <dysk> <opcje cryptsetup luksConvertKey>   inne parametry hasła i zimny start
+#   instalacja.sh pomylka <dysk>       złe hasło w GRUB-ie, potem dobre
+#   instalacja.sh calosc <dysk> [ZMIENNA=w...]   wszystko po kolei na czystym dysku
 #   instalacja.sh awaria <dysk> [ile]  start instalacji i odcięcie zasilania po tylu pakietach
 #   instalacja.sh wznow <dysk>         live ISO od nowa i --resume; dysk nie może być formatowany
 #   instalacja.sh most <dysk>          podmieniony pakiet i lista: instalacja ma stanąć
 #
 # Instalator działa bez obsługi, więc każdy błąd kończy go zamiast pytać.
+# Szyfrowanie: konf LUKS_ENABLED=yes LUKS_VARIANT=luks1 LUKS_ALLOW_DISCARDS=yes.
+# Hasło w GRUB-ie wpisują klawisze maszyny, a moment pytania widać na konsoli
+# szeregowej. Zawiera znaki, które na różnych układach leżą gdzie indziej.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 vm() { bash "${HERE}/vm.sh" "$@"; }
 die() { echo "instalacja.sh: $*" >&2; exit 1; }
+VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
+HASLO_LUKS="yZ1 @#[;'/~haslo"      # istnieje tylko w maszynie testowej
+
+# w_gosciu <polecenie w-gosciu.sh> [argumenty bez spacji]
+w_gosciu() { vm ssh "bash /root/slackware/tests/e2e/w-gosciu.sh $*"; }
+szyfrowany() { grep -q '^LUKS_ENABLED=yes' "${VM_DIR}/konf.txt" 2>/dev/null; }
 
 czekaj_na_ssh() {
     local i
@@ -30,17 +43,69 @@ czekaj_na_ssh() {
     return 1
 }
 
-czysc() { vm ssh 'umount -R /mnt/slackware 2>/dev/null; for d in /dev/vda?* /dev/vda; do [ -b $d ] && wipefs -qa $d; done; rm -rf /tmp/slackware-installer* /root/wynik.log' 2>/dev/null; }
+czysc() { vm ssh 'umount -R /mnt/slackware 2>/dev/null; if [ -b /dev/mapper/cryptroot ]; then cryptsetup close cryptroot; fi; for d in /dev/sda?* /dev/sda; do [ -b $d ] && wipefs -qa $d; done; rm -rf /tmp/slackware-installer* /root/wynik.log' 2>/dev/null; }
 
-live()  { vm live "$1"; vm wpusc; vm wgraj; }
+live()  { vm live "$1"; vm wpusc; vm wgraj; printf '%s' "${HASLO_LUKS}" | vm ssh 'umask 077; cat > /root/.haslo'; }
 # shellcheck disable=SC2120  # argumenty podaje wołający z wiersza poleceń
-konf()  { bash "${HERE}/konf.sh" "$@" | vm ssh 'umask 077; cat > /root/k.conf'; }
+konf()  {
+    bash "${HERE}/konf.sh" "$@" | vm ssh 'umask 077; cat > /root/k.conf'
+    # Czego oczekiwać po starcie; bez haseł i hashy
+    printf '%s\n' "$@" | grep '^LUKS_' > "${VM_DIR}/konf.txt" || true
+}
 
 start() {
     [[ $# -gt 0 ]] || set -- --install --config /root/k.conf
-    # Certyfikat serwera testowego przez zmienną curla; instalator o nim nie wie.
-    # Drzewo jest zamrożone, stąd duży dopuszczalny wiek listy.
-    vm ssh "rm -f /root/wynik.log; cd /root; CURL_CA_BUNDLE=/root/serwer.crt PKG_MAX_AGE_DAYS=3650 setsid bash -c 'bash slackware/install.sh $* --non-interactive > wynik.log 2>&1; echo KOD \$? >> wynik.log' > /dev/null 2>&1 < /dev/null &"
+    w_gosciu "uruchom ${HASLO_PLIK:-/root/.haslo} $*" "> /dev/null 2>&1 < /dev/null &"
+}
+
+# otworz [hasło] — czekaj na pytanie GRUB-a i wpisz hasło klawiszami maszyny
+otworz() {
+    local log="${VM_DIR}/serial.log" i t0 t1 od wynik='Slot [^ ]* opened|Invalid passphrase|out of memory|error: [^\r]*'
+    for i in $(seq 1 120); do
+        if tail -c 300 "${log}" 2>/dev/null | grep -a 'Enter passphrase' >/dev/null; then break; fi
+        [[ ${i} -lt 120 ]] || { vm shot "${VM_DIR}/grub.png"; die "GRUB nie zapytał o hasło (zrzut: grub.png)"; }
+        sleep 0.5
+    done
+    # QEMU kolejkuje klawisze: przerwa, żeby zmierzyć otwieranie, a nie pisanie
+    vm qmp type "${1:-${HASLO_LUKS}}"; sleep 3
+    od=$(wc -c < "${log}"); t0=$(date +%s%N); vm qmp key ret
+    for i in $(seq 1 600); do
+        if tail -c "+${od}" "${log}" | grep -aE "${wynik}" >/dev/null; then break; fi
+        sleep 0.1
+    done
+    t1=$(date +%s%N)
+    ODPOWIEDZ=$(tail -c "+${od}" "${log}" | grep -aoE "${wynik}" | head -2 | tr -d '\r' | paste -sd'|' -)
+    [[ -n "${ODPOWIEDZ}" ]] || { vm shot "${VM_DIR}/grub.png"; die "GRUB nie odpowiedział na hasło (zrzut: grub.png)"; }
+    echo "GRUB: ${ODPOWIEDZ} - po $(( (t1 - t0) / 1000000 )) ms"
+}
+
+# kdf <dysk> <opcje luksConvertKey> — inne parametry hasła na gotowym systemie i zimny start
+kdf() {
+    local dysk="$1"; shift
+    printf '%s' "${HASLO_LUKS}" | vm ssh "cryptsetup luksConvertKey --batch-mode --key-slot 0 --key-file - $* /dev/sda2 &&
+        cryptsetup luksDump /dev/sda2 | sed -n '/^  0: luks2/,/^  1: /p' | grep -E 'PBKDF|Time|Memory|Threads|Iter' | tr -s ' \t' ' ' | paste -sd';' - && sync"
+    vm stop; start_z_dysku "${dysk}"
+}
+
+# pomylka <dysk> — złe hasło w GRUB-ie, potem dobre
+pomylka() {
+    vm stop; vm disk "$1"
+    otworz zle-haslo-1; [[ "${ODPOWIEDZ}" == *"Invalid passphrase"* ]] || die "GRUB nie odrzucił złego hasła"
+    sleep 1
+    otworz; [[ "${ODPOWIEDZ}" == *opened* ]] || die "GRUB nie przyjął dobrego hasła po pomyłce"
+    czekaj_na_ssh 60 || die "po pomyłce system nie wstał"
+}
+
+# start_z_dysku <dysk> — zimny start; hasło tylko raz, w GRUB-ie
+start_z_dysku() {
+    vm disk "$1"
+    if szyfrowany; then otworz; fi
+    czekaj_na_ssh 60 || { vm shot "${VM_DIR}/nie-wstal.png"; die "system nie wstał (zrzut: nie-wstal.png)"; }
+}
+
+przebuduj() {
+    vm ssh 'rm -f /boot/initrd-*.img && geninitrd > /tmp/geninitrd.log 2>&1; ls -l /boot/initrd-*.img && sync'
+    vm stop; start_z_dysku "$1"
 }
 
 czekaj() {
@@ -59,16 +124,16 @@ czekaj() {
 }
 
 zimny() {
-    vm ssh 'mount -o subvol=@,ro /dev/vda2 /mnt && test ! -x /mnt/etc/rc.d/rc.sshd; k=$?; umount /mnt; exit $k' || die "instalator zostawił włączone sshd"
     # Tylko dla testu: klucz i sshd w zainstalowanym systemie. Instalator już go odmontował.
-    vm ssh 'mount -o subvol=@ /dev/vda2 /mnt && mkdir -p -m 700 /mnt/root/.ssh && cat /root/.ssh/authorized_keys > /mnt/root/.ssh/authorized_keys &&
-            chmod 755 /mnt/etc/rc.d/rc.sshd &&
-            mkdir -p /mnt/usr/local/share/ca-certificates && cp /root/serwer.crt /mnt/usr/local/share/ca-certificates/ && sync && umount /mnt'
-    vm stop; vm disk "$1"
-    czekaj_na_ssh 45 || { vm shot "${VM_DIR:-${HOME}/vm/slackware}/nie-wstal.png"; die "system nie wstał (zrzut: nie-wstal.png)"; }
+    w_gosciu klucz_ssh
+    vm stop; start_z_dysku "$1"
 }
 
-sprawdz() { vm ssh 'bash -s' < "${HERE}/po-starcie.sh"; }
+sprawdz() {
+    # Wariant niepodany w konf to ten, który dostaje instalacja z kreatora
+    local domyslny; domyslny=$(sed -n 's/^readonly LUKS_VARIANT_DEFAULT="\(.*\)"$/\1/p' "${HERE}/../../lib/constants.sh")
+    vm ssh "LUKS_VARIANT=${domyslny} $(paste -sd' ' "${VM_DIR}/konf.txt" 2>/dev/null) bash -s" < "${HERE}/po-starcie.sh"
+}
 
 logowanie() {
     local kto haslo
@@ -89,11 +154,12 @@ ZAPIS='findmnt -no UUID /mnt/slackware; ls /mnt/slackware/var/lib/pkgtools/packa
 awaria() {
     local ile="${2:-50}" jest
     while sleep 2; do
-        jest=$(vm ssh "ls /mnt/slackware/var/lib/pkgtools/packages 2>/dev/null | wc -l")
+        # Chwilowy błąd SSH nie może po cichu skończyć skryptu przed odcięciem zasilania
+        jest=$(vm ssh "ls /mnt/slackware/var/lib/pkgtools/packages 2>/dev/null | wc -l") || continue
         [[ "${jest}" -lt "${ile}" ]] || break
         ! vm ssh 'grep -q ^KOD /root/wynik.log' || die "instalacja skończyła się przed awarią"
     done
-    vm ssh "${ZAPIS}" | paste -sd' ' | tee "${VM_DIR:-${HOME}/vm/slackware}/przed-awaria.txt"
+    vm ssh "${ZAPIS}" | paste -sd' ' | tee "${VM_DIR}/przed-awaria.txt"
     # SIGKILL dla QEMU: gość nie ma szansy niczego dopisać na dysk
     systemctl --user kill --signal=SIGKILL vm-slackware.service
     while vm stan >/dev/null; do sleep 1; done
@@ -103,15 +169,22 @@ awaria() {
 wznow() {
     local przed po
     live "$1"
-    przed=$(cut -d' ' -f1 "${VM_DIR:-${HOME}/vm/slackware}/przed-awaria.txt")
-    vm ssh 'mount -o ro,subvol=@ /dev/vda2 /mnt; cd /mnt/var/lib/slackware-installer/packages && ls -d started index files; cat installed 2>/dev/null | wc -l; cd /; umount /mnt'
+    przed=$(cut -d' ' -f1 "${VM_DIR}/przed-awaria.txt")
+    w_gosciu postep
+    if szyfrowany; then
+        # Zamknięty kontener i złe hasło: instalator ma stanąć, a nie zaproponować nową instalację
+        vm ssh 'printf zle-haslo-1 > /root/.zle'
+        HASLO_PLIK=/root/.zle start --resume
+        if czekaj 120 >/dev/null; then die "--resume ze złym hasłem PRZESZŁO"; fi
+        vm ssh "grep -F 'these encrypted ones were not unlocked: /dev/sda2' /root/wynik.log" || die "złe hasło: inny powód"
+    fi
     start --resume
     # Najpierw doinstalowuje narzędzia i szuka instalacji na dyskach
     for _ in $(seq 1 30); do ! vm ssh "test -s ${DANE}/packages/pending" || break; sleep 2; done
     vm ssh "${ZAPIS}" | paste -sd' '
-    po=$(vm ssh 'blkid -s UUID -o value /dev/vda2')
+    po=$(vm ssh 'P=/dev/sda2; if [ -b /dev/mapper/cryptroot ]; then P=/dev/mapper/cryptroot; fi; blkid -s UUID -o value $P')
     [[ "${przed}" == "${po}" ]] || die "dysk sformatowany: ${przed} -> ${po}"
-    ! vm ssh "grep -E 'Create GPT|Format root|mkfs' /tmp/slackware-installer.log" || die "wznowienie partycjonuje dysk"
+    ! vm ssh "grep -E 'Create GPT|Format root|mkfs|luksFormat' /tmp/slackware-installer.log" || die "wznowienie partycjonuje dysk"
     echo "ten sam system plików, bez formatowania"
 }
 
@@ -126,7 +199,7 @@ _most() {
 }
 
 most() {
-    local n="${VM_DIR:-${HOME}/vm/slackware}/nakladki" d="${VM_DIR:-${HOME}/vm/slackware}/drzewo" p
+    local n="${VM_DIR}/nakladki" d="${VM_DIR}/drzewo" p
     p=$(cd "${d}" && command ls slackware64/a/sed-*.txz)
     mkdir -p "${n}/zly-pakiet/${p%/*}" "${n}/zla-lista"
     { cat "${d}/${p}"; echo podmiana; } > "${n}/zly-pakiet/${p}"
@@ -134,14 +207,16 @@ most() {
     sed "s|^[0-9a-f]*  \./${p}\$|$(md5sum < "${n}/zly-pakiet/${p}" | cut -d' ' -f1)  ./${p}|" "${d}/CHECKSUMS.md5" > "${n}/zla-lista/CHECKSUMS.md5"
     [[ $# -eq 0 ]] || live "$1"
     _most zla-lista "is NOT signed by the Slackware key"
-    [[ "$(vm ssh 'lsblk -nro NAME /dev/vda | wc -l')" == 1 ]] || die "zla-lista: dysk został ruszony"
+    [[ "$(vm ssh 'lsblk -nro NAME /dev/sda | wc -l')" == 1 ]] || die "zla-lista: dysk został ruszony"
     echo "…a dysk nietknięty"
     _most zly-pakiet "Wrong checksum, not used: a/sed-"
 }
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    live|czysc|konf|start|czekaj|zimny|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
-    calosc) live "$1"; konf; start; czekaj; zimny "$1"; sprawdz; logowanie ;;
-    *) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    live|czysc|konf|start|czekaj|w_gosciu|zimny|otworz|kdf|pomylka|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
+    calosc) dysk="$1"; shift; live "${dysk}"; konf "$@"; start; czekaj
+            if szyfrowany; then w_gosciu tajemnice; fi
+            zimny "${dysk}"; sprawdz; logowanie ;;
+    *) sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

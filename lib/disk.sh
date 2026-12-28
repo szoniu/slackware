@@ -153,22 +153,45 @@ disk_plan_auto() {
 
 # --- LUKS helpers ---
 
-# luks_prompt_passphrase — Ask for the passphrase twice and verify.
+# luks_passphrase_problem — Why this passphrase cannot be used (empty = it can)
+#
+# GRUB reads the keyboard as a US one and knows no other characters: a letter
+# from outside ASCII would lock the owner out at the very first start.
+luks_passphrase_problem() {
+    local LC_ALL=C
+    if [[ ${#1} -lt 8 ]]; then
+        echo "Use at least 8 characters."
+    elif [[ ${#1} -gt 250 ]]; then
+        echo "Use at most 250 characters - GRUB reads no more."
+    elif [[ "$1" == *[!\ -~]* ]]; then
+        echo "Use only unaccented letters, digits, spaces and ASCII symbols. GRUB cannot read anything else, so you could not start the system."
+    fi
+}
+
+# luks_prompt_passphrase — Ask for the passphrase of a NEW container, twice.
 # Sets _LUKS_PASSPHRASE (a plain global, deliberately NOT in CONFIG_VARS:
 # config_save would write it to disk, and a passphrase in a file defeats the
 # point of encrypting the disk). A resumed run therefore asks again.
 luks_prompt_passphrase() {
-    local pass1 pass2
+    local pass1 pass2 problem
+
+    if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
+        problem=$(luks_passphrase_problem "${_LUKS_PASSPHRASE:-}")
+        [[ -n "${problem}" ]] || return 0
+        eerror "The passphrase from --passphrase-stdin is missing or cannot be used. ${problem}"
+        return 1
+    fi
 
     while true; do
         pass1=$(dialog_passwordbox "LUKS Passphrase" \
             "Enter the passphrase for the encrypted root partition.\n\n\
-You will type this at every boot. There is NO recovery if\n\
-you forget it - the data is gone.") || return 1
+You will type this at every boot, on a US keyboard layout\n\
+whatever layout you choose for the system. There is NO\n\
+recovery if you forget it - the data is gone.") || return 1
 
-        if [[ ${#pass1} -lt 8 ]]; then
-            dialog_msgbox "Passphrase Too Short" \
-                "Use at least 8 characters." || true
+        problem=$(luks_passphrase_problem "${pass1}")
+        if [[ -n "${problem}" ]]; then
+            dialog_msgbox "Passphrase Not Usable" "${problem}" || true
             continue
         fi
 
@@ -186,18 +209,61 @@ you forget it - the data is gone.") || return 1
     return 0
 }
 
+# _luks_with_passphrase <cryptsetup arguments...> — passphrase on stdin
+# printf is a builtin, so it does not show up in the list of processes either.
+_luks_with_passphrase() {
+    printf '%s' "${_LUKS_PASSPHRASE:-}" | cryptsetup "$@"
+}
+
+# luks_ask_passphrase <partition> <text> — the passphrase of an EXISTING container
+# One already in memory is tried first; then three questions, Cancel ends them.
+luks_ask_passphrase() {
+    local part="$1" text="$2" n known="${_LUKS_PASSPHRASE:-}" entered
+    if [[ -n "${known}" ]] && _luks_with_passphrase open --test-passphrase --key-file - "${part}" 2>/dev/null; then
+        return 0
+    fi
+    [[ "${NON_INTERACTIVE:-0}" != "1" ]] || return 1
+    for n in 1 2 3; do
+        entered=$(dialog_passwordbox "LUKS Passphrase" "${text}\n\n(try ${n} of 3)") || break
+        [[ -n "${entered}" ]] || continue
+        _LUKS_PASSPHRASE="${entered}"
+        if _luks_with_passphrase open --test-passphrase --key-file - "${part}" 2>/dev/null; then return 0; fi
+    done
+    # It may still be right for another container
+    _LUKS_PASSPHRASE="${known}"
+    return 1
+}
+
+# luks_forget_passphrase — What opened an old container is not the passphrase of a
+# new one: that has to be asked for twice and checked for what GRUB can read.
+# Unattended there is only the one from --passphrase-stdin, meant for both.
+luks_forget_passphrase() {
+    if [[ "${NON_INTERACTIVE:-0}" != "1" ]]; then _LUKS_PASSPHRASE=""; fi
+}
+
+# _luks_format_args — Fill LUKS_FORMAT_ARGS for the chosen variant
+_luks_format_args() {
+    case "${LUKS_VARIANT:-${LUKS_VARIANT_DEFAULT}}" in
+        # Fixed numbers, the ones measured in docs/luks.md. Left to itself cryptsetup
+        # takes up to 1 GB, depending on what is free on the live medium, and GRUB has
+        # to get as much from the firmware before any system runs.
+        luks2-argon2id) LUKS_FORMAT_ARGS=(--type luks2 --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 --pbkdf-force-iterations 4) ;;
+        luks2-pbkdf2)   LUKS_FORMAT_ARGS=(--type luks2 --pbkdf pbkdf2) ;;
+        luks1)          LUKS_FORMAT_ARGS=(--type luks1) ;;
+        *) die "Unknown LUKS_VARIANT '${LUKS_VARIANT}' - refusing to touch ${TARGET_DISK:-the disk}" ;;
+    esac
+}
+
 # _plan_luks_setup — Queue LUKS container creation + open.
 #
 # Two details that are easy to get wrong:
 #   - GRUB must open the container itself, because /boot lives on the encrypted
-#     root. LUKS1 is the variant known to work; stage 2 of docs/plan.md measures
-#     LUKS2 (GRUB reads Argon2 since 2.14) and settles this.
+#     root. What it can open was measured, not read: docs/luks.md.
 #   - The passphrase is fed through stdin (`--key-file -`), never as an
 #     argument, and the plan entry is marked secret so it stays out of the log.
 _plan_luks_setup() {
     local part="$1"
     local name="${LUKS_NAME:-cryptroot}"
-    local passphrase="${_LUKS_PASSPHRASE:-}"
 
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
         disk_plan_add "Set up LUKS encryption on ${part}" \
@@ -205,11 +271,10 @@ _plan_luks_setup() {
         return 0
     fi
 
-    if [[ -z "${passphrase}" ]]; then
+    if [[ -z "${_LUKS_PASSPHRASE:-}" ]]; then
         # Reached when installing from a saved config (`--install`): the
         # config never carries the passphrase, so ask for it now.
         luks_prompt_passphrase || die "LUKS enabled but no passphrase given"
-        passphrase="${_LUKS_PASSPHRASE}"
     fi
 
     # Always a NEW container. This plan starts by writing a new partition table,
@@ -218,9 +283,11 @@ _plan_luks_setup() {
     # that one with the new passphrase failed after the table was already
     # rewritten. Keeping an installation on --resume is not decided here: the
     # disks phase never gets to this plan when the disk holds one.
-    disk_plan_add_secret_stdin "Set up LUKS encryption on ${part}" \
-        "${passphrase}" \
-        cryptsetup luksFormat --batch-mode --type luks1 --key-file - "${part}"
+    local -a LUKS_FORMAT_ARGS=()
+    _luks_format_args
+    disk_plan_add_secret_stdin "Set up LUKS encryption on ${part} (${LUKS_VARIANT:-${LUKS_VARIANT_DEFAULT}})" \
+        "${_LUKS_PASSPHRASE}" \
+        cryptsetup luksFormat --batch-mode "${LUKS_FORMAT_ARGS[@]}" --key-file - "${part}"
 
     # The mapping created here is the one mkfs and the whole install run
     # against. Opening it without --allow-discards would leave discard off for
@@ -235,19 +302,62 @@ _plan_luks_setup() {
     # Paths and the mapping name go in as positional arguments, never pasted into
     # the script text: on --resume the name comes from a crypttab on the disk.
     disk_plan_add_secret_stdin "Open LUKS container as /dev/mapper/${name}" \
-        "${passphrase}" \
+        "${_LUKS_PASSPHRASE}" \
         bash -c 'cryptsetup "${@:3}" "$1" "$2"' \
         -- "${part}" "${name}" "${open_args[@]}"
-
-    # Second key slot holding a random keyfile, so the installed system asks
-    # for the passphrase once (GRUB) instead of twice (GRUB + initramfs).
-    disk_plan_add_secret_stdin "Add initramfs keyfile to the LUKS container" \
-        "${passphrase}" \
-        bash -c 'umask 077 && rm -f "$2" && dd if=/dev/urandom of="$2" bs=512 count=8 status=none && chmod 000 "$2" && cryptsetup luksAddKey --key-file - "$1" "$2"' \
-        -- "${part}" "${LUKS_KEYFILE_STAGE}"
 }
 
-# luks_open_for_resume — Open the LUKS container outside the planning path.
+# luks_ensure_keyfile — A key of its own for the initrd
+#
+# GRUB asks for the passphrase to read /boot and passes nothing on, so the initrd
+# would ask again. The key is made right on the mounted encrypted root. It used to
+# wait in /tmp for the chroot phase: a power cut lost it, the slot stayed behind
+# and the finished system asked twice.
+#
+# Runs after every mount, also on --resume, and does nothing when the key is there
+# and fits. File first, slot second: the other way round, a power cut in between
+# leaves a slot nobody has the key to.
+luks_ensure_keyfile() {
+    [[ "${LUKS_ENABLED:-no}" == "yes" && "${DRY_RUN:-0}" != "1" ]] || return 0
+    local part="${LUKS_PARTITION}" key="${MOUNTPOINT}${LUKS_KEYFILE_TARGET}"
+
+    mkdir -p "${key%/*}"
+    on_luks_container "${key%/*}" || \
+        die "${key%/*} is not on the encrypted partition ${part} - a key written there would be readable by anyone"
+
+    if [[ -s "${key}" ]] && cryptsetup open --test-passphrase --key-file "${key}" "${part}" 2>/dev/null; then
+        einfo "The key for the initrd is in place"
+        return 0
+    fi
+    luks_ask_passphrase "${part}" "The key that spares the second question at boot is missing.\nEnter the passphrase for ${part} to add it:" || \
+        die "Without the passphrase for ${part} the key cannot be added. Nothing was changed - run --resume again."
+
+    try_must "Creating a random key for the initrd" \
+        bash -c 'umask 077; rm -f "$1" && dd if=/dev/urandom of="$1" bs=512 count=8 status=none && chmod 000 "$1" && sync -f "${1%/*}"' \
+        -- "${key}"
+    # 4096 random bytes need no slow key derivation; the passphrase keeps its own
+    _SLACKWARE_SECRET_STDIN="${_LUKS_PASSPHRASE}" try_must "Adding the key to the LUKS container" \
+        bash -c 'printf "%s" "${_SLACKWARE_SECRET_STDIN}" | cryptsetup luksAddKey --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - "$1" "$2"' \
+        -- "${part}" "${key}"
+    _luks_prefer_key "${part}" "${key}"
+}
+
+# _luks_prefer_key <partition> <key file> — Try the slot of the key first
+#
+# The initrd gives no slot number, so cryptsetup would run the slow derivation of
+# the passphrase on the key and fail before it got to the right slot: seconds and
+# Argon2id's memory at every start. LUKS1 has no priorities. Not worth a stop.
+_luks_prefer_key() {
+    local slot
+    cryptsetup isLuks --type luks2 "$1" 2>/dev/null || return 0
+    slot=$( (LC_ALL=C cryptsetup open --test-passphrase --verbose --key-file "$2" "$1" 2>&1 || true) | \
+        sed -n 's/^Key slot \([0-9][0-9]*\) unlocked.*/\1/p')
+    if [[ -z "${slot}" ]] || ! cryptsetup config --priority prefer --key-slot "${slot}" "$1" 2>/dev/null; then
+        ewarn "Could not mark the key slot as preferred - the system starts, only a little slower"
+    fi
+}
+
+# luks_open_for_resume [question] — Open the container outside the planning path.
 # Used by --resume and by the early mount in tui/progress.sh, where the disk
 # plan never runs but the filesystem still has to be reachable.
 luks_open_for_resume() {
@@ -258,18 +368,16 @@ luks_open_for_resume() {
     [[ -b "${part}" ]] || return 1
     if [[ -b "/dev/mapper/${name}" ]]; then
         # An open mapping of the same name can belong to another disk
-        same_device "$(luks_backing_device "${name}")" "${part}" && return 0
-        eerror "/dev/mapper/${name} is open, but not on ${part}"
-        return 1
+        if ! same_device "$(luks_backing_device "${name}")" "${part}"; then
+            eerror "/dev/mapper/${name} is open, but not on ${part}"
+            return 1
+        fi
+        _luks_catch_up_discards "${name}"
+        return 0
     fi
 
-    local passphrase="${_LUKS_PASSPHRASE:-}"
-    if [[ -z "${passphrase}" ]]; then
-        # A resumed run has no passphrase in memory — the config deliberately
-        # never stores it. Ask again rather than failing silently.
-        passphrase=$(dialog_passwordbox "LUKS Passphrase" \
-            "Enter the passphrase for the encrypted partition\n${part}:") || return 1
-    fi
+    # The config deliberately never stores the passphrase
+    luks_ask_passphrase "${part}" "${1:-Enter the passphrase for the encrypted partition\n${part}:}" || return 1
 
     # Full `if`, not `[[ … ]] && …`: under set -e a false test would make the
     # whole and-list return 1 and take the installer down with it.
@@ -277,18 +385,29 @@ luks_open_for_resume() {
     if [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" ]]; then
         open_args+=(--allow-discards)
     fi
+    _luks_with_passphrase "${open_args[@]}" "${part}" "${name}" || return 1
 
-    _SLACKWARE_SECRET_STDIN="${passphrase}" \
-        bash -c 'printf "%s" "${_SLACKWARE_SECRET_STDIN}" | cryptsetup "${@:3}" "$1" "$2"' \
-        -- "${part}" "${name}" "${open_args[@]}" || return 1
+    # A dry run has to look inside, but may not leave the disk unlocked: the exit
+    # trap closes what is named here
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then _DRY_LUKS_OPENED="${name}"; fi
 
     einfo "Opened LUKS container ${part} as /dev/mapper/${name}"
     return 0
 }
 
+# _luks_catch_up_discards — --resume opens a container before it has read the
+# configuration inside, so it cannot know yet that TRIM was allowed
+_luks_catch_up_discards() {
+    [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" && "${DRY_RUN:-0}" != "1" ]] || return 0
+    if cryptsetup status "$1" 2>/dev/null | grep 'discards' >/dev/null; then return 0; fi
+    _luks_with_passphrase refresh --allow-discards --key-file - "$1" || \
+        ewarn "Could not turn TRIM on for the open container - it works after the reboot"
+}
+
 # luks_close — Close the container (used when unmounting the target).
 luks_close() {
     local name="${LUKS_NAME:-cryptroot}"
+    _DRY_LUKS_OPENED=""
     [[ -b "/dev/mapper/${name}" ]] || return 0
     cryptsetup luksClose "${name}" 2>/dev/null \
         || ewarn "Could not close LUKS container ${name}"
@@ -305,6 +424,40 @@ disk_size_bytes() {
 # lsblk follows the whole tree: partitions, open LUKS containers, LVM, RAID.
 _devices_on() {
     lsblk -nrpo NAME "$1" 2>/dev/null | awk '{ line[NR] = $1 } END { for (i = NR; i > 0; i--) print line[i] }'
+}
+
+# release_other_target — Let go of an interrupted installation on ANOTHER disk
+#
+# It can still be mounted from an earlier run in this live session. A new
+# installation on a different disk then found the mount point taken, wrote its
+# packages into the old one, and checkpoint_clear took the checkpoints of the disk
+# nobody had agreed to give up. That disk stays as it is, --resume still finds it.
+release_other_target() {
+    [[ "${DRY_RUN:-0}" != "1" ]] || return 0
+    mountpoint -q "${MOUNTPOINT}" 2>/dev/null || return 0
+
+    local source other="" mapping=""
+    source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | head -1) || source=""
+    source="${source%%\[*}"
+    if [[ "${source}" == /dev/mapper/* ]]; then
+        mapping="${source#/dev/mapper/}"
+        source=$(luks_backing_device "${mapping}")
+    fi
+    if [[ "${source}" == /dev/* ]]; then other=$(partition_to_disk "${source}"); fi
+    if same_device "${other}" "${TARGET_DISK}"; then return 0; fi
+
+    if [[ -n "${other}" ]]; then
+        ewarn "The interrupted installation on ${other} is left as it is; ./install.sh --resume can still continue it"
+        # Only what the installer has put there. cleanup_target_disk would let go of
+        # the whole disk, and that one may carry the running system and its /home.
+        _unmount_target
+        if [[ -n "${mapping}" ]]; then
+            cryptsetup luksClose "${mapping}" 2>/dev/null || ewarn "Could not close LUKS container ${mapping}"
+        fi
+    fi
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        die "${MOUNTPOINT} is in use by '${source:-something unknown}', which is not on ${TARGET_DISK}. Unmount it (umount -R ${MOUNTPOINT}) and start again. Nothing was changed."
+    fi
 }
 
 # cleanup_target_disk — Let go of the target disk before it is repartitioned
@@ -333,6 +486,8 @@ cleanup_target_disk() {
         if [[ "${kind}" == "file" ]]; then
             local source
             source=$(findmnt -nro SOURCE -T "${dev}" 2>/dev/null) || source=""
+            # An empty pattern matches an empty list: somebody else's swap file
+            [[ -n "${source}" ]] || continue
             grep -qxF -- "${source%%\[*}" <<< "${devices}" || continue
         else
             grep -qxF -- "${dev}" <<< "${devices}" || continue
@@ -651,6 +806,24 @@ mount_filesystems() {
     einfo "Filesystems mounted at ${MOUNTPOINT}"
 }
 
+# _unmount_target — Everything under MOUNTPOINT and nothing else
+_unmount_target() {
+    # Turned on inside the chroot; while it is active the root filesystem stays
+    # busy behind a lazy unmount and the LUKS container cannot be closed
+    if swap_is_active "${MOUNTPOINT}/var/swapfile"; then
+        swapoff "${MOUNTPOINT}/var/swapfile" 2>/dev/null || ewarn "Could not turn off the swap file"
+    fi
+
+    # In reverse order: nested mounts first
+    local -a mounts
+    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || index($2, mp "/") == 1 {print $2}' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
+
+    local mnt
+    for mnt in "${mounts[@]}"; do
+        if [[ -n "${mnt}" ]]; then umount -l "${mnt}" 2>/dev/null || true; fi
+    done
+}
+
 # unmount_filesystems — Unmount everything in reverse order
 unmount_filesystems() {
     einfo "Unmounting filesystems..."
@@ -665,20 +838,7 @@ unmount_filesystems() {
         swapoff "${SWAP_PARTITION}" 2>/dev/null || true
     fi
 
-    # Turned on inside the chroot; while it is active the root filesystem stays
-    # busy behind a lazy unmount and the LUKS container cannot be closed
-    if swap_is_active "${MOUNTPOINT}/var/swapfile"; then
-        swapoff "${MOUNTPOINT}/var/swapfile" 2>/dev/null || ewarn "Could not turn off the swap file"
-    fi
-
-    # Unmount in reverse order — find all mounts under MOUNTPOINT
-    local -a mounts
-    readarray -t mounts < <(awk -v mp="${MOUNTPOINT}" '$2 == mp || $2 ~ "^"mp"/" {print $2}' /proc/mounts 2>/dev/null | sort -r)
-
-    local mnt
-    for mnt in "${mounts[@]}"; do
-        umount -l "${mnt}" 2>/dev/null || true
-    done
+    _unmount_target
 
     # Close the LUKS container last — it can only go once nothing is mounted
     # on top of it.

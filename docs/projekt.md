@@ -84,8 +84,8 @@ Proces wewnętrzny, w chroocie: `system_config`, `users`, `fstab`, `initrd`, `bo
 ### Rozruch i szyfrowanie
 
 - ESP w `/boot/efi`, jądro i initrd w `/boot` na zaszyfrowanym `@`. Migawka systemu obejmuje więc jądro.
-- Kolejność prób w teście: LUKS2 z Argon2id, LUKS2 z PBKDF2, LUKS1. Wygrywa pierwsza, przy której GRUB otwiera dysk po zimnym starcie.
-- `GRUB_ENABLE_CRYPTODISK=y` musi być zapisane PRZED `grub-install`.
+- Kolejność prób w teście: LUKS2 z Argon2id, LUKS2 z PBKDF2, LUKS1. Wygrywa pierwsza, przy której GRUB otwiera dysk po zimnym starcie. **Zmierzone 28.12.2026: działają wszystkie trzy, domyślny jest LUKS2 z Argon2id** ([`luks.md`](luks.md)).
+- `GRUB_ENABLE_CRYPTODISK=y` musi być zapisane PRZED `grub-install`, i to w `/etc/default/grub`: katalogu `grub.d` ten program nie czyta.
 - Plik klucza w initrd usuwa drugie pytanie o hasło, jak w `void`.
 - TRIM: `dracut` czyta z `crypttab` `allow-discards`, a `rc.luks` rozumie tylko `discard`. Dla dysku systemowego liczy się pierwszy zapis, bo `rc.luks` pomija otwarte kontenery.
 
@@ -137,7 +137,7 @@ Skrypty bierzemy z odmiany SlackBuilds.org dla `-current` (gałąź Ponce), a dl
 
 | Ryzyko | Co robimy |
 |---|---|
-| GRUB z LUKS2 i Argon2 u nas niesprawdzony | trzy warianty w etapie 2, LUKS1 jako pewny |
+| GRUB z Argon2 sprawdzony tylko w maszynie wirtualnej; na laptopie firmware może nie dać mu pamięci | stałe 256 MB zamiast doboru do 1 GB, próba z pendrive'a przed instalacją na sprzęcie, przepis na PBKDF2 bez reinstalacji ([`luks.md`](luks.md)) |
 | Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight`, przed ruszeniem dysku, i jasny komunikat, bez obejścia |
 | Podpis nie mówi, czy lista pakietów jest aktualna | lista starsza niż 30 dni (próg własny) wymaga potwierdzenia, a cofnięcie się listy w trakcie zatrzymuje instalację |
 | Aktualizacja `-current` zrywa zgodność bibliotek | migawka przed, kontrola bibliotek i przebudowa po, Plasma jako zapas |

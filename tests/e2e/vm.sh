@@ -30,7 +30,7 @@ HTTPS_PORT="${HTTPS_PORT:-8443}"
 CPUS=4
 # Po tym numerze gosc.sh poznaje dysk, który wolno mu skasować
 DISK_SERIAL="SLACKWARE-TEST"
-GUEST_MEM="5G"
+GUEST_MEM="${GUEST_MEM:-5G}"         # mniej: czy GRUB ma dość pamięci na Argon2id
 LIMITS=(-p MemoryMax=6G -p MemorySwapMax=0 -p "CPUQuota=$(( CPUS * 100 ))%" -p CPUWeight=20)
 
 LIVE_URL="https://repo-default.voidlinux.org/live/current"
@@ -117,7 +117,8 @@ start() {   # live|disk <dysk> [GB]
         -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf CODE)"
         -drive "if=pflash,format=raw,file=${VM_DIR}/${disk}.vars.fd"
         -drive "file=${VM_DIR}/${disk}.qcow2,if=none,id=d0,format=qcow2,discard=unmap"
-        -device "virtio-blk-pci,drive=d0,bootindex=1,serial=${DISK_SERIAL}"
+        # Jak dysk SSD na SATA: nieobrotowy, z TRIM i sektorem fizycznym 4 KB
+        -device "ide-hd,drive=d0,bus=ide.0,bootindex=1,serial=${DISK_SERIAL},rotation_rate=1,logical_block_size=512,physical_block_size=4096"
         -device virtio-rng-pci
         -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=n0
         -vga std -display none -vnc "127.0.0.1:${VNC_DISPLAY}"

@@ -20,7 +20,7 @@ screen_summary() {
         summary+="Snapshots:    ${ENABLE_SNAPSHOTS:-no}\n"
     fi
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
-        summary+="Encryption:   LUKS (passphrase at every boot)\n"
+        summary+="Encryption:   ${LUKS_VARIANT:-${LUKS_VARIANT_DEFAULT}} (passphrase at every boot, US keyboard)\n"
         if [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" ]]; then
             summary+="              TRIM allowed - used-block map visible on the disk\n"
         else

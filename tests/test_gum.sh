@@ -61,13 +61,15 @@ rc=0
 echo "${rc} ${ENABLE_MANGO:-}${ENABLE_NIRI:-}" > "${OUT}.rc"
 PICK
 
-# _key <plik> <klawisz> <funkcja> <argumenty...> — klawisz co sekundę, aż jest
-# wynik: start gumu trwa różnie, a wcześniejsze klawisze zjada _gum_drain_tty.
+# _key <plik> <klawisz> <funkcja> <argumenty...> — klawisz, gdy lista jest już na
+# ekranie, i ponownie co 2 sekundy, aż jest wynik. Enter wysłany wcześniej, zanim gum
+# przejmie terminal, dochodzi jako "w dół" i zmienia wybór (slackware#10).
 _key() {
     export OUT="${T}/$1"; local key="$2"; shift 2
-    ( for _ in {1..15}; do sleep 1; [[ -s "${OUT}.rc" ]] && break; printf '%b' "${key}"; done ) | \
+    ( for _ in {1..100}; do if grep -aF '> ' "${OUT}.ekran" >/dev/null 2>&1; then break; fi; sleep 0.2; done
+      for _ in {1..8}; do sleep 0.5; [[ -s "${OUT}.rc" ]] && break; printf '%b' "${key}"; sleep 1.5; done ) | \
         PATH="${GUMBIN}:${PATH}" TERM=xterm-256color COLORFGBG="15;0" \
-        timeout 20 script -qec "bash '${T}/pick.sh' $(printf '%q ' "$@")" /dev/null > /dev/null 2>&1 || true
+        timeout 40 script -qefc "bash '${T}/pick.sh' $(printf '%q ' "$@")" "${OUT}.ekran" > /dev/null 2>&1 || true
 }
 
 echo "=== Klawisze ==="

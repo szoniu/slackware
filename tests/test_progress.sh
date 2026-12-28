@@ -18,9 +18,13 @@ fi
 # _go <tryb> <punkty> <znaleziona partycja> <root> <czy montowanie działa 0/1> <odpowiedź: tak|nie|nie+ERASE>
 _go() {
     (
-        MODE="$1" RESUME_FOUND_PARTITION="$3" ROOT_PARTITION="$4" ESP_PARTITION=/dev/x1 TARGET_DISK=/dev/x
+        MODE="$1" RESUME_FOUND_PARTITION="$3" ROOT_PARTITION="$4" ESP_PARTITION=/dev/x1
+        TARGET_DISK=$(partition_to_disk "${4:-/dev/x}")   # cel leży na wybranym dysku
         local mounts="$5" klawisz="$6" p
-        DRY_RUN=0 NON_INTERACTIVE=0 LUKS_ENABLED=no
+        DRY_RUN=0 NON_INTERACTIVE="${BEZ_OBSLUGI:-0}" LUKS_ENABLED="${SZYFR:-no}" LUKS_PARTITION=/dev/x2 _LUKS_PASSPHRASE="${Z_WEJSCIA:-}"
+        luks_open_for_resume() { [[ "${SZYFR:-no}" != yes ]] || _LUKS_PASSPHRASE="stare haslo"; }
+        if [[ -z "${Z_WEJSCIA:-}" ]]; then luks_prompt_passphrase() { _slad "nowe-haslo"; _LUKS_PASSPHRASE="nowe haslo"; }; fi
+        luks_ensure_keyfile() { [[ "${SZYFR:-no}" != yes ]] || _slad "klucz:${_LUKS_PASSPHRASE% *}"; }
         rm -rf "${T}/cp" "${MOUNTPOINT}"; mkdir -p "${T}/cp" "${MOUNTPOINT}"; CHECKPOINT_DIR="${T}/cp"
         for p in $2; do touch "${T}/cp/${p}"; done
         : > "${T}/slad"
@@ -75,6 +79,19 @@ assert_contains "…z powodem" "Nothing was changed" "$(cat "${T}/err")"
 assert_eq "--install: No i ERASE partycjonuje" "montuj FORMAT montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
 assert_eq "--resume: nawet z ERASE, od nowa tylko przez kreator" "montuj STOP" "$(_go resume disks "${R}" "${R}" 1 nie+ERASE)"
 
+echo "=== LUKS: nowy kontener nigdy nie dostaje hasła starego ==="
+export SZYFR=yes
+assert_eq "nowa instalacja: pytanie, format, potem klucz" "nowe-haslo FORMAT montuj klucz:nowe ${PKG} chroot" "$(_go full "" "" "" 1 tak)"
+assert_eq "wznowienie: stare hasło, klucz sprawdzony przed fazami" "montuj klucz:stare montuj ${PKG} chroot" "$(_go resume disks "${R}" "${R}" 1 tak)"
+assert_eq "od nowa na tym samym dysku: pyta o nowe" "montuj nowe-haslo FORMAT montuj klucz:nowe ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
+# Tu działa prawdziwe luks_prompt_passphrase: hasło ze stdin sprawdzone, zanim ruszy dysk
+assert_eq "--passphrase-stdin z hasłem, którego GRUB nie przeczyta: stop przed formatem" "STOP" "$(BEZ_OBSLUGI=1 Z_WEJSCIA="złe hasło 1" _go full "" "" "" 1 tak)"
+assert_contains "…z powodem" "GRUB cannot read" "$(cat "${T}/err")"
+assert_eq "…z dobrym: instaluje bez pytań" "FORMAT montuj klucz:dobre ${PKG} chroot" "$(BEZ_OBSLUGI=1 Z_WEJSCIA="dobre haslo" _go full "" "" "" 1 tak)"
+unset SZYFR
+_LUKS_PASSPHRASE=stare; NON_INTERACTIVE=0 luks_forget_passphrase
+assert_eq "kreator zaczyna bez hasła w pamięci" "[] 1" "[${_LUKS_PASSPHRASE}] $(sed -n '/^run_configuration_wizard/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c luks_forget_passphrase)"
+
 echo "=== Hasło LUKS przed przekierowaniem ekranu do logu ==="
 # whiptail rysuje na stderr; pytanie zadane w trakcie faz szło do pliku.
 out=$( ( MODE=install LUKS_ENABLED=yes DRY_RUN=0 TARGET_DISK=/dev/x CHECKPOINT_DIR="${T}/pusty" MOUNTPOINT="${T}/pusty2"
@@ -102,6 +119,43 @@ assert_eq "drugie --install zna partycje" "1" "$(grep -c "^ROOT_PARTITION='/dev/
   mountpoint() { return 0; }; _save_config_to_target ) 2>/dev/null
 assert_eq "przy --config z inną nazwą kopia na dysku leży tam, gdzie szuka jej --resume" "1" \
     "$(grep -c "^HOSTNAME='proba'" "${MOUNTPOINT}${CONFIG_ON_TARGET}" || true)"
+
+echo "=== Przerwana instalacja na INNYM dysku wciąż zamontowana ==="
+# _inny <źródło pod celem> <partycja pod mapperem> <czy daje się odmontować: tak|nie>
+_inny() {
+    ( DRY_RUN=0 TARGET_DISK=/dev/x PROC_MOUNTS="${T}/mounts" MOUNTPOINT=/cel ZRODLO="$1" POD="$2" DA="$3"
+      # /home i /cel2 są na tym samym dysku co stary cel: to może być działający system
+      printf '%s\n' "/dev/y3 /home ext4" "/dev/y4 /cel2 ext4" "x /cel btrfs" "x /cel/home btrfs" "/dev/y1 /cel/boot/efi vfat" > "${T}/mounts"
+      rm -f "${T}/odmontowane"
+      findmnt() { echo "${ZRODLO}"; }
+      mountpoint() { [[ ! -e "${T}/odmontowane" ]]; }
+      umount() { echo "umount ${*: -1}"; if [[ "${DA}" == tak ]]; then touch "${T}/odmontowane"; fi; }
+      cryptsetup() { if [[ "$1" == status ]]; then echo "  device:  ${POD}"; else echo "$*"; fi; }
+      swap_is_active() { return 1; }
+      release_other_target && echo "dalej ${TARGET_DISK}" ) 2>"${T}/err" | paste -sd'|' - || true
+}
+CEL="umount /cel/home|umount /cel/boot/efi|umount /cel"
+assert_eq "zwykła partycja innego dysku: odmontowany tylko cel, nie /home" "${CEL}|dalej /dev/x" "$(_inny "/dev/y2[/@]" "" tak)"
+assert_eq "kontener LUKS na innym dysku: potem zamknięty" "${CEL}|luksClose cryptroot|dalej /dev/x" "$(_inny "/dev/mapper/cryptroot[/@]" /dev/y2 tak)"
+assert_eq "ten sam dysk: nic do zwolnienia" "dalej /dev/x" "$(_inny "/dev/x2[/@]" "" tak)"
+assert_eq "ten sam dysk pod LUKS: też" "dalej /dev/x" "$(_inny "/dev/mapper/cryptroot[/@]" /dev/x2 tak)"
+assert_eq "nie daje się zwolnić: stop" "${CEL}" "$(_inny "/dev/y2[/@]" "" nie)"
+assert_contains "…z powodem" "Nothing was changed" "$(_inny "/dev/y2[/@]" "" nie >/dev/null; cat "${T}/err")"
+# W obu miejscach, które kasują punkty kontrolne: najpierw zwolnij, potem kasuj
+for x in "${SCRIPT_DIR}/install.sh" "${TUI_DIR}/progress.sh"; do
+    assert_eq "punkty innego dysku nie giną (${x##*/})" "release_other_target checkpoint_clear" \
+        "$(grep -oE '^ +(release_other_target|checkpoint_clear)$' "${x}" | tr -s ' ' | paste -sd' ' - | sed 's/^ //; s/  */ /g')"
+done
+
+echo "=== Próba na sucho nie zostawia otwartego dysku ==="
+out=$( DRY_RUN=1 LUKS_ENABLED=yes LUKS_PARTITION="${REAL_DEV}" LUKS_NAME=slackware-test-brak LUKS_ALLOW_DISCARDS=yes _LUKS_PASSPHRASE=x
+       cryptsetup() { cat >/dev/null; }
+       luks_open_for_resume >/dev/null 2>&1; echo "${_DRY_LUKS_OPENED:-}"; DRY_RUN=0 _DRY_LUKS_OPENED=""
+       luks_open_for_resume >/dev/null 2>&1; echo "[${_DRY_LUKS_OPENED:-}]" )
+assert_eq "zapamiętuje, co ma zamknąć; prawdziwa instalacja nie" "slackware-test-brak []" "$(paste -sd' ' - <<< "${out}")"
+assert_eq "pułapka wyjścia to zamyka" "1" "$(sed -n '/^cleanup()/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c 'luksClose "${_DRY_LUKS_OPENED}"')"
+wywolania=$( cryptsetup() { echo "$1"; }; DRY_RUN=1 LUKS_ALLOW_DISCARDS=yes _LUKS_PASSPHRASE=x _luks_catch_up_discards x )
+assert_eq "TRIM-u otwartego kontenera nie zmienia" "" "${wywolania}"
 
 echo "=== Otwarty kontener LUKS o tej samej nazwie ==="
 _open() { ( DRY_RUN=0 LUKS_ENABLED=yes LUKS_PARTITION="${REAL_DEV}" LUKS_NAME="$1"

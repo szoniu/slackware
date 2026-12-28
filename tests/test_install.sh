@@ -36,17 +36,69 @@ for mode in "" --install --resume "--install --force --non-interactive"; do
     assert_contains "…mówi, czego brakuje i w którym etapie" "desktop_install (desktop, stage 4)" "${out}"
     assert_not_contains "…nie zaczyna żadnej fazy" "Phase:" "${out}"
 done
-# Mały zestaw bez migawek i LUKS ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
+# Mały zestaw bez migawek ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
 cp "${T}/run.conf" "${T}/pelny.conf"
 _brama() { cp "${T}/pelny.conf" "${T}/run.conf"; printf '%s\n' "PACKAGE_SET='minimal'" "$@" >> "${T}/run.conf"
            _run --install --non-interactive || true; }
 out=$(_brama)
 assert_not_contains "mały zestaw przechodzi przez bramkę" "NOT finished yet" "${out}"
 assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not exist" "${out}"
-assert_contains "LUKS bez kodu etapu 2: odmowa" "(luks, stage 2)" "$(_brama "LUKS_ENABLED='yes'")"
+assert_not_contains "…z LUKS też" "NOT finished yet" "$(_brama "LUKS_ENABLED='yes'")"
 assert_contains "migawki bez kodu etapu 3: odmowa" "snapshots_setup (snapshots, stage 3)" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
 cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
+
+echo "=== Hasło LUKS tylko z klawiatury albo ze standardowego wejścia ==="
+out=$(_run --install --passphrase-stdin 2>&1 || true)
+assert_contains "--passphrase-stdin wymaga --non-interactive" "only works together with --non-interactive" "${out}"
+# Prawdziwy install.sh, w którym zamiast main jest pytanie, co wie o haśle
+mkdir -p "${T}/kopia"; cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data,hooks} "${T}/kopia/"
+sed -i '$d' "${T}/kopia/install.sh"
+cat >> "${T}/kopia/install.sh" <<'KONIEC'
+printf '[%s] potomek:%s wejscie:%s\n' "${_LUKS_PASSPHRASE}" "$(env | grep -c _LUKS_PASSPHRASE || true)" "$(cat)"
+KONIEC
+_haslo() { _LUKS_PASSPHRASE="ze srodowiska" bash "${T}/kopia/install.sh" --install --non-interactive "$@" 2>/dev/null; }
+assert_eq "pierwsza linia wejścia; reszta przepada, potomkowie hasła nie widzą" \
+    "[ze spacja i \\ ' ] potomek:0 wejscie:" "$(printf '%s\n' "ze spacja i \\ ' " druga | _haslo --passphrase-stdin)"
+assert_eq "hasło ze środowiska jest pomijane" "[] potomek:0 wejscie:" "$(_haslo < /dev/null)"
+
+echo "=== --resume pyta o hasło w trakcie szukania, więc okna muszą być gotowe ==="
+mkdir -p "${T}/kopia2"; cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data,hooks} "${T}/kopia2/"
+sed -i '$d' "${T}/kopia2/install.sh"
+cat >> "${T}/kopia2/install.sh" <<'KONIEC'
+try_resume_from_disk() { echo "okna: [${DIALOG_CMD:-BRAK}]"; RESUME_LOCKED="/dev/x2 /dev/y3"; return 3; }
+init_dialog() { DIALOG_CMD=atrapa; }
+take_lock() { :; }
+cryptsetup() { :; }
+main
+KONIEC
+rc=0; out=$(CHECKPOINT_DIR="${T}/cp3" LOG_FILE="${T}/r.log" bash "${T}/kopia2/install.sh" --resume 2>&1 < /dev/null) || rc=$?
+assert_eq "kod 1" "1" "${rc}"
+assert_contains "okna gotowe przed szukaniem" "okna: [atrapa]" "${out}"
+assert_contains "nieotwarte kontenery: stop z ich nazwami, bez nowej instalacji" "were not unlocked: /dev/x2 /dev/y3" "${out}"
+
+# _odmowa <kod skanu> <czy ustawienia pasują: 0|1> — co zostaje na live ISO po --resume
+_odmowa() {
+    { sed '/^try_resume_from_disk() /,$d' "${T}/kopia2/install.sh"; cat <<'KONIEC'
+try_resume_from_disk() { mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/disks"; echo "TARGET_DISK='/dev/stary'" > "${CONFIG_FILE}"; RESUME_FOUND_PARTITION=/dev/x2; return "${KOD_SKANU}"; }
+init_dialog() { DIALOG_CMD=atrapa; }
+take_lock() { :; }
+assert_phases_implemented() { :; }
+infer_config_from_partition() { return 0; }
+rebase_on_found_partition() { TARGET_DISK=/dev/nowy; return "${PASUJE}"; }
+notify() { exit 0; }
+main
+KONIEC
+    } > "${T}/kopia2/odmowa.sh"
+    rm -rf "${T}/cp4" "${T}/k4.conf"
+    KOD_SKANU="$1" PASUJE="$2" CHECKPOINT_DIR="${T}/cp4" CONFIG_FILE="${T}/k4.conf" LOG_FILE="${T}/r.log" \
+        bash "${T}/kopia2/odmowa.sh" --resume >/dev/null 2>&1 < /dev/null || true
+    echo "$([[ -e "${T}/cp4" ]] && echo punkty) $(sed -n "s/^TARGET_DISK='\(.*\)'/\1/p" "${T}/k4.conf" 2>/dev/null)"
+}
+for x in 0 1; do
+    assert_eq "ustawienia nie pasują do dysku (skan ${x}): nic nie zostaje dla następnego --install" " " "$(_odmowa "${x}" 1)"
+    assert_eq "pasują (skan ${x}): zapisane nazwy z tego startu" "punkty /dev/nowy" "$(_odmowa "${x}" 0)"
+done
 
 echo "=== Faza w chroocie (próba na sucho) ==="
 rc=0

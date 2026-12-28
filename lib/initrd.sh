@@ -43,5 +43,6 @@ _initrd_generate() {
         eerror "${image} is incomplete - it could not mount the root filesystem"
         return 1
     fi
+    luks_check_initrd "${image}" "${list}" || return 1
     einfo "Initrd: ${image} ($(du -h "${image}" | cut -f1))"
 }
