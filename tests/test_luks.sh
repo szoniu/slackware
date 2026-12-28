@@ -63,7 +63,7 @@ _format_args() {
     ( LUKS_VARIANT="$1"; _setup_config; disk_plan_auto; printf '%s\n' "${DISK_ACTIONS[@]}" ) 2>/dev/null | \
         sed -n 's/.*|||cryptsetup luksFormat --batch-mode \(.*\) --key-file.*/\1/p' || true
 }
-assert_eq "LUKS2 with Argon2id" "--type luks2 --pbkdf argon2id" "$(_format_args luks2-argon2id)"
+assert_eq "LUKS2 with Argon2id" "--type luks2 --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 --pbkdf-force-iterations 4" "$(_format_args luks2-argon2id)"
 assert_eq "LUKS2 with PBKDF2" "--type luks2 --pbkdf pbkdf2" "$(_format_args luks2-pbkdf2)"
 assert_eq "LUKS1" "--type luks1" "$(_format_args luks1)"
 assert_eq "not set: the default one" "$(_format_args "${LUKS_VARIANT_DEFAULT}")" "$(_format_args "")"

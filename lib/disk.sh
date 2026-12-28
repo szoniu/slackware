@@ -244,7 +244,10 @@ luks_forget_passphrase() {
 # _luks_format_args — Fill LUKS_FORMAT_ARGS for the chosen variant
 _luks_format_args() {
     case "${LUKS_VARIANT:-${LUKS_VARIANT_DEFAULT}}" in
-        luks2-argon2id) LUKS_FORMAT_ARGS=(--type luks2 --pbkdf argon2id) ;;
+        # Fixed numbers, the ones measured in docs/luks.md. Left to itself cryptsetup
+        # takes up to 1 GB, depending on what is free on the live medium, and GRUB has
+        # to get as much from the firmware before any system runs.
+        luks2-argon2id) LUKS_FORMAT_ARGS=(--type luks2 --pbkdf argon2id --pbkdf-memory 262144 --pbkdf-parallel 4 --pbkdf-force-iterations 4) ;;
         luks2-pbkdf2)   LUKS_FORMAT_ARGS=(--type luks2 --pbkdf pbkdf2) ;;
         luks1)          LUKS_FORMAT_ARGS=(--type luks1) ;;
         *) die "Unknown LUKS_VARIANT '${LUKS_VARIANT}' - refusing to touch ${TARGET_DISK:-the disk}" ;;
