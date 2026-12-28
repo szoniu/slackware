@@ -154,7 +154,8 @@ ZAPIS='findmnt -no UUID /mnt/slackware; ls /mnt/slackware/var/lib/pkgtools/packa
 awaria() {
     local ile="${2:-50}" jest
     while sleep 2; do
-        jest=$(vm ssh "ls /mnt/slackware/var/lib/pkgtools/packages 2>/dev/null | wc -l")
+        # Chwilowy błąd SSH nie może po cichu skończyć skryptu przed odcięciem zasilania
+        jest=$(vm ssh "ls /mnt/slackware/var/lib/pkgtools/packages 2>/dev/null | wc -l") || continue
         [[ "${jest}" -lt "${ile}" ]] || break
         ! vm ssh 'grep -q ^KOD /root/wynik.log' || die "instalacja skończyła się przed awarią"
     done
