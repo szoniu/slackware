@@ -110,6 +110,6 @@ Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test inst
 ## Handoff
 
 - **Zrobione 28.12.2026:** rozpoznanie `void` i `porteux`, fakty z oficjalnych źródeł, ankieta, projekt i plan. Bez kodu.
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania po jednym na etap w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues). Lustro w Forgejo zakłada Maciej (token na `void-oneau` nie ma prawa zakładania repo), zadania powstają zaraz potem.
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #1 to etap 0, #8 to etap 7.
 - **Na `nuc`:** nic nie uruchomiono ani nie zapisano, tylko odczyt `/dev/kvm` i narzędzi.
-- **Następna sesja zaczyna od:** sprawdzenia, czy `fix/kreator-preset` jest scalone w `void`; jeśli tak, etap 0.
+- **Następna sesja zaczyna od:** sprawdzenia, czy `fix/kreator-preset` jest scalone w `void`; jeśli tak, etap 0 (#1).
