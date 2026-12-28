@@ -16,17 +16,29 @@ else
     files=(test_*.sh shellcheck.sh)
 fi
 
-declare -A pid=()
+declare -A pid=() rc_of=()
+# start <plik...> — równolegle, do końca wszystkich
+start() {
+    local f rc
+    for f in "$@"; do
+        # /dev/null na wejściu: test, który czeka na klawisz, ma paść, a nie wisieć
+        timeout 120 bash "${f}" > "${out}/${f}" 2>&1 < /dev/null &
+        pid["${f}"]=$!
+    done
+    for f in "$@"; do rc=0; wait "${pid[${f}]}" || rc=$?; rc_of["${f}"]=${rc}; done
+}
+# Prawdziwy gum odróżnia Esc od odpowiedzi terminala po czasie, więc przy zajętych
+# rdzeniach jego testy padały bez powodu. Idą po pozostałych.
+declare -a first=() terminal=()
 for f in "${files[@]}"; do
-    # /dev/null na wejściu: test, który czeka na klawisz, ma paść, a nie wisieć
-    timeout 120 bash "${f}" > "${out}/${f}" 2>&1 < /dev/null &
-    pid["${f}"]=$!
+    case "${f}" in test_gum.sh|test_resume_okna.sh) terminal+=("${f}") ;; *) first+=("${f}") ;; esac
 done
+start "${first[@]}"
+start "${terminal[@]}"
 
 bad=0
 for f in "${files[@]}"; do
-    rc=0
-    wait "${pid[${f}]}" || rc=$?
+    rc=${rc_of[${f}]}
     # Sam kod 0 nie wystarcza: plik, który przerwał w połowie, nie ma podsumowania
     if [[ ${rc} -eq 0 ]] && grep -qE '^(Passed: [1-9][0-9]*  Failed: 0|PASSED)' "${out}/${f}"; then
         printf 'OK    %-26s %s\n' "${f}" "$(grep -E '^(Passed:|PASSED)' "${out}/${f}" | tail -1)"
