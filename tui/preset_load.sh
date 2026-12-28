@@ -34,7 +34,7 @@ screen_preset_load() {
             fi
 
             if ! preset_import "${file}"; then
-                dialog_msgbox "Error" "The preset could not be read — see ${LOG_FILE}.\n\nNothing was loaded from it."
+                dialog_msgbox "Error" "The preset could not be read - see ${LOG_FILE}.\n\nNothing was loaded from it."
                 return "${TUI_BACK}"
             fi
 
@@ -67,7 +67,7 @@ screen_preset_load() {
             selected=$(dialog_menu "Select Preset" "${presets[@]}") || return "${TUI_BACK}"
 
             if ! preset_import "${selected}"; then
-                dialog_msgbox "Error" "The preset could not be read — see ${LOG_FILE}.\n\nNothing was loaded from it."
+                dialog_msgbox "Error" "The preset could not be read - see ${LOG_FILE}.\n\nNothing was loaded from it."
                 return "${TUI_BACK}"
             fi
 

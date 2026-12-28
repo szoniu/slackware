@@ -50,7 +50,7 @@ try() {
         eerror "Command: $*"
 
         if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
-            die "Non-interactive mode — aborting on failure: ${desc}"
+            die "Non-interactive mode - aborting on failure: ${desc}"
         fi
 
         # Restore stderr for dialog UI if it was redirected (fd 4 saved by screen_progress)
@@ -197,10 +197,10 @@ slackware_mirror() {
     case "${m}" in
         https://*) printf '%s' "${m}" ;;
         http://*)
-            ewarn "Mirror uses http:// — upgrading to https://"
+            ewarn "Mirror uses http:// - upgrading to https://"
             printf '%s' "https://${m#http://}" ;;
         *)
-            ewarn "Mirror '${m}' is not http(s) — falling back to ${DEFAULT_MIRROR}"
+            ewarn "Mirror '${m}' is not http(s) - falling back to ${DEFAULT_MIRROR}"
             printf '%s' "${DEFAULT_MIRROR}" ;;
     esac
 }

@@ -23,14 +23,14 @@ screen_swap_config() {
         none)       on_none="on" ;;
     esac
 
-    local -a items=("zram" "zram — compressed swap in RAM (recommended)" "${on_zram}")
+    local -a items=("zram" "compressed swap in RAM (recommended)" "${on_zram}")
     if [[ ${allow_partition} -eq 1 ]]; then
-        items+=("partition" "Swap partition — needed for hibernation" "${on_partition}")
+        items+=("partition" "separate partition, needed for hibernation" "${on_partition}")
     fi
     if [[ ${allow_file} -eq 1 ]]; then
-        items+=("file" "Swap file on the root filesystem" "${on_file}")
+        items+=("file" "file on the root filesystem" "${on_file}")
     fi
-    items+=("none" "No swap — not recommended for low-RAM systems" "${on_none}")
+    items+=("none" "not recommended for low-RAM systems" "${on_none}")
 
     local choice
     choice=$(dialog_radiolist "Swap Configuration" "${items[@]}") \

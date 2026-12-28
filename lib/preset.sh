@@ -55,7 +55,7 @@ preset_export() {
         echo "# Exported: $(date -Iseconds)"
         echo "# Version: ${INSTALLER_VERSION}"
         echo "#"
-        echo "# Passwords are not stored here — the installer asks for them."
+        echo "# Passwords are not stored here - the installer asks for them."
         echo "# Hardware (disk, partitions, GPU) is detected again on import."
         echo ""
 

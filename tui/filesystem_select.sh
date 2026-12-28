@@ -13,9 +13,9 @@ screen_filesystem_select() {
 
     local choice
     choice=$(dialog_radiolist "Root Filesystem" \
-        "btrfs" "btrfs — snapshots and rollback (recommended)" "${on_btrfs}" \
-        "ext4"  "ext4 — simple, no snapshots" "${on_ext4}" \
-        "xfs"   "XFS — simple, no snapshots" "${on_xfs}") \
+        "btrfs" "snapshots and rollback (recommended)" "${on_btrfs}" \
+        "ext4"  "simple, no snapshots" "${on_ext4}" \
+        "xfs"   "simple, no snapshots" "${on_xfs}") \
         || return "${TUI_BACK}"
 
     if [[ -z "${choice}" ]]; then
@@ -94,7 +94,7 @@ _screen_snapshots_prompt() {
     if [[ "${BTRFS_SUBVOLUMES:-}" != *"@snapshots"* ]]; then
         ENABLE_SNAPSHOTS="no"
         export ENABLE_SNAPSHOTS
-        einfo "No @snapshots subvolume in the layout — snapshots not offered"
+        einfo "No @snapshots subvolume in the layout - snapshots not offered"
         return 0
     fi
 
@@ -193,7 +193,7 @@ _screen_luks_discards_prompt() {
         && _disk_is_rotational "${TARGET_DISK}"; then
         LUKS_ALLOW_DISCARDS="no"
         export LUKS_ALLOW_DISCARDS
-        einfo "${TARGET_DISK} is a rotational disk — TRIM does not apply, not asking"
+        einfo "${TARGET_DISK} is a rotational disk - TRIM does not apply, not asking"
         return 0
     fi
 
@@ -204,17 +204,17 @@ _screen_luks_discards_prompt() {
     if dialog_yesno "TRIM on the Encrypted Disk" \
         "Allow TRIM (discard) on the encrypted root?\n\n\
 Without it the weekly TRIM job cannot reach anything on\n\
-the encrypted disk — on an SSD that means write speed\n\
+the encrypted disk - on an SSD that means write speed\n\
 degrading over time and cells wearing out faster.\n\n\
 With it, someone with access to the powered-off disk can\n\
 see HOW MUCH space is used and roughly where, and can\n\
-often tell the filesystem type — without the passphrase.\n\
+often tell the filesystem type - without the passphrase.\n\
 The data itself stays encrypted either way.\n\n\
 Say yes on a laptop SSD you care about keeping fast.\n\
 Say no if the disk may end up in someone else's hands\n\
 and even the used-block map matters." "${default}"; then
         LUKS_ALLOW_DISCARDS="yes"
-        ewarn "TRIM enabled on the encrypted root — the used-block map is visible"
+        ewarn "TRIM enabled on the encrypted root - the used-block map is visible"
     else
         LUKS_ALLOW_DISCARDS="no"
     fi

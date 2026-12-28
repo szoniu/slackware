@@ -63,6 +63,15 @@ echo "=== Zacznij od nowa wymaga ERASE ==="
 assert_not_contains "samo No nie wystarcza" "FORMAT" "$(_go install disks "" "${R}" 1 nie)"
 assert_contains "No i ERASE: partycjonuje" "FORMAT" "$(_go install disks "" "${R}" 1 nie+ERASE)"
 
+echo "=== Próba na sucho nie mówi, że zainstalowała ==="
+rm -rf "${MOUNTPOINT}"   # po poprzednich próbach są tam punkty kontrolne
+out=$( ( MODE=full CHECKPOINT_DIR="${T}/sucho" TARGET_DISK=/dev/x FILESYSTEM=btrfs LUKS_ENABLED=no SWAP_TYPE=zram
+         validate_config_gate() { :; }; preflight_checks() { :; }; run_step() { :; }; run_chroot_phase() { :; }
+         sleep() { :; }; dialog_infobox() { :; }; dialog_msgbox() { echo "OKNO $1: $2"; }
+         screen_progress ) 2>/dev/null )
+assert_contains "mówi, że nic się nie zmieniło" "no disk was changed" "${out}"
+assert_not_contains "nie mówi o udanej instalacji" "successfully installed" "${out}"
+
 echo "=== Konfiguracja z partycjami zapisana też lokalnie ==="
 ( DRY_RUN=0 ROOT_PARTITION=/dev/sda2 MOUNTPOINT="${T}/nie-ma"; _save_config_to_target ) 2>/dev/null
 assert_eq "drugie --install zna partycje" "1" "$(grep -c "^ROOT_PARTITION='/dev/sda2'" "${CONFIG_FILE}")"

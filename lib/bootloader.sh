@@ -31,7 +31,7 @@ bootloader_install() {
     # explicitly and regenerate — but only in that case, to avoid a duplicate.
     if [[ "${DRY_RUN:-0}" != "1" ]] && btrfs_root_on_subvolume && \
        ! grep -q 'rootflags=subvol=' "${GRUB_CFG}" 2>/dev/null; then
-        ewarn "grub-mkconfig did not add rootflags=subvol= — adding it"
+        ewarn "grub-mkconfig did not add rootflags=subvol= - adding it"
         _grub_add_btrfs_rootflags "${GRUB_DROPIN}"
         try "Re-generating GRUB configuration (btrfs rootflags)" \
             grub-mkconfig -o "${GRUB_CFG}"
@@ -71,7 +71,7 @@ _configure_grub() {
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
         luks_params=$(luks_grub_cmdline)
         [[ -n "${luks_params}" ]] || \
-            die "Encrypted root, but the UUID of ${LUKS_PARTITION:-its partition} cannot be read — the system would not boot"
+            die "Encrypted root, but the UUID of ${LUKS_PARTITION:-its partition} cannot be read - the system would not boot"
     fi
 
     mkdir -p "$(dirname "${GRUB_DROPIN}")"
@@ -79,7 +79,7 @@ _configure_grub() {
         echo "# Written by ${INSTALLER_NAME} v${INSTALLER_VERSION}"
         echo "GRUB_TIMEOUT=5"
         echo "GRUB_CMDLINE_LINUX=\"${luks_params}\""
-        echo "# The installer uses the whole disk — there is no other system to look for"
+        echo "# The installer uses the whole disk - there is no other system to look for"
         echo "GRUB_DISABLE_OS_PROBER=true"
         if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
             echo "# Encrypted root: GRUB has to unlock the container to read /boot"
@@ -100,7 +100,7 @@ _verify_efi_entries() {
     local entries
     entries=$(efibootmgr 2>/dev/null) || true
     if [[ -z "${entries}" ]]; then
-        ewarn "Could not read EFI boot entries — check them with efibootmgr before rebooting"
+        ewarn "Could not read EFI boot entries - check them with efibootmgr before rebooting"
         return 0
     fi
     elog "EFI boot entries:"$'\n'"${entries}"
@@ -108,6 +108,6 @@ _verify_efi_entries() {
     if grep -qF "${EFI_BOOTLOADER_ID}" <<< "${entries}"; then
         einfo "EFI boot entry present: ${EFI_BOOTLOADER_ID}"
     else
-        ewarn "No ${EFI_BOOTLOADER_ID} EFI boot entry found — the machine may not boot from this disk"
+        ewarn "No ${EFI_BOOTLOADER_ID} EFI boot entry found - the machine may not boot from this disk"
     fi
 }

@@ -136,12 +136,12 @@ drop_dns_info() {
     # NetworkManager running, nothing in the target will regenerate the file —
     # then a frozen resolver beats none.
     if [[ ! -x "${MOUNTPOINT}/etc/rc.d/rc.networkmanager" ]]; then
-        ewarn "NetworkManager is not enabled in the target — keeping resolv.conf, nothing would regenerate it"
+        ewarn "NetworkManager is not enabled in the target - keeping resolv.conf, nothing would regenerate it"
         return 0
     fi
 
     rm -f "${MOUNTPOINT}/etc/resolv.conf"
-    einfo "Removed — NetworkManager regenerates it on first boot"
+    einfo "Removed - NetworkManager regenerates it on first boot"
 }
 
 # copy_installer_to_chroot — Copy the installer to chroot for re-invocation

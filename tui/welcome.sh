@@ -102,7 +102,7 @@ Installation aborted. No changes were made to any disk."
 
     if [[ ${has_errors} -eq 1 ]]; then
         status_text+="\nCritical errors found. Installation cannot proceed."
-        dialog_msgbox "Prerequisites — FAILED" "${status_text}"
+        dialog_msgbox "Prerequisites - FAILED" "${status_text}"
 
         if [[ "${FORCE:-0}" != "1" ]]; then
             return "${TUI_ABORT}"
@@ -115,11 +115,11 @@ Installation aborted. No changes were made to any disk."
     else
         if [[ ${#warnings[@]} -gt 0 ]]; then
             status_text+="\nWarnings found but installation can proceed."
-            dialog_yesno "Prerequisites — Warnings" "${status_text}" \
+            dialog_yesno "Prerequisites - Warnings" "${status_text}" \
                 || return "${TUI_ABORT}"
         else
             status_text+="\nAll prerequisites passed!"
-            dialog_msgbox "Prerequisites — OK" "${status_text}"
+            dialog_msgbox "Prerequisites - OK" "${status_text}"
         fi
     fi
 

@@ -86,7 +86,7 @@ verify_luks_discards() {
     done
 
     {
-        echo "TRIM on the encrypted root — needs attention"
+        echo "TRIM on the encrypted root - needs attention"
         echo
         echo "You asked for TRIM (discard) on the encrypted disk, but the installer"
         echo "could not confirm every part of it:"
@@ -150,7 +150,7 @@ _luks_write_crypttab() {
 # _luks_install_keyfile — Move the staged keyfile into the target system.
 _luks_install_keyfile() {
     [[ -f "${LUKS_KEYFILE_STAGE}" ]] || {
-        einfo "  No keyfile staged — the passphrase will be asked twice at boot"
+        einfo "  No keyfile staged - the passphrase will be asked twice at boot"
         return 0
     }
 
@@ -168,7 +168,7 @@ _luks_write_dracut_conf() {
     mkdir -p "$(dirname "${LUKS_DRACUT_CONF}")"
 
     {
-        echo "# LUKS support — written by the Slackware installer"
+        echo "# LUKS support - written by the Slackware installer"
         echo 'add_dracutmodules+=" crypt "'
         # dracut's crypt module copies /etc/crypttab into the image only
         # `if [[ $hostonly ]]`. Without this line the file could be simply absent

@@ -22,9 +22,9 @@ screen_summary() {
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
         summary+="Encryption:   LUKS (passphrase at every boot)\n"
         if [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" ]]; then
-            summary+="              TRIM allowed — used-block map visible on the disk\n"
+            summary+="              TRIM allowed - used-block map visible on the disk\n"
         else
-            summary+="              TRIM off — weekly fstrim will not reach this disk\n"
+            summary+="              TRIM off - weekly fstrim will not reach this disk\n"
         fi
     else
         summary+="Encryption:   NONE\n"

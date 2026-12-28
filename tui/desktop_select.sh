@@ -10,9 +10,9 @@ source "${LIB_DIR}/protection.sh"
 screen_desktop_select() {
     local selections
     selections=$(dialog_checklist "Sessions Next To KDE Plasma" \
-        "mango" "mango — tiling Wayland compositor (built on this machine)" \
+        "mango" "tiling Wayland compositor (built on this machine)" \
             "$(_on_off "${ENABLE_MANGO:-yes}")" \
-        "niri"  "niri — scrollable tiling (built on this machine, long build)" \
+        "niri"  "scrollable tiling (built on this machine, long build)" \
             "$(_on_off "${ENABLE_NIRI:-yes}")") \
         || return "${TUI_BACK}"
 

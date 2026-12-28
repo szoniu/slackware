@@ -160,7 +160,7 @@ luks_prompt_passphrase() {
         pass1=$(dialog_passwordbox "LUKS Passphrase" \
             "Enter the passphrase for the encrypted root partition.\n\n\
 You will type this at every boot. There is NO recovery if\n\
-you forget it — the data is gone.") || return 1
+you forget it - the data is gone.") || return 1
 
         if [[ ${#pass1} -lt 8 ]]; then
             dialog_msgbox "Passphrase Too Short" \
@@ -401,7 +401,7 @@ _wait_for_planned_partitions() {
         [[ "${_part}" == /dev/mapper/* ]] && continue
         wait_for_block_device "${_part}" && continue
 
-        die "Partition ${_part} did not appear after partprobe — the kernel has not picked up the new partition table. The next step would operate on a device that does not exist."
+        die "Partition ${_part} did not appear after partprobe - the kernel has not picked up the new partition table. The next step would operate on a device that does not exist."
     done
 }
 
@@ -411,7 +411,7 @@ disk_execute_plan() {
         # validate_config refuses other schemes; this is the last line of
         # defence before the partition table is overwritten.
         [[ "${PARTITION_SCHEME:-auto}" == "auto" ]] || \
-            die "Partition scheme '${PARTITION_SCHEME}' is not supported — refusing to touch ${TARGET_DISK}"
+            die "Partition scheme '${PARTITION_SCHEME}' is not supported - refusing to touch ${TARGET_DISK}"
         disk_plan_auto
     fi
 
@@ -421,7 +421,7 @@ disk_execute_plan() {
     # The plan opens a new container under this name. Whatever still holds it
     # after the cleanup is on another disk: stop while nothing is written yet.
     if [[ "${LUKS_ENABLED:-no}" == "yes" && "${DRY_RUN:-0}" != "1" && -e "/dev/mapper/${LUKS_NAME:-cryptroot}" ]]; then
-        die "/dev/mapper/${LUKS_NAME:-cryptroot} is in use by another disk. Close it (cryptsetup close) and start again — nothing was changed."
+        die "/dev/mapper/${LUKS_NAME:-cryptroot} is in use by another disk. Close it (cryptsetup close) and start again - nothing was changed."
     fi
 
     disk_plan_show
@@ -530,7 +530,7 @@ mount_filesystems() {
                btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep ' @$' >/dev/null; then
                 BTRFS_SUBVOLUMES="@:/"
                 export BTRFS_SUBVOLUMES
-                einfo "Found an existing @ subvolume — using it as root"
+                einfo "Found an existing @ subvolume - using it as root"
             fi
 
             # Unmount the top level and remount the actual root. Without

@@ -3,12 +3,14 @@
 #
 # Uruchamia się w maszynie, na live ISO, jako root:
 #   vm.sh wgraj && vm.sh ssh bash /root/slackware/tests/e2e/gosc.sh
-# Kasuje /dev/vda. Poza maszyną QEMU odmawia startu.
+# Kasuje /dev/vda, ale tylko dysk z numerem seryjnym nadanym przez vm.sh.
 source "$(dirname "${BASH_SOURCE[0]}")/../helpers.sh"
 
 DISK=/dev/vda
 [[ $(id -u) -eq 0 ]] || { echo "tylko root w maszynie testowej" >&2; exit 2; }
-grep -qx "QEMU" /sys/class/dmi/id/sys_vendor 2>/dev/null || { echo "to nie jest maszyna QEMU — nic nie zrobione" >&2; exit 2; }
+# Numer seryjny nadaje dyskowi vm.sh; żaden prawdziwy dysk go nie ma.
+[[ "$(cat "/sys/block/${DISK##*/}/serial" 2>/dev/null)" == "SLACKWARE-TEST" ]] || \
+    { echo "${DISK} nie jest dyskiem maszyny testowej — nic nie zrobione" >&2; exit 2; }
 if findmnt -rno SOURCE / | grep -q "^${DISK}"; then echo "${DISK} to dysk działającego systemu" >&2; exit 2; fi
 [[ -b "${DISK}" ]] || { echo "brak ${DISK}" >&2; exit 2; }
 

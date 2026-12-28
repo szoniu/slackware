@@ -37,7 +37,7 @@ _set_zram() {
 
     if [[ ! -f "${conf}" ]]; then
         if [[ "${want}" == "1" ]]; then
-            ewarn "No ${conf} — zram swap will NOT be set up"
+            ewarn "No ${conf} - zram swap will NOT be set up"
         fi
         return 0
     fi

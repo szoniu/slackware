@@ -10,6 +10,13 @@ if [[ "$(uname -sm)" != "Linux x86_64" ]] || ! command -v script &>/dev/null; th
     exit 0
 fi
 
+echo "=== Teksty na konsolę ==="
+# Font konsoli Linuksa nie ma pauzy, strzałek ani zaokrąglonych ramek; na ekranie
+# wychodzą kwadraciki (widać było na maszynie testowej). Komentarze bez ograniczeń.
+assert_eq "teksty w ASCII, wyjątkiem jest ramka z ═" "" \
+    "$(cd "${SCRIPT_DIR}" && LC_ALL=C.UTF-8 awk '!/^[[:space:]]*#/ { l = $0; gsub(/═/, "", l); if (l ~ /[^\001-\177]/) print FILENAME ":" FNR }' install.sh lib/*.sh tui/*.sh data/*.sh)"
+assert_eq "bez zaokrąglonych ramek" "0" "$(grep -c 'border rounded' "${LIB_DIR}/dialog.sh" || true)"
+
 echo "=== Rozpakowanie z repo ==="
 export TMPDIR="${T}"
 ( command() { [[ "$*" == "-v gum" ]] && return 1; builtin command "$@"; }

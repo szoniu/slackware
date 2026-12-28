@@ -170,7 +170,7 @@ _gum_style_box() {
     body=$(echo -e "${text}")
     local content
     content=$(printf '%s\n\n%s' "$(gum style --bold --foreground 6 "${title}")" "${body}")
-    gum style --border rounded --border-foreground 6 \
+    gum style --border normal --border-foreground 6 \
         --padding "1 2" --width "${DIALOG_WIDTH}" \
         "${content}"
 }
@@ -249,7 +249,7 @@ dialog_yesno() {
                 _gum_order='No\nYes\n'
             fi
             _choice=$(printf '%b' "${_gum_order}" | gum choose \
-                --cursor "▸ " --cursor.foreground 6 \
+                --cursor "> " --cursor.foreground 6 \
                 --selected.foreground 0 --selected.background 6 \
                 --no-show-help \
                 ) || _gum_rc=$?
@@ -419,7 +419,7 @@ dialog_menu() {
         local i
         for (( i=0; i<${#items[@]}; i+=2 )); do
             gum_tags+=("${items[i]}")
-            gum_lines+=("${items[i]} — ${items[i+1]}")
+            gum_lines+=("${items[i]} - ${items[i+1]}")
         done
         local header
         header=$(gum style --foreground 6 --bold "  ${title}")
@@ -432,7 +432,7 @@ dialog_menu() {
                 gum choose --header "${header}" \
                     --height "${DIALOG_LIST_HEIGHT}" \
                     --no-show-help \
-                    --cursor "▸ " \
+                    --cursor "> " \
                     --cursor.foreground 6 \
                     --selected.foreground 0 --selected.background 6 \
                 ) || _gum_rc=$?
@@ -509,9 +509,9 @@ dialog_radiolist() {
         local i
         for (( i=0; i<${#items[@]}; i+=3 )); do
             gum_tags+=("${items[i]}")
-            gum_lines+=("${items[i]} — ${items[i+1]}")
+            gum_lines+=("${items[i]} - ${items[i+1]}")
             if [[ "${items[i+2]}" == "on" ]]; then
-                preselected_line="${items[i]} — ${items[i+1]}"
+                preselected_line="${items[i]} - ${items[i+1]}"
             fi
         done
         local header
@@ -520,7 +520,7 @@ dialog_radiolist() {
             --header "${header}"
             --height "${DIALOG_LIST_HEIGHT}"
             --no-show-help
-            --cursor "▸ "
+            --cursor "> "
             --cursor.foreground 6
             --selected.foreground 0 --selected.background 6
         )
@@ -607,19 +607,20 @@ dialog_checklist() {
         local i
         for (( i=0; i<${#items[@]}; i+=3 )); do
             gum_tags+=("${items[i]}")
-            gum_lines+=("${items[i]} — ${items[i+1]}")
+            gum_lines+=("${items[i]} - ${items[i+1]}")
             if [[ "${items[i+2]}" == "on" ]]; then
-                preselected_lines+=("${items[i]} — ${items[i+1]}")
+                preselected_lines+=("${items[i]} - ${items[i+1]}")
             fi
         done
         local header
         header=$(gum style --foreground 6 --bold "  ${title}")
         local -a gum_args=(
             --no-limit
+            --selected-prefix "[x] " --unselected-prefix "[ ] " --cursor-prefix "[ ] "
             --header "${header}"
             --height "${DIALOG_LIST_HEIGHT}"
             --no-show-help
-            --cursor "▸ "
+            --cursor "> "
             --cursor.foreground 6
             --selected.foreground 0 --selected.background 6
         )
@@ -730,8 +731,8 @@ dialog_gauge() {
             [[ -z "${pct}" ]] && continue
             (( pct > 100 )) && pct=100
             bar_len=$(( width * pct / 100 ))
-            filled=$(printf '%*s' "${bar_len}" '' | tr ' ' '█')
-            empty=$(printf '%*s' $(( width - bar_len )) '' | tr ' ' '░')
+            filled=$(printf '%*s' "${bar_len}" '' | tr ' ' '#')
+            empty=$(printf '%*s' $(( width - bar_len )) '' | tr ' ' '.')
             bar="${filled}${empty} ${pct}%"
             printf '\033[H\033[2J' >/dev/tty
             _gum_backtitle >/dev/tty

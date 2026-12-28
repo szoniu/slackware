@@ -315,7 +315,7 @@ assert_phases_implemented() {
     missing=$(missing_phase_functions)
     [[ -z "${missing}" ]] && return 0
     if [[ "${DRY_RUN:-0}" == "1" ]]; then
-        ewarn "This installer is not finished — the dry run skips what is missing"
+        ewarn "This installer is not finished - the dry run skips what is missing"
         return 0
     fi
     eerror "This installer is NOT finished yet and will not touch any disk."
@@ -328,6 +328,9 @@ assert_phases_implemented() {
 
 # run_post_install — Final steps after chroot
 run_post_install() {
+    # Nothing to copy, unmount or reboot into
+    [[ "${DRY_RUN:-0}" == "1" ]] && return 0
+
     einfo "=== Post-installation ==="
 
     # Steps the user chose to skip after a failure — the install may be
@@ -340,7 +343,7 @@ run_post_install() {
 
     # The outer process (disks, packages) logs to tmpfs — keep a copy on the
     # installed system. Separate file so it cannot clobber the chroot log.
-    if [[ "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         mkdir -p "${MOUNTPOINT}/var/log" 2>/dev/null || true
         cp "${LOG_FILE}" "${MOUNTPOINT}/var/log/slackware-installer-outer.log" 2>/dev/null || true
     fi
@@ -348,7 +351,7 @@ run_post_install() {
     if [[ -n "${skipped_report}" ]]; then
         dialog_msgbox "Installation Incomplete" \
             "SOME STEPS WERE SKIPPED after a failure (you chose 'continue').\n\n\
-The system may be INCOMPLETE — finish these manually\n\
+The system may be INCOMPLETE - finish these manually\n\
 (full list in /var/log/slackware-installer-skipped.log):\n\n\
 ${skipped_report}" || true
         ewarn "Skipped steps recorded in /var/log/slackware-installer-skipped.log"
@@ -359,11 +362,7 @@ ${skipped_report}" || true
 
     if dialog_yesno "Reboot" "Would you like to reboot now?"; then
         einfo "Rebooting..."
-        if [[ "${DRY_RUN}" != "1" ]]; then
-            reboot
-        else
-            einfo "[DRY-RUN] Would reboot now"
-        fi
+        reboot
     else
         einfo "You can reboot manually when ready."
         einfo "Log file: ${LOG_FILE}"
@@ -378,7 +377,7 @@ preflight_checks() {
         is_root || die "Must run as root"
         is_supported_arch || die "Only x86_64 machines are supported"
         is_efi || die "UEFI boot mode required"
-        ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never boot — nothing was changed."
+        ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never boot - nothing was changed."
         ensure_dns
         has_network || die "Network connectivity required"
     fi
@@ -398,7 +397,7 @@ preflight_checks() {
         elif command -v ntpd &>/dev/null; then
             try "Syncing system clock" ntpd -q -g || true
         else
-            ewarn "No NTP client found — cannot sync clock automatically"
+            ewarn "No NTP client found - cannot sync clock automatically"
         fi
 
         local _year
@@ -546,7 +545,7 @@ main() {
         chroot)
             # The phases below rewrite /etc and the boot loader of whatever / is
             if [[ "${DRY_RUN}" != "1" ]] && ! in_chroot; then
-                die "__chroot_phase is internal and must run inside the target's chroot — nothing was changed"
+                die "__chroot_phase is internal and must run inside the target's chroot - nothing was changed"
             fi
             export _IN_CHROOT=1
             config_load "${CONFIG_FILE}"

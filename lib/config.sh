@@ -171,7 +171,7 @@ config_load() {
     if [[ "${FILESYSTEM:-}" == "btrfs" && -z "${BTRFS_SUBVOLUMES+x}" ]]; then
         BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"
         export BTRFS_SUBVOLUMES
-        einfo "No btrfs subvolume layout in ${file} — using the default"
+        einfo "No btrfs subvolume layout in ${file} - using the default"
     fi
 
     einfo "Configuration loaded from ${file}"
@@ -185,7 +185,7 @@ _validate_subvolumes() {
     local -a parts
     IFS=':' read -ra parts <<< "${layout}"
     if (( ${#parts[@]} % 2 != 0 )); then
-        echo "BTRFS_SUBVOLUMES='${layout}' — must be name:mountpoint pairs"
+        echo "BTRFS_SUBVOLUMES='${layout}' - must be name:mountpoint pairs"
         return 0
     fi
 
@@ -196,7 +196,7 @@ _validate_subvolumes() {
         # the /var check below
         if [[ ! "${name}" =~ ^[A-Za-z0-9@_-][A-Za-z0-9@_.-]*$ ]] || \
            [[ ! "${mpoint}" =~ ^(/|(/[A-Za-z0-9_.-]+)+)$ || "${mpoint}/" == */./* || "${mpoint}/" == */../* ]]; then
-            echo "BTRFS_SUBVOLUMES: '${name}:${mpoint}' — bad name or mount point"
+            echo "BTRFS_SUBVOLUMES: '${name}:${mpoint}' - bad name or mount point"
         fi
         if [[ "${name}" == "@" && "${mpoint}" == "/" ]]; then root_ok=1; fi
         case "${mpoint}" in
@@ -207,7 +207,7 @@ _validate_subvolumes() {
         esac
     done
     if [[ ${root_ok} -eq 0 ]]; then
-        echo "BTRFS_SUBVOLUMES='${layout}' — the root has to be @:/"
+        echo "BTRFS_SUBVOLUMES='${layout}' - the root has to be @:/"
     fi
 }
 
@@ -260,26 +260,26 @@ validate_config() {
     # Anything but the whole disk is refused here, before the first write: a
     # preset asking for dual-boot must never end up as "wipe it all".
     if [[ "${PARTITION_SCHEME:-auto}" != "auto" ]]; then
-        errors+=("PARTITION_SCHEME='${PARTITION_SCHEME}' — only auto (the whole disk) is supported")
+        errors+=("PARTITION_SCHEME='${PARTITION_SCHEME}' - only auto (the whole disk) is supported")
     fi
 
     if [[ -n "${FILESYSTEM:-}" ]] && \
        [[ "${FILESYSTEM}" != "ext4" && "${FILESYSTEM}" != "btrfs" && "${FILESYSTEM}" != "xfs" ]]; then
-        errors+=("FILESYSTEM='${FILESYSTEM}' — must be ext4, btrfs, or xfs")
+        errors+=("FILESYSTEM='${FILESYSTEM}' - must be ext4, btrfs, or xfs")
     fi
 
     if [[ -n "${SWAP_TYPE:-}" ]] && \
        [[ "${SWAP_TYPE}" != "zram" && "${SWAP_TYPE}" != "partition" && "${SWAP_TYPE}" != "file" && "${SWAP_TYPE}" != "none" ]]; then
-        errors+=("SWAP_TYPE='${SWAP_TYPE}' — must be zram, partition, file, or none")
+        errors+=("SWAP_TYPE='${SWAP_TYPE}' - must be zram, partition, file, or none")
     fi
 
     if [[ "${PACKAGE_SET:-full}" != "full" && "${PACKAGE_SET:-full}" != "minimal" ]]; then
-        errors+=("PACKAGE_SET='${PACKAGE_SET}' — must be full or minimal (minimal is for tests)")
+        errors+=("PACKAGE_SET='${PACKAGE_SET}' - must be full or minimal (minimal is for tests)")
     fi
 
     for var in ENABLE_SNAPSHOTS ENABLE_MANGO ENABLE_NIRI LUKS_ENABLED LUKS_ALLOW_DISCARDS; do
         if [[ "${!var:-no}" != "no" && "${!var:-no}" != "yes" ]]; then
-            errors+=("${var}='${!var}' — must be yes or no")
+            errors+=("${var}='${!var}' - must be yes or no")
         fi
     done
 
@@ -300,7 +300,7 @@ validate_config() {
             errors+=("ENABLE_SNAPSHOTS=yes requires a @snapshots subvolume in BTRFS_SUBVOLUMES")
         elif [[ "${SWAP_TYPE:-}" == "file" ]]; then
             # btrfs refuses to snapshot a subvolume holding an active swap file.
-            errors+=("SWAP_TYPE=file does not work with snapshots — choose zram, a partition or none")
+            errors+=("SWAP_TYPE=file does not work with snapshots - choose zram, a partition or none")
         fi
     fi
 
@@ -322,10 +322,10 @@ validate_config() {
         fi
         # Memory pages, keys included, would land on the disk in the clear.
         if [[ "${SWAP_TYPE:-}" == "partition" ]]; then
-            errors+=("SWAP_TYPE=partition is not encrypted — with LUKS choose zram, a swap file or none")
+            errors+=("SWAP_TYPE=partition is not encrypted - with LUKS choose zram, a swap file or none")
         fi
         if ! is_dm_name "${LUKS_NAME:-cryptroot}"; then
-            errors+=("LUKS_NAME='${LUKS_NAME}' — only letters, digits, underscore and hyphen")
+            errors+=("LUKS_NAME='${LUKS_NAME}' - only letters, digits, underscore and hyphen")
         fi
     fi
 
@@ -333,37 +333,37 @@ validate_config() {
     # Hostname: RFC 1123
     if [[ -n "${HOSTNAME:-}" ]] && \
        [[ ! "${HOSTNAME}" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; then
-        errors+=("HOSTNAME='${HOSTNAME}' — invalid (RFC 1123: alphanumeric + hyphens, 1-63 chars)")
+        errors+=("HOSTNAME='${HOSTNAME}' - invalid (RFC 1123: alphanumeric + hyphens, 1-63 chars)")
     fi
 
     # The same rule useradd applies; the name also becomes a path under /home.
     if [[ -n "${USERNAME:-}" ]] && \
        [[ ! "${USERNAME}" =~ ^[a-z_][a-z0-9_-]{0,31}$ || "${USERNAME}" == "root" ]]; then
-        errors+=("USERNAME='${USERNAME}' — lowercase letters, digits, underscore and hyphen, not root")
+        errors+=("USERNAME='${USERNAME}' - lowercase letters, digits, underscore and hyphen, not root")
     fi
 
     # A colon separates /etc/passwd fields, so useradd rejects it
     if [[ "${USER_FULLNAME:-}" == *[:$'\n']* ]]; then
-        errors+=("USER_FULLNAME — cannot contain a colon or a line break")
+        errors+=("USER_FULLNAME - cannot contain a colon or a line break")
     fi
 
     if [[ -n "${LOCALE:-}" ]] && \
        [[ ! "${LOCALE}" =~ ^[a-z]{2,3}_[A-Z]{2}\.UTF-8$ ]]; then
-        errors+=("LOCALE='${LOCALE}' — must match xx_XX.UTF-8 format")
+        errors+=("LOCALE='${LOCALE}' - must match xx_XX.UTF-8 format")
     fi
 
     if [[ -n "${KEYMAP:-}" && ! "${KEYMAP}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]]; then
-        errors+=("KEYMAP='${KEYMAP}' — only letters, digits, dot, underscore and hyphen")
+        errors+=("KEYMAP='${KEYMAP}' - only letters, digits, dot, underscore and hyphen")
     fi
 
     if [[ -n "${TIMEZONE:-}" ]] && \
        [[ ! "${TIMEZONE}" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]]; then
-        errors+=("TIMEZONE='${TIMEZONE}' — must look like Europe/Warsaw")
+        errors+=("TIMEZONE='${TIMEZONE}' - must look like Europe/Warsaw")
     fi
 
     # http:// is upgraded by slackware_mirror() at runtime; anything else is fatal.
     if [[ -n "${MIRROR_URL:-}" && ! "${MIRROR_URL}" =~ ^https?://[^[:space:]]+$ ]]; then
-        errors+=("MIRROR_URL='${MIRROR_URL}' — must be an http(s):// URL")
+        errors+=("MIRROR_URL='${MIRROR_URL}' - must be an http(s):// URL")
     fi
 
     # The size is used once: by the disks phase for a partition, by the swap
@@ -381,12 +381,12 @@ validate_config() {
     # --- Block device checks (skip in DRY_RUN) ---
     if [[ "${DRY_RUN:-0}" != "1" && -n "${TARGET_DISK:-}" ]]; then
         if [[ ! -b "${TARGET_DISK}" ]]; then
-            errors+=("TARGET_DISK='${TARGET_DISK}' — block device does not exist")
+            errors+=("TARGET_DISK='${TARGET_DISK}' - block device does not exist")
         elif [[ "${PACKAGE_SET:-full}" == "full" ]]; then
             local bytes
             bytes=$(disk_size_bytes "${TARGET_DISK}")
             if [[ "${bytes}" =~ ^[0-9]+$ ]] && (( bytes < MIN_DISK_BYTES )); then
-                errors+=("TARGET_DISK='${TARGET_DISK}' — $(( bytes / 1000000000 )) GB is too small, the full package set needs $(( MIN_DISK_BYTES / 1000000000 )) GB")
+                errors+=("TARGET_DISK='${TARGET_DISK}' - $(( bytes / 1000000000 )) GB is too small, the full package set needs $(( MIN_DISK_BYTES / 1000000000 )) GB")
             fi
         fi
     fi
@@ -452,7 +452,7 @@ validate_config_gate() {
 
     if ! dialog_yesno "Fix Configuration" \
         "Open the configuration wizard to correct this?\n\nChoosing 'No' aborts the installation."; then
-        die "Aborted — configuration was not corrected"
+        die "Aborted - configuration was not corrected"
     fi
 
     run_configuration_wizard

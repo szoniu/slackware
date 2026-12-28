@@ -96,12 +96,12 @@ system_create_users() {
     if [[ -n "${ROOT_PASSWORD_HASH:-}" ]]; then
         _set_password_hash root "${ROOT_PASSWORD_HASH}"
     else
-        ewarn "ROOT_PASSWORD_HASH is empty — locking the root password"
+        ewarn "ROOT_PASSWORD_HASH is empty - locking the root password"
         ewarn "To set one later: boot a live medium, chroot in and run 'passwd'."
         try "Locking the root password" usermod -p '!' root
     fi
     if [[ "${DRY_RUN:-0}" != "1" ]] && _root_password_is_empty; then
-        die "root still has an empty password — anyone could log in as root. Aborting."
+        die "root still has an empty password - anyone could log in as root. Aborting."
     fi
 
     # Create regular user
@@ -139,9 +139,9 @@ system_create_users() {
             # With root locked and no working sudo, nobody can administer — or in the worst case even log into —
             # this machine. That is worth aborting for, not warning about.
             if [[ -z "${ROOT_PASSWORD_HASH:-}" ]]; then
-                die "Could not grant sudo to the wheel group and root has no password — the installed system would be unadministrable."
+                die "Could not grant sudo to the wheel group and root has no password - the installed system would be unadministrable."
             fi
-            ewarn "Could not grant sudo to the wheel group — ${USERNAME} will have to su to root."
+            ewarn "Could not grant sudo to the wheel group - ${USERNAME} will have to su to root."
         fi
 
         einfo "User ${USERNAME} created with groups: ${groups}"
@@ -168,7 +168,7 @@ _configure_sudo_wheel() {
     # No /etc/sudoers at all means the sudo package is not installed. Writing a drop-in then produces a file nothing will ever read, and the
     # function would report success, defeating the die() gate below it.
     if [[ ! -f "${sudoers}" ]]; then
-        eerror "${sudoers} does not exist — sudo is not installed, a drop-in would be dead weight"
+        eerror "${sudoers} does not exist - sudo is not installed, a drop-in would be dead weight"
         return 1
     fi
 
@@ -176,7 +176,7 @@ _configure_sudo_wheel() {
     # the directory in. Modern sudo writes `@includedir`, older ones `#includedir`
     # — both are live directives, not comments.
     if ! grep -Eq '^[[:space:]]*[#@]includedir[[:space:]]+/etc/sudoers\.d' "${sudoers}"; then
-        ewarn "/etc/sudoers does not include /etc/sudoers.d — falling back to editing it directly"
+        ewarn "/etc/sudoers does not include /etc/sudoers.d - falling back to editing it directly"
         sed -i 's/^# \(%wheel ALL=(ALL:ALL) ALL\)/\1/' "${sudoers}" 2>/dev/null || true
         sed -i 's/^# \(%wheel ALL=(ALL) ALL\)/\1/' "${sudoers}" 2>/dev/null || true
         if grep -Eq '^[[:space:]]*%wheel[[:space:]]+ALL=' "${sudoers}"; then
@@ -196,11 +196,11 @@ _configure_sudo_wheel() {
     if command -v visudo >/dev/null 2>&1; then
         if ! visudo -cf "${dropin}" >/dev/null 2>&1; then
             rm -f "${dropin}"
-            eerror "visudo rejected ${dropin#"${root}"} — removed it rather than risk locking sudo out"
+            eerror "visudo rejected ${dropin#"${root}"} - removed it rather than risk locking sudo out"
             return 1
         fi
     else
-        ewarn "visudo not available — ${dropin#"${root}"} written without syntax verification"
+        ewarn "visudo not available - ${dropin#"${root}"} written without syntax verification"
     fi
 
     einfo "Granted sudo to wheel (${dropin#"${root}"}, mode 0440)"
@@ -240,7 +240,7 @@ setup_periodic_trim() {
     local disk="${TARGET_DISK:-}"
 
     if [[ -z "${disk}" ]]; then
-        ewarn "No target disk known — skipping periodic TRIM setup"
+        ewarn "No target disk known - skipping periodic TRIM setup"
         return 0
     fi
 

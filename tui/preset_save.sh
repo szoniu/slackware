@@ -22,7 +22,7 @@ No = continue without saving, ESC = go back." || yn_rc=$?
         "/root/slackware-preset-$(date +%Y%m%d).conf") || return "${TUI_BACK}"
 
     if [[ -z "${file}" ]]; then
-        dialog_msgbox "Save Preset" "No path given — preset not saved."
+        dialog_msgbox "Save Preset" "No path given - preset not saved."
         return "${TUI_NEXT}"
     fi
 

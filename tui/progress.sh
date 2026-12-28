@@ -69,7 +69,7 @@ _validate_and_clean_checkpoints() {
     local cp_name
     for cp_name in "${CHECKPOINTS[@]}"; do
         if checkpoint_reached "${cp_name}" && ! checkpoint_validate "${cp_name}"; then
-            ewarn "Checkpoint '${cp_name}' failed validation — will re-run"
+            ewarn "Checkpoint '${cp_name}' failed validation - will re-run"
             checkpoint_forget "${cp_name}"
         fi
     done
@@ -95,7 +95,7 @@ screen_progress() {
         # validation and the disks phase would format the installation that was
         # supposed to be resumed.
         if [[ "${LUKS_ENABLED:-no}" == "yes" ]] && ! luks_open_for_resume; then
-            die "Could not unlock ${LUKS_PARTITION:-the encrypted partition}. Nothing was changed — run --resume again."
+            die "Could not unlock ${LUKS_PARTITION:-the encrypted partition}. Nothing was changed - run --resume again."
         fi
 
         # Mount early so checkpoint validation can inspect the target.
@@ -105,9 +105,9 @@ screen_progress() {
            [[ -n "${ROOT_PARTITION:-}" ]]; then
             if [[ -b "${ROOT_PARTITION:-}" ]]; then
                 mount_filesystems || \
-                    ewarn "Early mount of ${ROOT_PARTITION} failed — disks checkpoint will be re-validated"
+                    ewarn "Early mount of ${ROOT_PARTITION} failed - disks checkpoint will be re-validated"
             else
-                ewarn "ROOT_PARTITION '${ROOT_PARTITION:-unset}' is not a block device — skipping early mount"
+                ewarn "ROOT_PARTITION '${ROOT_PARTITION:-unset}' is not a block device - skipping early mount"
             fi
         fi
     fi
@@ -158,6 +158,12 @@ screen_progress() {
     exec 2>&4
     exec 4>&-
 
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then
+        dialog_msgbox "Dry Run Finished" \
+            "Nothing was installed and no disk was changed.\n\nWhat would have been done: ${LOG_FILE}" || true
+        return "${TUI_NEXT}"
+    fi
+
     local complete_msg=""
     complete_msg+="Slackware has been successfully installed!\n\n"
     complete_msg+="You can now reboot into your new system.\n"
@@ -177,7 +183,7 @@ _run_chroot_with_live_output() {
 
     clear 2>/dev/null || true
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
-    echo -e "\033[1;37m  Slackware TUI Installer — Installing system                    \033[0m"
+    echo -e "\033[1;37m  Slackware TUI Installer - Installing system                    \033[0m"
     echo -e "\033[1;36m══════════════════════════════════════════════════════════════════\033[0m"
     echo -e "\033[0;33m  Live output below. This may take a while.                       \033[0m"
     echo -e "\033[0;33m  Full log: ${LOG_FILE}                    \033[0m"
@@ -192,7 +198,7 @@ _run_chroot_with_live_output() {
         local esp_mount="${MOUNTPOINT}/boot/efi"
         mkdir -p "${esp_mount}"
         if ! mountpoint -q "${esp_mount}" 2>/dev/null; then
-            ewarn "ESP not mounted — re-mounting ${ESP_PARTITION} at ${esp_mount}"
+            ewarn "ESP not mounted - re-mounting ${ESP_PARTITION} at ${esp_mount}"
             try "Re-mounting ESP" mount "${ESP_PARTITION}" "${esp_mount}"
         fi
     fi

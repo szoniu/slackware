@@ -21,7 +21,7 @@ source "${LIB_DIR}/protection.sh"
 screen_wifi_config() {
     # Already online (ethernet, tethering, or a previous pass) — nothing to do.
     if has_network; then
-        einfo "Network is already up — skipping Wi-Fi configuration"
+        einfo "Network is already up - skipping Wi-Fi configuration"
         return "${TUI_NEXT}"
     fi
 
@@ -35,7 +35,7 @@ screen_wifi_config() {
         dialog_msgbox "No Network" \
             "No network connection and no Wi-Fi interface was found.\n\n\
 If this machine has a Broadcom card, the live medium may be\n\
-missing its firmware — check with:  dmesg | grep brcmfmac\n\n\
+missing its firmware - check with:  dmesg | grep brcmfmac\n\n\
 Connect a USB ethernet adapter (or USB tethering from a phone)\n\
 and go back to this screen."
         return "${TUI_BACK}"
