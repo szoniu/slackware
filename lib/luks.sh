@@ -52,6 +52,9 @@ verify_luks_discards() {
     local name="${LUKS_NAME:-cryptroot}"
     local -a problems=()
 
+    # No `grep -q` on a pipe: it stops reading at the first match, the writer dies
+    # of that and pipefail turns "found" into "not found".
+
     # 1. crypttab carries the token dracut actually parses
     if ! grep -q 'allow-discards' "${LUKS_CRYPTTAB}" 2>/dev/null; then
         problems+=("${LUKS_CRYPTTAB} has no allow-discards option")
@@ -62,7 +65,7 @@ verify_luks_discards() {
     local img
     img=$(compgen -G '/boot/initrd-*.img' | sort -V | tail -1) || true
     if [[ -n "${img}" ]] && command -v lsinitrd >/dev/null 2>&1; then
-        if ! lsinitrd "${img}" 2>/dev/null | grep -q 'etc/crypttab'; then
+        if ! lsinitrd "${img}" 2>/dev/null | grep 'etc/crypttab' >/dev/null; then
             problems+=("/etc/crypttab is missing from ${img}")
         fi
     fi
@@ -70,7 +73,7 @@ verify_luks_discards() {
     # 3. the live mapping — tells us whether discard works for the rest of THIS
     #    run (a resumed install can be running on a mapping opened without it)
     if command -v dmsetup >/dev/null 2>&1 && [[ -b "/dev/mapper/${name}" ]]; then
-        if ! dmsetup table "${name}" 2>/dev/null | grep -q 'allow_discards'; then
+        if ! dmsetup table "${name}" 2>/dev/null | grep 'allow_discards' >/dev/null; then
             problems+=("the running mapping ${name} was opened without allow-discards (a reboot fixes this)")
         fi
     fi

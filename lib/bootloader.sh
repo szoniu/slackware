@@ -4,9 +4,11 @@
 # Settings go into a drop-in of our own. Slackware's grub-mkconfig sources
 # /etc/default/grub.d/*.cfg after /etc/default/grub (patch 0003 in its grub
 # package), so the distribution's file stays untouched and upgrades cleanly.
+# One line has to go into that file as well: see _enable_cryptodisk.
 source "${LIB_DIR}/protection.sh"
 
 : "${GRUB_DROPIN:=/etc/default/grub.d/slackware-installer.cfg}"
+: "${GRUB_DEFAULTS:=/etc/default/grub}"
 : "${GRUB_CFG:=/boot/grub/grub.cfg}"
 readonly EFI_BOOTLOADER_ID="Slackware"
 
@@ -87,8 +89,21 @@ _configure_grub() {
             echo "GRUB_ENABLE_CRYPTODISK=y"
         fi
     } > "${GRUB_DROPIN}"
+    if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then _enable_cryptodisk; fi
 
     einfo "GRUB configured (${GRUB_DROPIN})"
+}
+
+# _enable_cryptodisk — Tell grub-install, too, that /boot is encrypted
+#
+# The drop-ins belong to grub-mkconfig. grub-install reads /etc/default/grub and
+# nothing else, so with the line only in the drop-in it refused to install
+# (28.12.2026, in the test machine). In the file and not in the environment,
+# because UPGRADE.TXT has the owner run grub-install again after a GRUB update.
+_enable_cryptodisk() {
+    touch "${GRUB_DEFAULTS}"
+    sed -i '/^[[:space:]]*GRUB_ENABLE_CRYPTODISK=/d' "${GRUB_DEFAULTS}"
+    printf '\n%s\n' "GRUB_ENABLE_CRYPTODISK=y" >> "${GRUB_DEFAULTS}"
 }
 
 # _efi_entry_exists <partition GUID> — does the firmware start OUR loader from

@@ -450,6 +450,14 @@ assert_not_contains "an unset LUKS_ALLOW_DISCARDS never enables discard" \
 assert_contains "…but the rest of the wiring is still written" "luks" "${unset_out}"
 
 # --- verify_luks_discards: the post-phase check the repo's doctrine asks for ---
+# A long listing: with `grep -q` lsinitrd died of SIGPIPE and pipefail made
+# "found" look like "missing" (28.12.2026, a false alarm on a good system).
+vd_out=$( LUKS_ALLOW_DISCARDS=yes LUKS_CRYPTTAB="${T}/ct"; echo "x luks,allow-discards" > "${T}/ct"
+          compgen() { echo /boot/initrd-1.img; }
+          lsinitrd() { echo "etc/crypttab"; seq 1 200000; }
+          dmsetup() { echo "allow_discards"; seq 1 200000; }
+          verify_luks_discards 2>&1 )
+assert_not_contains "a crypttab that is in the initrd is found" "missing from" "${vd_out}"
 vd_out=$(LUKS_ALLOW_DISCARDS="no" verify_luks_discards 2>&1)
 assert_eq "verification is silent when TRIM was not requested" "" "${vd_out}"
 
@@ -661,14 +669,16 @@ echo "=== GRUB: cryptodisk configured before grub-install ==="
 # runs, not on the order of lines in the source.
 _bootloader() {
     (
-        GRUB_DROPIN="${T}/grub.d/i.cfg" GRUB_CFG="${T}/grub.cfg"
+        GRUB_DROPIN="${T}/grub.d/i.cfg" GRUB_CFG="${T}/grub.cfg" GRUB_DEFAULTS="${T}/grub-defaults"
         rm -rf "${T}/grub.d"; : > "${GRUB_CFG}"
+        printf '#GRUB_ENABLE_CRYPTODISK=y\nGRUB_ENABLE_CRYPTODISK=n\nGRUB_TIMEOUT=10' > "${GRUB_DEFAULTS}"
         get_uuid() { echo "${FAKE_UUID-1234abcd}"; }
         LUKS_PARTITION=/dev/sda2 LUKS_KEYFILE_TARGET=/nonexistent
         try() {
             shift
             case "$1" in
-                grub-install)  echo "install:$(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${GRUB_DROPIN}" 2>/dev/null)" ;;
+                # The real one sources this file only and does not know the drop-ins
+                grub-install)  echo "install:$( source "${GRUB_DEFAULTS}"; if [[ "${GRUB_ENABLE_CRYPTODISK}" == y ]]; then echo 1; else echo 0; fi )" ;;
                 grub-mkconfig) echo "mkconfig" ;;
             esac >> "${T}/grub.steps"
         }
@@ -685,6 +695,7 @@ _cmdline() { ( unset GRUB_CMDLINE_LINUX; source "${T}/grub.d/i.cfg"; echo "${GRU
 FILESYSTEM=ext4 LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=no
 assert_eq "LUKS: cryptodisk is on when grub-install runs" "install:1|mkconfig" "$(_bootloader)"
 assert_eq "LUKS parameters reach the cmdline" "rd.luks.uuid=1234abcd" "$(_cmdline)"
+assert_eq "…once, the rest of the file as it was" "#GRUB_ENABLE_CRYPTODISK=y GRUB_TIMEOUT=10 GRUB_ENABLE_CRYPTODISK=y" "$(paste -sd' ' "${T}/grub-defaults" | tr -s ' ')"
 assert_eq "no UUID: stop instead of a system that cannot boot" "" "$(FAKE_UUID="" _bootloader)"
 LUKS_ENABLED=no
 assert_eq "no LUKS: no cryptodisk" "install:0|mkconfig" "$(_bootloader)"

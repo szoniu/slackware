@@ -64,7 +64,8 @@ otworz() {
         [[ ${i} -lt 120 ]] || { vm shot "${VM_DIR}/grub.png"; die "GRUB nie zapytał o hasło (zrzut: grub.png)"; }
         sleep 0.5
     done
-    vm qmp type "${1:-${HASLO_LUKS}}"; t0=$(date +%s%N); vm qmp key ret
+    # QEMU kolejkuje klawisze: przerwa, żeby zmierzyć otwieranie, a nie pisanie
+    vm qmp type "${1:-${HASLO_LUKS}}"; sleep 3; t0=$(date +%s%N); vm qmp key ret
     for i in $(seq 1 600); do
         if grep -aqE 'Slot .* opened|Invalid passphrase|out of memory|error:' "${log}"; then break; fi
         sleep 0.1
