@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# constants.sh — Global constants for the Slackware installer
+source "${LIB_DIR}/protection.sh"
+
+readonly INSTALLER_VERSION="0.1.0"
+readonly INSTALLER_NAME="Slackware TUI Installer"
+
+# Paths (use defaults, allow override from environment)
+: "${MOUNTPOINT:=/mnt/slackware}"
+# The installer's own directory on the target disk: a copy of itself, the config
+# with password hashes, checkpoints. Root only, and not under /tmp: --resume
+# believes what it finds here, so an ordinary user of an installed system must
+# not be able to put it there.
+: "${TARGET_STATE_DIR:=/var/lib/slackware-installer}"
+: "${CHROOT_INSTALLER_DIR:=${TARGET_STATE_DIR}/run}"
+: "${LOG_FILE:=/tmp/slackware-installer.log}"
+: "${SKIPPED_LOG:=/tmp/slackware-installer-skipped.log}"
+# device-mapper name for the LUKS container (/dev/mapper/<name>)
+: "${LUKS_NAME:=cryptroot}"
+# Keyfile staged by the outer process, installed into the target by lib/luks.sh
+: "${LUKS_KEYFILE_STAGE:=/tmp/slackware-installer-luks.key}"
+: "${LUKS_KEYFILE_TARGET:=/boot/luks-keyfile}"
+# CHECKPOINT_DIR is where THIS process keeps its checkpoints; the SUFFIX is
+# their place on the target disk, relative to its root. Inside the chroot the
+# two are the same path — install.sh sets that explicitly, because the outer
+# process exports its own CHECKPOINT_DIR and the chroot would inherit it.
+: "${CHECKPOINT_DIR_SUFFIX:=${TARGET_STATE_DIR}/checkpoints}"
+: "${CHECKPOINT_DIR:=/tmp/slackware-installer-checkpoints}"
+: "${CONFIG_FILE:=/tmp/slackware-installer.conf}"
+
+# bash sets HOSTNAME by itself (to the live medium's name), so "is it empty?"
+# was never true: the name on the installed disk was not read on --resume, and a
+# config without one passed validation. From here on it is an ordinary
+# configuration variable.
+unset HOSTNAME
+
+# Package server: ${MIRROR_URL}/${SLACKWARE_TREE}/ holds CHECKSUMS.md5
+readonly DEFAULT_MIRROR="https://mirrors.slackware.com/slackware"
+readonly SLACKWARE_TREE="slackware64-current"
+
+# Default btrfs layout (name:mountpoint pairs) — the filesystem screen offers it
+# and config_load falls back to it when a btrfs config never set one.
+# /var is deliberately not here: the package database lives in
+# /var/lib/pkgtools and has to be rolled back together with the system.
+readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log:@snapshots:/.snapshots"
+
+# Partition sizes (MiB)
+readonly ESP_SIZE_MIB=512
+readonly SWAP_DEFAULT_SIZE_MIB=4096
+# The full package set takes 25 GB unpacked and Slackware-HOWTO asks for almost
+# 30 GB. 40 GB (decimal, as disks are sold) is this installer's own threshold.
+readonly MIN_DISK_BYTES=40000000000
+
+# GPT partition type GUIDs (for sfdisk)
+readonly GPT_TYPE_EFI="C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
+readonly GPT_TYPE_LINUX="0FC63DAF-8483-4772-8E79-3D69D8477DE4"
+readonly GPT_TYPE_SWAP="0657FD6D-A4AB-43C4-84E5-0933C84B4F4F"
+
+# Timeouts
+readonly COUNTDOWN_DEFAULT=10
+
+# Gum (bundled TUI backend)
+: "${GUM_VERSION:=0.17.0}"
+
+# Exit codes for TUI screens
+readonly TUI_NEXT=0
+readonly TUI_BACK=1
+readonly TUI_ABORT=2
+
+# Checkpoint names
+readonly -a CHECKPOINTS=(
+    "preflight"
+    "disks"
+    "pkg_index"
+    "pkg_download"
+    "pkg_verify"
+    "pkg_install"
+    "chroot"
+    # Inner chroot checkpoints:
+    "system_config"
+    "users"
+    "fstab"
+    "initrd"
+    "bootloader"
+    "swap"
+    "services"
+    "desktop"
+    "desktop_build"
+    "snapshots"
+    "finalize"
+)
+
+# Functions the phases call that do not exist yet, with the stage of docs/plan.md
+# that brings them. The gate in install.sh refuses to touch a disk while any of
+# them is missing: a half-written installer must not wipe a disk it cannot fill.
+# A stage that adds a function changes nothing here — the gate looks at what is
+# defined, not at this list alone.
+readonly -a PLANNED_FUNCTIONS=(
+    "pkg_index:1"
+    "pkg_download:1"
+    "pkg_verify:1"
+    "pkg_install:1"
+    "system_configure:1"
+    "initrd_build:1"
+    "services_enable:1"
+    "system_finalize:1"
+    "snapshots_setup:3"
+    "desktop_install:4"
+    "desktop_build:5"
+)
+
+# What screen_user_config collects and a preset may lack. Read by
+# validate_config (required) and by the preset skip in run_wizard (which
+# stops at the password screen when any of these is empty) — one list, so the
+# skip cannot jump past something the summary then rejects.
+readonly -a ACCOUNT_VARS=(USERNAME ROOT_PASSWORD_HASH USER_PASSWORD_HASH)
+
+# Supplementary groups of the first user (all exist in Slackware's /etc/group)
+readonly DEFAULT_USER_GROUPS="wheel,audio,video,cdrom,floppy,plugdev,power,netdev,lp,scanner,input"
+
+# Accounts Slackware's /etc/passwd already has. A user named like one of them
+# would get a password on a system account: no home, no shell, no sudo.
+readonly SYSTEM_ACCOUNTS=" root bin daemon adm lp sync shutdown halt mail news uucp operator games ftp smmsp mysql rpc sshd gdm ntp icecc oprofile usbmux named nslcd sddm pulse dhcpcd apache messagebus haldaemon polkitd pop postfix dovecot dovenull proftpd nobody avahi nut pcscd colord nm-openvpn ldap openvpn vmail overflowuid "
+
+# Configuration variable names (for save/load)
+readonly -a CONFIG_VARS=(
+    TARGET_DISK
+    # Only "auto" (the whole disk) is implemented. The variable stays so that a
+    # preset from another installer of this family asking for dual-boot is
+    # REJECTED, instead of being dropped as unknown and wiping the whole disk.
+    PARTITION_SCHEME
+    FILESYSTEM
+    BTRFS_SUBVOLUMES
+    ENABLE_SNAPSHOTS
+    SWAP_TYPE
+    SWAP_SIZE_MIB
+    HOSTNAME
+    MIRROR_URL
+    TIMEZONE
+    LOCALE
+    KEYMAP
+    PACKAGE_SET
+    ENABLE_MANGO
+    ENABLE_NIRI
+    GPU_VENDOR
+    GPU_DEVICE_ID
+    GPU_DEVICE_NAME
+    HYBRID_GPU
+    IGPU_VENDOR
+    IGPU_DEVICE_NAME
+    DGPU_VENDOR
+    DGPU_DEVICE_NAME
+    ROOT_PASSWORD_HASH
+    USERNAME
+    USER_PASSWORD_HASH
+    USER_FULLNAME
+    USER_GROUPS
+    ESP_PARTITION
+    ROOT_PARTITION
+    SWAP_PARTITION
+    WINDOWS_DETECTED
+    LINUX_DETECTED
+    DETECTED_OSES_SERIALIZED
+    BLUETOOTH_DETECTED
+    FINGERPRINT_DETECTED
+    THUNDERBOLT_DETECTED
+    SENSORS_DETECTED
+    WEBCAM_DETECTED
+    LUKS_ENABLED
+    LUKS_NAME
+    LUKS_PARTITION
+    LUKS_ALLOW_DISCARDS
+)

@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# tests/test_hardware.sh — dyski, firmware, karty graficzne, inne systemy
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils hardware
+
+echo "=== Dyski: model ze spacją nie przesuwa pól (void#39, gentoo#16) ==="
+# Linie w postaci, jaką daje `lsblk -P` z util-linux 2.41.
+lsblk() {
+    [[ "$*" == *-dPno* ]] || { echo "BEZ -P: $*" >&2; return 1; }
+    cat <<'OUT'
+NAME="nvme0n1" SIZE="931.5G" MODEL="Samsung SSD 990 PRO 1TB" TRAN="nvme" TYPE="disk" RO="0"
+NAME="sda" SIZE="14.9G" MODEL="" TRAN="usb" TYPE="disk" RO="0"
+NAME="vda" SIZE="40G" MODEL="" TRAN="" TYPE="disk" RO="0"
+NAME="sdb" SIZE="1T" MODEL="WDC|WD10" TRAN="sata" TYPE="disk" RO="0"
+NAME="mmcblk0boot0" SIZE="4M" MODEL="" TRAN="" TYPE="disk" RO="1"
+NAME="sr0" SIZE="1024M" MODEL="DVD-RW" TRAN="sata" TYPE="rom" RO="0"
+NAME="loop0" SIZE="2G" MODEL="" TRAN="" TYPE="loop" RO="1"
+NAME="zram0" SIZE="8G" MODEL="" TRAN="" TYPE="disk" RO="0"
+OUT
+}
+detect_disks 2>/dev/null
+assert_eq "model w całości, transport na swoim miejscu" "nvme0n1|931.5G|Samsung SSD 990 PRO 1TB|nvme" "${AVAILABLE_DISKS[0]}"
+assert_eq "brak modelu nie przesuwa transportu" "sda|14.9G|unknown|usb" "${AVAILABLE_DISKS[1]}"
+assert_eq "dysk wirtualny bez modelu i transportu" "vda|40G|unknown|unknown" "${AVAILABLE_DISKS[2]}"
+assert_eq "kreska w modelu nie psuje listy" "sdb|1T|WDC WD10|sata" "${AVAILABLE_DISKS[3]}"
+assert_eq "bez napędów, loop, zram i dysków tylko do odczytu" "4" "${#AVAILABLE_DISKS[@]}"
+
+echo "=== Zawartość dysku do pytania o ERASE ==="
+declare -gA DETECTED_OSES=([/dev/sda2]="openSUSE Tumbleweed")
+lsblk() {
+    cat <<'OUT'
+PATH="/dev/sda" TYPE="disk" SIZE="1T" FSTYPE="" LABEL="" MOUNTPOINT=""
+PATH="/dev/sda1" TYPE="part" SIZE="512M" FSTYPE="vfat" LABEL="EFI" MOUNTPOINT="/run/media/x"
+PATH="/dev/sda2" TYPE="part" SIZE="500G" FSTYPE="btrfs" LABEL="" MOUNTPOINT=""
+PATH="/dev/sda3" TYPE="part" SIZE="400G" FSTYPE="" LABEL="" MOUNTPOINT=""
+OUT
+}
+out=$(disk_contents /dev/sda)
+assert_eq "trzy partycje, bez samego dysku" "3" "$(wc -l <<< "${out}" | tr -d ' ')"
+assert_contains "rozpoznany system z nazwy" "/dev/sda2: 500G btrfs [openSUSE Tumbleweed]" "${out}"
+# macOS i BitLocker na starszym live ISO nie mają FSTYPE; mimo to są na liście.
+assert_contains "partycja nie do odczytania też się liczy" "/dev/sda3: 400G unknown contents" "${out}"
+assert_contains "zamontowana partycja jest oznaczona" "IN USE" "${out}"
+lsblk() { echo 'PATH="/dev/sdc" TYPE="disk" SIZE="1T" FSTYPE="" LABEL="" MOUNTPOINT=""'; }
+assert_eq "czysty dysk: nic do pokazania" "" "$(disk_contents /dev/sdc)"
+lsblk() { echo 'PATH="/dev/sdc" TYPE="disk" SIZE="1T" FSTYPE="ext4" LABEL="dane" MOUNTPOINT=""'; }
+assert_contains "system plików na całym dysku" '/dev/sdc: 1T ext4 "dane"' "$(disk_contents /dev/sdc)"
+lsblk() { return 1; }
+assert_eq "błąd odczytu to nie to samo co pusty dysk" "1" "$(rc_of disk_contents /dev/sdc)"
+lsblk() { :; }
+assert_eq "pusta odpowiedź też nie" "1" "$(rc_of disk_contents /dev/sdc)"
+
+echo "=== Dysk z pliku konfiguracji ==="
+_problem() { ( OUT="$1"; lsblk() { printf '%b' "${OUT}"; }; disk_problem /dev/x ); }
+assert_eq "cały dysk" "" "$(_problem 'PATH="/dev/x" TYPE="disk" RO="0" MOUNTPOINT=""\nPATH="/dev/x1" TYPE="part" RO="0" MOUNTPOINT="/run/media/pendrive"\n')"
+assert_eq "partycja zamiast dysku" "is not a whole disk" "$(_problem 'PATH="/dev/x1" TYPE="part" RO="0" MOUNTPOINT=""\n')"
+assert_eq "tylko do odczytu" "is read-only" "$(_problem 'PATH="/dev/x" TYPE="disk" RO="1" MOUNTPOINT=""\n')"
+for m in / /run/initramfs/live /run/archiso/bootmnt /cdrom; do
+    assert_eq "nośnik działającego systemu (${m})" "holds the running live system" \
+        "$(_problem "PATH=\"/dev/x\" TYPE=\"disk\" RO=\"0\" MOUNTPOINT=\"\"\nPATH=\"/dev/x1\" TYPE=\"part\" RO=\"0\" MOUNTPOINT=\"${m}\"\n")"
+done
+assert_eq "nie da się sprawdzić" "cannot be examined" "$( lsblk() { return 1; }; disk_problem /dev/x )"
+unset -f lsblk
+
+echo "=== 32-bitowe UEFI (void#39, gentoo#11) ==="
+_efi() { ( export EFI_SYSFS="${T}/efi"; rm -rf "${EFI_SYSFS}"
+           if [[ "$1" != "bios" ]]; then mkdir -p "${EFI_SYSFS}"; fi
+           if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$1" > "${EFI_SYSFS}/fw_platform_size"; fi
+           is_efi && printf efi || printf bios
+           is_efi_32bit && echo " 32" || echo " ok" ); }
+assert_eq "64-bitowe" "efi ok" "$(_efi 64)"
+assert_eq "32-bitowe" "efi 32" "$(_efi 32)"
+assert_eq "stare jądro bez fw_platform_size" "efi ok" "$(_efi stare)"
+assert_eq "BIOS" "bios ok" "$(_efi bios)"
+
+echo "=== Karty graficzne ==="
+_gpu() { ( GPUS="$1"; lspci() { printf '%s\n' "${GPUS}"; }
+           detect_gpu >/dev/null 2>&1
+           echo "${GPU_VENDOR}/${HYBRID_GPU}/${IGPU_VENDOR}/${DGPU_VENDOR}" ); }
+INTEL="00:02.0 VGA compatible controller [0300]: Intel Corporation Raptor Lake [8086:a7a0]"
+NVIDIA="01:00.0 3D controller [0302]: NVIDIA Corporation AD107M [10de:28e0]"
+AMD_I="c1:00.0 VGA compatible controller [0300]: AMD Phoenix1 [1002:15bf]"
+AMD_D="03:00.0 VGA compatible controller [0300]: AMD Navi 33 [1002:7480]"
+QEMU="00:01.0 VGA compatible controller [0300]: Device [1234:1111] (rev 02)"
+assert_eq "Intel + NVIDIA" "nvidia/yes/intel/nvidia" "$(_gpu "${INTEL}"$'\n'"${NVIDIA}")"
+assert_eq "AMD + NVIDIA: AMD jest zintegrowana mimo wysokiej szyny" "nvidia/yes/amd/nvidia" "$(_gpu "${AMD_I}"$'\n'"${NVIDIA}")"
+assert_eq "Intel + AMD" "amd/yes/intel/amd" "$(_gpu "${INTEL}"$'\n'"${AMD_D}")"
+assert_eq "dwie AMD" "amd/yes/amd/amd" "$(_gpu "${AMD_I}"$'\n'"${AMD_D}")"
+assert_eq "jedna karta" "intel/no//" "$(_gpu "${INTEL}")"
+assert_eq "karta maszyny wirtualnej: nieznana, bez obietnicy sterownika (void#38)" "unknown/no//" "$(_gpu "${QEMU}")"
+assert_eq "brak karty" "unknown/no//" "$(_gpu "")"
+lspci() { echo "${INTEL}"; }
+( set -e; detect_gpu ) >/dev/null 2>&1 && rc=0 || rc=$?
+assert_eq "pod set -e funkcja kończy się kodem 0" "0" "${rc}"
+unset -f lspci
+AVAILABLE_DISKS=() DETECTED_OSES=() GPU_VENDOR=unknown GPU_DEVICE_NAME="Device [1234:1111]"
+assert_not_contains "podsumowanie sprzętu nie obiecuje sterownika (void#38)" "Driver" "$(get_hardware_summary)"
+
+echo "=== Inne systemy: zapis i odczyt listy ==="
+declare -gA DETECTED_OSES=([/dev/sda2]="Windows (system)" [/dev/sda5]="Dziwny|OS=1")
+serialize_detected_oses
+WINDOWS_DETECTED=0 LINUX_DETECTED=0 DETECTED_OSES=()
+deserialize_detected_oses
+assert_eq "Windows wraca" "Windows (system)" "${DETECTED_OSES[/dev/sda2]:-}"
+assert_eq "znaki | i = w nazwie nie psują zapisu" "Dziwny-OS-1" "${DETECTED_OSES[/dev/sda5]:-}"
+assert_eq "flagi odtworzone" "1 1" "${WINDOWS_DETECTED} ${LINUX_DETECTED}"
+DETECTED_OSES_SERIALIZED=""; WINDOWS_DETECTED=0; LINUX_DETECTED=0
+deserialize_detected_oses
+assert_eq "pusta lista" "0" "${#DETECTED_OSES[@]}"
+
+echo "=== Narzędzia na live ISO ==="
+mkdir -p "${T}/bin"
+_missing() { ( unset -f lsblk; PATH="${T}/bin"; hash -r; missing_live_tools ) | paste -sd' ' -; }
+FILESYSTEM=btrfs LUKS_ENABLED=yes SWAP_TYPE=zram
+out=$(PATH="${T}/bin:${PATH}" _missing)
+assert_contains "brak narzędzi btrfs zgłoszony przed dotknięciem dysku" "mkfs.btrfs" "${out}"
+assert_contains "cryptsetup, gdy włączone szyfrowanie" "cryptsetup" "${out}"
+FILESYSTEM=ext4 LUKS_ENABLED=no
+out=$(_missing)
+assert_not_contains "bez szyfrowania cryptsetup nie jest wymagany" "cryptsetup" "${out}"
+assert_not_contains "przy ext4 narzędzia btrfs też nie" "btrfs" "${out}"
+
+finish

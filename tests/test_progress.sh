@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# tests/test_progress.sh — kiedy dysk wolno partycjonować, a kiedy nigdy
+#
+# Prawdziwy screen_progress; zaślepione są kroki, które dotykają dysku. Każdy
+# zostawia ślad, więc widać, czy i w jakiej kolejności by ruszyły.
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs
+source "${TUI_DIR}/disk_select.sh"
+source "${TUI_DIR}/progress.sh"
+
+# Potrzebny jest prawdziwy plik urządzenia, bo kod sprawdza [[ -b ]]. Nic go nie
+# otwiera: montowanie i partycjonowanie są zaślepione.
+REAL_DEV=$(lsblk -dnpo NAME 2>/dev/null | head -1 || true)
+if [[ ! -b "${REAL_DEV}" ]]; then
+    echo "POMINIĘTE: brak urządzenia blokowego"; echo "PASSED (pominięte)"; exit 0
+fi
+
+# _go <tryb> <punkty> <znaleziona partycja> <root> <czy montowanie działa 0/1> <odpowiedź: tak|nie|nie+ERASE>
+_go() {
+    (
+        MODE="$1" RESUME_FOUND_PARTITION="$3" ROOT_PARTITION="$4" ESP_PARTITION=/dev/x1 TARGET_DISK=/dev/x
+        local mounts="$5" klawisz="$6" p
+        DRY_RUN=0 NON_INTERACTIVE=0 LUKS_ENABLED=no
+        rm -rf "${T}/cp" "${MOUNTPOINT}"; mkdir -p "${T}/cp" "${MOUNTPOINT}"; CHECKPOINT_DIR="${T}/cp"
+        for p in $2; do touch "${T}/cp/${p}"; done
+        : > "${T}/slad"
+        _slad() { echo "$1" >> "${T}/slad"; }
+        validate_config_gate() { :; }
+        disk_execute_plan() { _slad FORMAT; }
+        mount_filesystems() { _slad montuj; }
+        mountpoint() { [[ "${mounts}" == "1" ]] && grep -q montuj "${T}/slad"; }
+        preflight_checks() { :; }
+        run_step() { _slad "$1"; }
+        _run_chroot_with_live_output() { _slad chroot; }
+        disk_contents() { echo "/dev/x1: 1T"; }
+        dialog_infobox() { :; }
+        dialog_msgbox() { :; }
+        dialog_yesno() { [[ "${klawisz}" == tak ]]; }
+        dialog_inputbox() { [[ "${klawisz}" == *ERASE ]] && echo ERASE || echo ""; }
+        screen_progress || _slad "kod $?"
+    ) >/dev/null 2>"${T}/err" || echo "STOP" >> "${T}/slad"
+    paste -sd' ' "${T}/slad"
+}
+PKG="pkg_index pkg_download pkg_verify pkg_install"
+
+echo "=== Nowa instalacja ==="
+assert_eq "partycjonuje raz, potem reszta faz" "FORMAT montuj ${PKG} chroot" "$(_go full "" "" "" 1 tak)"
+
+echo "=== --resume nigdy nie partycjonuje ==="
+# Pierwsze "montuj" jest przed sprawdzaniem punktów, drugie w fazie disks.
+R="${REAL_DEV}"
+assert_eq "punkt disks jest" "montuj montuj ${PKG} chroot" "$(_go resume disks "${R}" "${R}" 1 tak)"
+assert_eq "punktu disks brakuje, ale dane znalezione na dysku" "montuj montuj ${PKG} chroot" "$(_go resume users "${R}" "${R}" 1 tak)"
+assert_eq "partycja nie daje się zamontować: stop" "montuj STOP" "$(_go resume "disks pkg_install users" "${R}" "${R}" 0 tak)"
+assert_contains "…z powodem" "cannot be mounted" "$(cat "${T}/err")"
+# Skasowane punkty kazałyby przejść wszystkie fazy od nowa na gotowym systemie.
+assert_eq "…i bez kasowania punktów kontrolnych" "disks,pkg_install,users" "$(command ls "${T}/cp" | paste -sd, -)"
+assert_eq "partycji nie ma (inna nazwa po restarcie): stop" "STOP" "$(_go resume disks /dev/nie-ma2 /dev/nie-ma2 1 tak)"
+assert_contains "…z powodem" "cannot be mounted" "$(cat "${T}/err")"
+assert_eq "…także bez punktu disks" "STOP" "$(_go resume users /dev/nie-ma2 /dev/nie-ma2 1 tak)"
+
+echo "=== Ponowione --install w tej samej sesji ==="
+assert_eq "wznów: bez partycjonowania" "montuj montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 tak)"
+assert_eq "wznów, a dysk się nie montuje: stop" "montuj STOP" "$(_go install disks "" "${R}" 0 tak)"
+assert_eq "przerwane przed partycjonowaniem: partycjonuje" "FORMAT montuj ${PKG} chroot" "$(_go install preflight "" "" 1 tak)"
+
+echo "=== Zacznij od nowa ==="
+assert_eq "--install: samo No nie wystarcza" "montuj STOP" "$(_go install disks "" "${R}" 1 nie)"
+assert_contains "…z powodem" "Nothing was changed" "$(cat "${T}/err")"
+assert_eq "--install: No i ERASE partycjonuje" "montuj FORMAT montuj ${PKG} chroot" "$(_go install disks "" "${R}" 1 nie+ERASE)"
+assert_eq "--resume: nawet z ERASE, od nowa tylko przez kreator" "montuj STOP" "$(_go resume disks "${R}" "${R}" 1 nie+ERASE)"
+
+echo "=== Hasło LUKS przed przekierowaniem ekranu do logu ==="
+# whiptail rysuje na stderr; pytanie zadane w trakcie faz szło do pliku.
+out=$( ( MODE=install LUKS_ENABLED=yes DRY_RUN=0 TARGET_DISK=/dev/x CHECKPOINT_DIR="${T}/pusty" MOUNTPOINT="${T}/pusty2"
+         unset _LUKS_PASSPHRASE
+         validate_config_gate() { :; }; dialog_infobox() { :; }
+         luks_prompt_passphrase() { echo "PYTANIE" >&2; return 1; }
+         screen_progress ) 2>&1 || true )
+assert_contains "pytanie trafia na ekran" "PYTANIE" "${out}"
+assert_contains "bez hasła nie zaczyna" "no passphrase was given" "${out}"
+
+echo "=== Próba na sucho nie mówi, że zainstalowała ==="
+rm -rf "${MOUNTPOINT}"   # po poprzednich próbach są tam punkty kontrolne
+out=$( ( MODE=full NON_INTERACTIVE=0 CHECKPOINT_DIR="${T}/sucho" TARGET_DISK=/dev/x FILESYSTEM=btrfs LUKS_ENABLED=no SWAP_TYPE=zram
+         validate_config_gate() { :; }; preflight_checks() { :; }; run_step() { :; }; run_chroot_phase() { :; }
+         sleep() { :; }; dialog_infobox() { :; }; dialog_msgbox() { echo "OKNO $1: $2"; }
+         screen_progress ) 2>/dev/null )
+assert_contains "mówi, że nic się nie zmieniło" "no disk was changed" "${out}"
+assert_not_contains "nie mówi o udanej instalacji" "successfully installed" "${out}"
+
+echo "=== Konfiguracja z partycjami zapisana też lokalnie ==="
+( DRY_RUN=0 ROOT_PARTITION=/dev/sda2 MOUNTPOINT="${T}/nie-ma"; _save_config_to_target ) 2>/dev/null
+assert_eq "drugie --install zna partycje" "1" "$(grep -c "^ROOT_PARTITION='/dev/sda2'" "${CONFIG_FILE}")"
+
+( DRY_RUN=0 CONFIG_FILE="${T}/moja nazwa.conf" HOSTNAME=proba; mkdir -p "${MOUNTPOINT}${TARGET_STATE_DIR}"
+  mountpoint() { return 0; }; _save_config_to_target ) 2>/dev/null
+assert_eq "przy --config z inną nazwą kopia na dysku leży tam, gdzie szuka jej --resume" "1" \
+    "$(grep -c "^HOSTNAME='proba'" "${MOUNTPOINT}${CONFIG_ON_TARGET}" || true)"
+
+echo "=== Otwarty kontener LUKS o tej samej nazwie ==="
+_open() { ( DRY_RUN=0 LUKS_ENABLED=yes LUKS_PARTITION="${REAL_DEV}" LUKS_NAME="$1"
+            eval "cryptsetup() { [[ \"\$1\" == status ]] && echo '  device:  $2'; return 0; }"
+            luks_open_for_resume ) >/dev/null 2>&1 && echo ok || echo stop; }
+DM=$(find /dev/mapper -type l -o -type b 2>/dev/null | head -1 || true)
+if [[ -b "${DM}" ]]; then
+    assert_eq "na naszej partycji: przyjęty" "ok" "$(_open "${DM##*/}" "${REAL_DEV}")"
+    assert_eq "na innym dysku: odrzucony" "stop" "$(_open "${DM##*/}" /dev/inny2)"
+else
+    echo "  POMINIĘTE: brak otwartego urządzenia dm na tej maszynie"
+fi
+
+finish

@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# tests/test_resume.sh — szukanie przerwanej instalacji i odczyt jej ustawień
+#
+# Zaślepione są polecenia (mount, lsblk, findmnt, blkid), nie funkcje instalatora.
+# void miał w kodzie osobną gałąź dla testów, która omijała montowanie, więc
+# usterka w samym montowaniu była dla nich niewidoczna (void#36).
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils resume config
+DRY_RUN=0
+
+# Udawane dyski: ${T}/dev/<partycja>/ to najwyższy poziom systemu plików, więc
+# subwolumin @ leży w ${T}/dev/<partycja>/@.
+DEV="${T}/dev"
+PARTS=""
+lsblk() { printf '%s' "${PARTS}"; }
+findmnt() { [[ -n "${MOUNTED:-}" && "${*: -1}" == "${MOUNTED%%=*}" ]] && echo "${MOUNTED#*=}"; }
+mount() {
+    local opts="$2" src="${DEV}/${3##*/}"
+    [[ "${opts}" == *ro* ]] || { echo "MONTOWANIE DO ZAPISU: $*" >> "${T}/mount.log"; return 1; }
+    [[ "${opts}" == *subvol=@* ]] && src+="/@"
+    [[ -d "${src}" ]] || return 32
+    cp -a "${src}/." "$4/"
+}
+umount() { [[ "$1" == "${T}"* ]] && find "$1" -mindepth 1 -delete; }
+export TMPDIR="${T}"
+
+# _part <nazwa> <fs> <katalog roota: "" albo /@> <konfiguracja 0/1>
+_part() {
+    local root="${DEV}/$1$3"
+    PARTS+="/dev/$1 $2"$'\n'
+    mkdir -p "${root}/etc" "${root}${CHECKPOINT_DIR_SUFFIX}"
+    touch "${root}${CHECKPOINT_DIR_SUFFIX}"/{disks,pkg_install}
+    if [[ "$4" == "1" ]]; then
+        printf "TARGET_DISK='/dev/sda'\nHOSTNAME='z-dysku'\n" > "${root}${CONFIG_ON_TARGET}"
+        chmod 644 "${root}${CONFIG_ON_TARGET}"
+    fi
+}
+_reset() { rm -rf "${DEV}" "${T}/checkpoints" "${CONFIG_FILE}"; PARTS=""; MOUNTED=""; }
+_resume() { local rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?; echo "${rc}"; }
+_cp() { command ls "${CHECKPOINT_DIR}" 2>/dev/null | paste -sd, -; }
+
+echo "=== ext4 i xfs ==="
+_reset; _part sda2 ext4 "" 1
+rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?
+assert_eq "konfiguracja i punkty: kod 0" "0" "${rc}"
+assert_eq "partycja" "/dev/sda2" "${RESUME_FOUND_PARTITION}"
+assert_eq "punkty skopiowane" "disks,pkg_install" "$(_cp)"
+assert_eq "konfiguracja tylko dla właściciela" "rw-------" "$(file_mode "${CONFIG_FILE}")"
+config_load "${CONFIG_FILE}" 2>/dev/null
+assert_eq "…i daje się wczytać" "z-dysku" "${HOSTNAME}"
+
+_reset; _part sdb1 xfs "" 0
+assert_eq "same punkty: kod 1" "1" "$(_resume)"
+_reset
+assert_eq "puste dyski: kod 2" "2" "$(_resume)"
+_reset; _part sda1 swap "" 1
+assert_eq "nieobsługiwany system plików pominięty" "2" "$(_resume)"
+_reset; PARTS="/dev/sda1 ext4"$'\n'; mkdir -p "${DEV}/sda1"; _part sda2 ext4 "" 1
+try_resume_from_disk >/dev/null 2>&1 || true
+assert_eq "szuka dalej, gdy pierwsza partycja nic nie ma" "/dev/sda2" "${RESUME_FOUND_PARTITION}"
+
+echo "=== btrfs: instalacja leży w @ (void#36) ==="
+_reset; _part nvme0n1p2 btrfs /@ 1
+assert_eq "instalacja w @ znaleziona, choć góra też się montuje" "0" "$(_resume)"
+_reset; _part nvme0n1p2 btrfs "" 1
+assert_eq "btrfs bez subwolumenów też" "0" "$(_resume)"
+# Live ISO z pulpitem samo montuje dyski, i to od najwyższego poziomu.
+_reset; _part sda2 btrfs /@ 1; MOUNTED="/dev/sda2=${DEV}/sda2"
+assert_eq "góra btrfs już zamontowana przez live ISO" "0" "$(_resume)"
+
+echo "=== Skan niczego nie zmienia ==="
+assert_false "żadnego montowania do zapisu" test -e "${T}/mount.log"
+assert_eq "żadnych katalogów po skanie" "" "$(find "${T}" -maxdepth 1 -name 'slackware-resume.*')"
+_reset; _part sda2 ext4 "" 0
+mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}/finalize"
+try_resume_from_disk >/dev/null 2>&1 || true
+assert_eq "stare punkty z /tmp nie mieszają się z tymi z dysku" "disks,pkg_install" "$(_cp)"
+
+echo "=== Dane wznowienia tylko z katalogu roota ==="
+_reset; _part sda2 ext4 "" 1
+mv "${DEV}/sda2${TARGET_STATE_DIR}" "${DEV}/sda2/podlozone"
+ln -s "../../podlozone" "${DEV}/sda2${TARGET_STATE_DIR}"
+assert_eq "dowiązanie zamiast katalogu nie jest brane" "2" "$(_resume)"
+for x in checkpoints config; do
+    _reset; _part sda2 ext4 "" 1
+    mv "${DEV}/sda2${TARGET_STATE_DIR}/${x}" "${DEV}/sda2/podlozone"
+    ln -s "../../../podlozone" "${DEV}/sda2${TARGET_STATE_DIR}/${x}"
+    assert_eq "…ani dowiązanie w środku (${x})" "2" "$(_resume)"
+done
+
+echo "=== Nazwy dysków po restarcie ==="
+# _rebase <znaleziona partycja> — konfiguracja pisana, gdy dysk był /dev/sda
+_rebase() {
+    ( RESUME_FOUND_PARTITION="$1" TARGET_DISK=/dev/sda ESP_PARTITION=/dev/sda1 SWAP_PARTITION=/dev/sda2
+      ROOT_PARTITION="${2:-/dev/sda3}" LUKS_PARTITION="${3:-}" LUKS_ENABLED="${4:-no}"
+      cryptsetup() { printf '/dev/mapper/x is active.\n  type:    LUKS1\n  device:  /dev/sdc3\n'; }
+      rebase_on_found_partition >/dev/null 2>&1 && printf 'ok ' || printf 'stop '
+      echo "${TARGET_DISK} ${ESP_PARTITION} ${SWAP_PARTITION} ${ROOT_PARTITION} ${LUKS_PARTITION}" )
+}
+assert_eq "bez zmian" "ok /dev/sda /dev/sda1 /dev/sda2 /dev/sda3 " "$(_rebase /dev/sda3)"
+assert_eq "dysk zmienił literę: wszystkie nazwy idą za znalezioną partycją" \
+    "ok /dev/sdb /dev/sdb1 /dev/sdb2 /dev/sdb3 " "$(_rebase /dev/sdb3)"
+assert_eq "NVMe" "ok /dev/nvme0n1 /dev/nvme0n1p1 /dev/nvme0n1p2 /dev/nvme0n1p3 " "$(_rebase /dev/nvme0n1p3)"
+assert_eq "szyfrowany root: dysk spod mappera, root zostaje na mapperze" \
+    "ok /dev/sdc /dev/sdc1 /dev/sdc2 /dev/mapper/cryptroot /dev/sdc3" \
+    "$(_rebase /dev/mapper/cryptroot /dev/mapper/cryptroot /dev/sda3 yes)"
+assert_contains "inny numer partycji: konfiguracja nie pasuje, stop" "stop /dev/sda " "$(_rebase /dev/sdb1)"
+assert_contains "nazwy bez numeru partycji: stop" "stop " "$(_rebase /dev/sdb /dev/sda)"
+# cryptsetup status zamkniętego mapowania kończy się kodem 4
+out=$( RESUME_FOUND_PARTITION=/dev/mapper/cryptroot LUKS_PARTITION=/dev/sda3 LUKS_ENABLED=yes
+       cryptsetup() { return 4; }; rebase_on_found_partition 2>&1; echo "nie powinno dojść" ) || true
+assert_contains "zamknięte mapowanie: powód zamiast cichego przerwania" "Config says the root is" "${out}"
+assert_contains "konfiguracja mówi o LUKS, partycja nie jest szyfrowana: stop" "stop " "$(_rebase /dev/sda3 /dev/mapper/cryptroot /dev/sda3 yes)"
+
+echo "=== Ustawienia z zainstalowanego systemu ==="
+R="${T}/root"
+_uuid_blkid() { blkid() { case "$2" in AAAA) echo /dev/sda3 ;; BBBB) echo /dev/sda1 ;; CCCC) echo /dev/sda2 ;; esac; }; }
+_uuid_blkid
+_forget() { unset HOSTNAME TIMEZONE LOCALE KEYMAP MIRROR_URL SWAP_TYPE SWAP_PARTITION FILESYSTEM BTRFS_SUBVOLUMES \
+    ROOT_PARTITION ESP_PARTITION LUKS_ENABLED LUKS_PARTITION LUKS_ALLOW_DISCARDS TARGET_DISK 2>/dev/null || true; LUKS_NAME=cryptroot; }
+_etc() { rm -rf "${R}"; mkdir -p "${R}/etc/rc.d" "${R}/etc/profile.d" "${R}/etc/slackpkg" "${R}/etc/default"; }
+
+_etc; _forget
+echo "darkstar.example.net" > "${R}/etc/HOSTNAME"
+ln -s /usr/share/zoneinfo/Europe/Warsaw "${R}/etc/localtime"
+printf '#export LANG=C\nexport LANG=pl_PL.UTF-8\nexport LC_COLLATE=C\n' > "${R}/etc/profile.d/lang.sh"
+printf '#!/bin/sh\n# loadkeys us\nif [ -x /usr/bin/loadkeys ]; then\n  /usr/bin/loadkeys pl.map\nfi\n' > "${R}/etc/rc.d/rc.keymap"
+printf '# https://a.example/slackware/slackware64-current/\nhttps://b.example/pub/slackware/slackware64-current/\n' > "${R}/etc/slackpkg/mirrors"
+printf 'ZRAM_ENABLE=1\n' > "${R}/etc/default/zram"
+_infer_all "${R}" 2>/dev/null
+# bash sam ustawia HOSTNAME na nazwę live ISO; dopóki constants.sh jej nie
+# kasował, nazwa z dysku nigdy nie była czytana (void#29).
+assert_eq "nazwa hosta z /etc/HOSTNAME, bez domeny" "darkstar" "${HOSTNAME:-}"
+assert_eq "strefa z dowiązania localtime" "Europe/Warsaw" "${TIMEZONE:-}"
+assert_eq "język z lang.sh, nie z komentarza" "pl_PL.UTF-8" "${LOCALE:-}"
+assert_eq "klawiatura z rc.keymap, nie z komentarza" "pl" "${KEYMAP:-}"
+assert_eq "serwer: jedyna odkomentowana linia" "https://b.example/pub/slackware" "${MIRROR_URL:-}"
+assert_eq "zram z /etc/default/zram" "zram" "${SWAP_TYPE:-}"
+assert_eq "bez crypttab nie ma LUKS" "" "${LUKS_ENABLED:-}"
+HOSTNAME=wybrana _infer_from_hostname "${R}"
+assert_eq "w świeżym procesie HOSTNAME jest nieustawione" "brak" \
+    "$(HOSTNAME=zlive bash -c 'source "${LIB_DIR}/constants.sh"; echo "${HOSTNAME-brak}"')"
+
+_etc; _forget
+_infer_all "${R}" 2>/dev/null
+assert_eq "pusty system: nic nie zmyślone" "||||none" \
+    "${HOSTNAME:-}|${TIMEZONE:-}|${LOCALE:-}|${KEYMAP:-}|${SWAP_TYPE:-}"
+
+_etc; _forget
+cat > "${R}/etc/fstab" <<'FSTAB'
+# <fs> <mountpoint> <type> <opts> <dump/pass>
+UUID=AAAA   /            btrfs  subvol=@,compress=zstd,noatime  0 1
+UUID=AAAA   /home        btrfs  subvol=/@home,compress=zstd     0 2
+UUID=AAAA   /.snapshots  btrfs  compress=zstd,subvol=@snapshots 0 2
+UUID=BBBB   /boot/efi    vfat   noatime 0 2
+UUID=CCCC   none         swap   sw      0 0
+FSTAB
+_infer_all "${R}" 2>/dev/null
+assert_eq "root z UUID" "/dev/sda3" "${ROOT_PARTITION}"
+assert_eq "ESP" "/dev/sda1" "${ESP_PARTITION}"
+assert_eq "układ btrfs w kolejności z fstab" "@:/:@home:/home:@snapshots:/.snapshots" "${BTRFS_SUBVOLUMES}"
+assert_eq "partycja wymiany" "partition /dev/sda2" "${SWAP_TYPE} ${SWAP_PARTITION}"
+_etc; _forget
+printf 'UUID=AAAA / btrfs compress=zstd 0 1' > "${R}/etc/fstab"
+_infer_all "${R}" 2>/dev/null
+assert_eq "btrfs bez subwolumenów: układ jawnie pusty" "[]" "[${BTRFS_SUBVOLUMES-brak}]"
+
+echo "=== crypttab ==="
+_crypttab() { _etc; _forget; printf '%b' "$1" > "${R}/etc/crypttab"; _infer_luks_from_installed "${R}" 2>/dev/null
+              echo "${LUKS_ENABLED:-nie} ${LUKS_NAME} ${LUKS_PARTITION:-} ${LUKS_ALLOW_DISCARDS:-}"; }
+assert_eq "allow-discards (dracut)" "yes cryptroot /dev/sda3 yes" "$(_crypttab 'cryptroot UUID=AAAA /k luks,allow-discards\n')"
+assert_eq "discard (rc.luks, systemd)" "yes cryptroot /dev/sda2 yes" "$(_crypttab 'cryptroot /dev/sda2 none luks,discard\n')"
+assert_eq "tabulatory, bez końca linii" "yes cryptroot /dev/sda2 yes" "$(_crypttab '# opis\ncryptroot\t/dev/sda2\tnone\tluks,allow-discards')"
+assert_eq "nodiscard to nie discard" "yes cryptroot /dev/sda2 no" "$(_crypttab 'cryptroot /dev/sda2 none luks,nodiscard\n')"
+assert_eq "nazwa ze znakami powłoki odrzucona" "nie cryptroot  " "$(_crypttab "x';id;' /dev/sda2 none luks\n")"
+
+echo "=== infer_config_from_partition w całości ==="
+_reset; _forget
+R="${DEV}/dm-root/@"; mkdir -p "${R}/etc"
+printf 'UUID=ZZZZ / btrfs subvol=@ 0 1\nUUID=BBBB /boot/efi vfat x 0 2\n' > "${R}/etc/fstab"
+printf 'cryptroot UUID=AAAA /k luks\n' > "${R}/etc/crypttab"
+assert_true "dane wystarczają" infer_config_from_partition /dev/mapper/dm-root btrfs
+assert_eq "root zostaje na mapperze" "/dev/mapper/dm-root" "${ROOT_PARTITION}"
+assert_eq "dysk liczony od partycji pod LUKS, nie od mappera" "/dev/sda" "${TARGET_DISK}"
+_reset; _forget; mkdir -p "${DEV}/sda3/etc"
+assert_false "bez fstab nie wystarczają (brak ESP)" infer_config_from_partition /dev/sda3 ext4
+
+echo "=== partition_to_disk ==="
+for p in "/dev/sda2 /dev/sda" "/dev/nvme0n1p3 /dev/nvme0n1" "/dev/mmcblk0p1 /dev/mmcblk0" \
+         "/dev/vda1 /dev/vda" "/dev/nvme0n1 /dev/nvme0n1" "/dev/loop0p2 /dev/loop0"; do
+    assert_eq "${p% *}" "${p#* }" "$(partition_to_disk "${p% *}")"
+done
+
+finish

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# tests/test_checkpoint.sh — punkty kontrolne: zapis, sprawdzanie, przenosiny
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils
+source "${TUI_DIR}/progress.sh"
+
+TARGET="${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"
+WORK="${T}/checkpoints"
+_has() { [[ -f "$1/$2" ]] && echo jest || echo brak; }
+_reset() { rm -rf "${WORK}" "${MOUNTPOINT}"; CHECKPOINT_DIR="${WORK}"; mkdir -p "${MOUNTPOINT}"; }
+_installed() { mkdir -p "${MOUNTPOINT}/var/lib/pkgtools/packages" "${MOUNTPOINT}/bin"; install -m755 /dev/null "${MOUNTPOINT}/bin/bash"; }
+
+echo "=== Zapis i odczyt ==="
+_reset
+checkpoint_set "users" 2>/dev/null
+assert_true "ustawiony punkt jest osiągnięty" checkpoint_reached "users"
+assert_false "nieustawiony nie" checkpoint_reached "fstab"
+assert_eq "lista do okna" '  - users\n' "$(completed_checkpoints)"
+
+echo "=== Sprawdzanie po awarii ==="
+assert_false "preflight zawsze od nowa" checkpoint_validate preflight
+assert_false "disks bez zamontowanego dysku jest nieważny" checkpoint_validate disks
+assert_false "pkg_install bez bazy pakietów jest nieważny" checkpoint_validate pkg_install
+_installed
+assert_true "pkg_install z bazą pakietów i bashem jest ważny" checkpoint_validate pkg_install
+assert_false "podpisy sprawdzone przed awarią nie liczą się, gdy instalacja pakietów nie skończona" \
+    checkpoint_validate pkg_verify
+checkpoint_set "pkg_install" 2>/dev/null
+assert_true "…a po skończonej instalacji pakietów już tak" checkpoint_validate pkg_verify
+assert_false "chroot bez końcowego punktu na dysku jest nieważny" checkpoint_validate chroot
+mkdir -p "${TARGET}"; touch "${TARGET}/finalize"
+assert_true "chroot z końcowym punktem jest ważny" checkpoint_validate chroot
+
+echo "=== Unieważniony punkt nie wraca z dysku (void#36, gentoo#12) ==="
+# Stan po awarii: na dysku komplet, w /tmp kopia przyniesiona przez --resume.
+_reset
+mkdir -p "${WORK}" "${TARGET}"
+touch "${WORK}"/{pkg_install,users} "${TARGET}"/{pkg_install,users}
+_validate_and_clean_checkpoints >/dev/null 2>&1
+assert_eq "pkg_install zniknął z kopii roboczej" "brak" "$(_has "${WORK}" pkg_install)"
+assert_eq "…i z dysku" "brak" "$(_has "${TARGET}" pkg_install)"
+checkpoint_migrate_to_target
+assert_false "po przenosinach na dysk faza dalej jest do zrobienia" checkpoint_reached pkg_install
+assert_true "ważny punkt przetrwał" checkpoint_reached users
+
+# Drugi wariant: unieważnienie, zanim dysk został zamontowany.
+_reset
+mkdir -p "${WORK}"; touch "${WORK}"/{pkg_install,users}
+_validate_and_clean_checkpoints >/dev/null 2>&1
+mkdir -p "${TARGET}"; touch "${TARGET}"/{pkg_install,users}
+checkpoint_migrate_to_target
+assert_false "punkt z dysku montowanego później też nie wraca" checkpoint_reached pkg_install
+
+echo "=== Przenosiny na dysk ==="
+_reset
+checkpoint_set "disks" 2>/dev/null
+echo "opis" > "${WORK}/users"
+checkpoint_migrate_to_target
+assert_eq "CHECKPOINT_DIR wskazuje dysk" "${TARGET}" "${CHECKPOINT_DIR}"
+assert_true "punkt przeniesiony" checkpoint_reached disks
+assert_eq "z treścią" "opis" "$(cat "${TARGET}/users")"
+assert_false "katalog roboczy usunięty" test -e "${WORK}"
+checkpoint_migrate_to_target
+assert_true "drugie wywołanie niczego nie kasuje" checkpoint_reached disks
+
+echo "=== Zacznij od nowa czyści oba miejsca ==="
+_reset
+mkdir -p "${TARGET}"; touch "${TARGET}/users"
+checkpoint_set "users" 2>/dev/null
+checkpoint_clear 2>/dev/null
+assert_eq "dysk wyczyszczony" "brak" "$(_has "${TARGET}" users)"
+assert_false "kopia robocza też" checkpoint_reached users
+
+finish

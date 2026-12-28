@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# tests/test_system.sh — konta, sudo, fstab, TRIM, wymiana, DNS w systemie docelowym
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+load_libs constants logging utils config disk network system swap luks chroot
+DRY_RUN=0
+
+echo "=== Konto root nigdy nie zostaje z pustym hasłem ==="
+# Pakiet etc instaluje /etc/shadow z linią "root::9804:0:::::".
+_root() {
+    ( ROOT_PASSWORD_HASH="$1"; unset USERNAME
+      SHADOW_FILE="${T}/shadow"; echo 'root::9804:0:::::' > "${SHADOW_FILE}"
+      _set_password_hash() { [[ "${BREAK:-0}" == 0 ]] && sed -i "s|^root::|root:$2:|" "${SHADOW_FILE}"; return 0; }
+      usermod() { [[ "${BREAK:-0}" == 0 ]] && sed -i "s|^root::|root:$2:|" "${SHADOW_FILE}"; return 0; }
+      system_create_users ) >/dev/null 2>&1 && echo "ok $(cat "${T}/shadow")" || echo "stop"
+}
+assert_eq "hash ustawiony" 'ok root:$6$x$y:9804:0:::::' "$(_root '$6$x$y')"
+assert_eq "bez hasha konto jest zamknięte" 'ok root:!:9804:0:::::' "$(_root '')"
+assert_eq "pominięty krok ustawiania hasła zatrzymuje instalację" "stop" "$(BREAK=1 _root '$6$x$y')"
+
+echo "=== sudo dla grupy wheel ==="
+_sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"
+          SUDO_ROOT="${T}/s" _configure_sudo_wheel >/dev/null 2>&1 && echo ok || echo stop; }
+D="${T}/s/etc/sudoers.d/10-wheel"
+assert_eq "plik dodatkowy przy @includedir" "ok" "$(_sudo '@includedir /etc/sudoers.d\n')"
+assert_eq "treść" "%wheel ALL=(ALL:ALL) ALL" "$(cat "${D}")"
+assert_eq "prawa 0440" "r--r-----" "$(file_mode "${D}")"
+assert_eq "stary zapis #includedir" "ok" "$(_sudo '#includedir /etc/sudoers.d\n')"
+assert_eq "bez includedir: odkomentowana linia" "ok" "$(_sudo '# %wheel ALL=(ALL:ALL) ALL\n')"
+assert_eq "nic nie pasuje: błąd, a nie cisza" "stop" "$(_sudo 'root ALL=(ALL) ALL\n')"
+assert_eq "brak sudoers: błąd" "stop" "$(_sudo '')"
+
+echo "=== fstab ==="
+get_uuid() { echo "U-${1##*/}"; }
+_fstab() { ( export FSTAB_ROOT="${T}/f"; mkdir -p "${FSTAB_ROOT}/etc"
+             ROOT_PARTITION=/dev/sda3 ESP_PARTITION=/dev/sda1 SWAP_PARTITION=/dev/sda2
+             generate_fstab >/dev/null 2>&1; awk '!/^#/ {print $1, $2, $3, $4}' "${FSTAB_ROOT}/etc/fstab" ); }
+out=$(FILESYSTEM=btrfs BTRFS_SUBVOLUMES="@:/:@home:/home" SWAP_TYPE=partition _fstab)
+assert_contains "root na @" "UUID=U-sda3 / btrfs subvol=@,compress=zstd,noatime,defaults" "${out}"
+assert_contains "@home" "UUID=U-sda3 /home btrfs subvol=@home," "${out}"
+assert_contains "ESP" "UUID=U-sda1 /boot/efi vfat" "${out}"
+assert_contains "partycja wymiany" "UUID=U-sda2 none swap" "${out}"
+assert_not_contains "bez tmpfs na /tmp: budowanie pakietów się w nim nie zmieści" "tmpfs" "${out}"
+out=$(FILESYSTEM=btrfs BTRFS_SUBVOLUMES="" SWAP_TYPE=zram _fstab)
+assert_contains "btrfs bez subwolumenów: root bez subvol=" "/ btrfs compress=zstd,noatime,defaults" "${out}"
+assert_not_contains "stara partycja wymiany nie wchodzi przy zram" "swap" "${out}"
+unset -f get_uuid
+
+echo "=== Partycja wymiany nie jest formatowana drugi raz (void#42) ==="
+BIN="${T}/bin"; mkdir -p "${BIN}"
+for c in mkswap swapon; do
+    printf '#!/bin/sh\necho "%s $*" >> "%s/swap.log"\n' "${c}" "${T}" > "${BIN}/${c}"; chmod +x "${BIN}/${c}"
+done
+_swap() {   # <aktywna 0/1> <sygnatura> → polecenia
+    ( export PATH="${BIN}:${PATH}" PROC_SWAPS="${T}/swaps" ZRAM_ROOT="${T}/z"
+      : > "${T}/swap.log"
+      echo "Filename Type Size Used Priority" > "${PROC_SWAPS}"
+      [[ "$1" == 1 ]] && echo "/dev/vda2 partition 1048572 0 -2" >> "${PROC_SWAPS}"
+      eval "blkid() { echo '$2'; }"
+      SWAP_TYPE=partition SWAP_PARTITION=/dev/vda2
+      swap_setup >/dev/null 2>&1
+      paste -sd'|' "${T}/swap.log" )
+}
+assert_eq "aktywna: nic do zrobienia" "" "$(_swap 1 swap)"
+assert_eq "sformatowana, nieaktywna: tylko swapon" "swapon /dev/vda2" "$(_swap 0 swap)"
+assert_eq "bez sygnatury: format i swapon" "mkswap -L swap /dev/vda2|swapon /dev/vda2" "$(_swap 0 '')"
+
+echo "=== zram według /etc/default/zram ==="
+_zram() { mkdir -p "${T}/z/etc/default"; printf '%b' "$2" > "${T}/z/etc/default/zram"
+          ( ZRAM_ROOT="${T}/z" SWAP_TYPE="$1" swap_setup >/dev/null 2>&1 )
+          ( . "${T}/z/etc/default/zram"; echo "${ZRAM_ENABLE} $(grep -c ZRAM_ENABLE "${T}/z/etc/default/zram")" ); }
+assert_eq "zram wybrany" "1 1" "$(_zram zram 'ZRAM_ENABLE=0\nX=1\n')"
+assert_eq "inny wybór wyłącza zram, który Slackware ma włączony" "0 1" "$(_zram none 'ZRAM_ENABLE=1\nX=1\n')"
+assert_eq "linia w komentarzu" "1 1" "$(_zram zram '#ZRAM_ENABLE=0\n')"
+assert_eq "plik bez tej linii" "0 1" "$(_zram none 'X=1\n')"
+
+echo "=== Cotygodniowy TRIM ==="
+_trim() { ( export TRIM_ROOT="${T}/t"; rm -rf "${TRIM_ROOT}"; mkdir -p "${TRIM_ROOT}/sys/block/sda/queue"
+            echo "$1" > "${TRIM_ROOT}/sys/block/sda/queue/rotational"
+            TARGET_DISK=/dev/sda setup_periodic_trim 2>&1 ); }
+_trim 0 >/dev/null
+assert_true "SSD: skrypt jest wykonywalny" test -x "${T}/t/etc/cron.weekly/fstrim"
+assert_true "…i poprawny dla sh" sh -n "${T}/t/etc/cron.weekly/fstrim"
+_trim 1 >/dev/null
+assert_false "dysk obrotowy: nic" test -e "${T}/t/etc/cron.weekly/fstrim"
+assert_contains "LUKS bez zgody na discard: ostrzeżenie" "will NOT trim" "$(LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=no _trim 0)"
+assert_not_contains "LUKS ze zgodą: bez ostrzeżenia" "will NOT trim" "$(LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=yes _trim 0)"
+
+echo "=== resolv.conf z live ISO nie zostaje w systemie ==="
+_dns() { rm -rf "${MOUNTPOINT}"; mkdir -p "${MOUNTPOINT}/etc/rc.d"; echo "nameserver 192.0.2.1" > "${MOUNTPOINT}/etc/resolv.conf"
+         install -m "$1" /dev/null "${MOUNTPOINT}/etc/rc.d/rc.networkmanager"
+         ( DRY_RUN="${2:-0}"; drop_dns_info ) >/dev/null 2>&1
+         [[ -f "${MOUNTPOINT}/etc/resolv.conf" ]] && echo zostaje || echo usunięty; }
+assert_eq "NetworkManager włączony: usunięty" "usunięty" "$(_dns 755)"
+assert_eq "NetworkManager wyłączony: zostaje, bo nic by go nie odtworzyło" "zostaje" "$(_dns 644)"
+assert_eq "próba na sucho nie rusza pliku" "zostaje" "$(_dns 755 1)"
+
+finish

@@ -1,0 +1,913 @@
+#!/usr/bin/env bash
+# dialog.sh — Dialog/whiptail wrapper, navigation stack, wizard runner
+source "${LIB_DIR}/protection.sh"
+
+# --- Gum bundled backend ---
+
+_GUM_DIR=""
+
+# _extract_bundled_gum — unpack data/gum.tar.gz into a fresh private directory
+#
+# A fixed path under /tmp would let anyone on the live system put their own
+# "gum" there first and have root run it.
+_extract_bundled_gum() {
+    local tarball="${DATA_DIR}/gum.tar.gz"
+    [[ -f "${tarball}" ]] || return 1
+
+    _GUM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-gum.XXXXXX") || return 1
+    if tar xzf "${tarball}" -C "${_GUM_DIR}" --strip-components=1 \
+           "gum_${GUM_VERSION}_Linux_x86_64/gum" 2>/dev/null && \
+       "${_GUM_DIR}/gum" --version &>/dev/null; then
+        return 0
+    fi
+    remove_bundled_gum
+    return 1
+}
+
+# remove_bundled_gum — called from the exit trap. Only ever deletes the directory
+# made above; it is not configurable for that reason.
+remove_bundled_gum() {
+    if [[ -n "${_GUM_DIR}" ]]; then
+        rm -rf "${_GUM_DIR}"
+        _GUM_DIR=""
+    fi
+}
+
+# Try to enable gum backend. Returns 0 if gum is available, 1 otherwise.
+_try_gum_backend() {
+    # Opt-out via env
+    if [[ "${GUM_BACKEND:-}" == "0" ]]; then
+        return 1
+    fi
+
+    # System gum, or one unpacked earlier in this run
+    if command -v gum &>/dev/null; then
+        return 0
+    fi
+
+    _extract_bundled_gum || return 1
+    export PATH="${_GUM_DIR}:${PATH}"
+    return 0
+}
+
+# Set gum theme env vars to match existing dialogrc dark theme
+_setup_gum_theme() {
+    # Tell termenv we have a dark background — prevents OSC 11 terminal queries
+    # that cause phantom input in gum's bubbletea (auto-selecting menus, garbage in inputs)
+    export COLORFGBG="15;0"
+
+    # Disable terminal echo for the entire gum session.
+    # gum (bubbletea/termenv) sends OSC 11 and CPR queries to the terminal.
+    # When gum choose has piped stdin, termenv can't read the OSC 11 response
+    # (it arrives on /dev/tty, not the pipe). The response stays in /dev/tty buffer
+    # and is: (1) echoed on screen as garbage, (2) read by bubbletea as phantom input.
+    # With echo off, responses are never displayed. _gum_drain_tty removes them
+    # from the input buffer before each interactive gum command.
+    # gum handles its own raw mode internally; echo is restored by cleanup or on exit.
+    stty -echo </dev/tty 2>/dev/null || true
+    _GUM_ECHO_OFF=1
+
+    # Accent: cyan (6), text: white (7), bg: default terminal
+    export GUM_CHOOSE_CURSOR_FOREGROUND="6"
+    export GUM_CHOOSE_HEADER_FOREGROUND="6"
+    export GUM_CHOOSE_SELECTED_FOREGROUND="0"
+    export GUM_CHOOSE_SELECTED_BACKGROUND="6"
+    export GUM_CHOOSE_UNSELECTED_FOREGROUND="7"
+    export GUM_CONFIRM_SELECTED_FOREGROUND="0"
+    export GUM_CONFIRM_SELECTED_BACKGROUND="6"
+    export GUM_CONFIRM_UNSELECTED_FOREGROUND="7"
+    export GUM_INPUT_CURSOR_FOREGROUND="6"
+    export GUM_INPUT_PROMPT_FOREGROUND="6"
+    export GUM_INPUT_WIDTH="60"
+}
+
+# Detect dialog backend
+_detect_dialog_backend() {
+    if _try_gum_backend; then
+        DIALOG_CMD="gum"
+    elif command -v dialog &>/dev/null; then
+        DIALOG_CMD="dialog"
+    elif command -v whiptail &>/dev/null; then
+        DIALOG_CMD="whiptail"
+    else
+        die "Neither gum, dialog, nor whiptail found. Install one of them."
+    fi
+    export DIALOG_CMD
+}
+
+# Dialog dimensions
+readonly DIALOG_HEIGHT=22
+readonly DIALOG_WIDTH=76
+readonly DIALOG_LIST_HEIGHT=14
+
+# Initialize dialog backend
+init_dialog() {
+    _detect_dialog_backend
+    einfo "Using dialog backend: ${DIALOG_CMD}"
+
+    case "${DIALOG_CMD}" in
+        gum)
+            _setup_gum_theme
+            ;;
+        dialog)
+            local rc_file="${DATA_DIR}/dialogrc"
+            if [[ -f "${rc_file}" ]]; then
+                export DIALOGRC="${rc_file}"
+            fi
+            ;;
+    esac
+}
+
+# --- Gum helpers ---
+
+# Drain pending terminal responses (OSC 11, CPR) from /dev/tty input buffer.
+# gum's termenv/bubbletea query the terminal; when stdin is piped (gum choose),
+# responses land on /dev/tty and are read by bubbletea as phantom keystrokes.
+# _gum_time_ms — Current time in milliseconds (for phantom ESC detection)
+# Uses EPOCHREALTIME (bash 5.0+) for sub-second precision; falls back to SECONDS.
+# Phantom ESC arrives in <50ms, real user ESC takes >200ms — 150ms threshold.
+_gum_time_ms() {
+    if [[ -n "${EPOCHREALTIME:-}" ]]; then
+        # EPOCHREALTIME uses locale decimal separator (dot or comma)
+        local _rt="${EPOCHREALTIME//,/.}"
+        local _s="${_rt%%.*}"
+        local _f="${_rt#*.}"
+        _f="${_f:0:3}"
+        while [[ ${#_f} -lt 3 ]]; do _f+="0"; done
+        echo "$(( _s * 1000 + 10#${_f} ))"
+    else
+        echo "$(( SECONDS * 1000 ))"
+    fi
+}
+
+# Phantom ESC threshold in milliseconds (150ms: phantom <50ms, real user >200ms)
+_GUM_PHANTOM_ESC_MS=150
+
+# With echo off (set in _setup_gum_theme), responses don't display on screen,
+# but they still sit in the input buffer — this function removes them.
+_gum_drain_tty() {
+    # Flush pending terminal responses (CPR, OSC 11) from /dev/tty input buffer.
+    # gum/bubbletea sends cursor position queries; responses linger in the buffer
+    # and get picked up by the next gum command as phantom keystrokes/pre-fill text.
+    # Two rounds: responses may arrive with variable latency (especially after
+    # complex gum commands like checklist with many items).
+    local _round
+    for _round in 1 2; do
+        sleep 0.15
+        dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
+    done
+    while read -t 0.1 -rsn 1 _ </dev/tty 2>/dev/null; do :; done
+}
+
+# Backtitle bar at top of screen — matches dialog's backtitle
+_gum_backtitle() {
+    gum style --foreground 6 --bold --width "${DIALOG_WIDTH}" \
+        "${INSTALLER_NAME} v${INSTALLER_VERSION}"
+    echo ""
+}
+
+# Styled box with rounded border and cyan header — matches dialogrc theme
+_gum_style_box() {
+    local title="$1" text="$2"
+    local body
+    body=$(echo -e "${text}")
+    local content
+    content=$(printf '%s\n\n%s' "$(gum style --bold --foreground 6 "${title}")" "${body}")
+    gum style --border normal --border-foreground 6 \
+        --padding "1 2" --width "${DIALOG_WIDTH}" \
+        "${content}"
+}
+
+# --- Primitives ---
+
+# dialog_infobox — Display a message without waiting for input (returns immediately)
+dialog_infobox() {
+    local title="$1" text="$2"
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle
+        _gum_style_box "${title}" "${text}"
+        return 0
+    fi
+    "${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+        --title "${title}" \
+        --infobox "${text}" \
+        "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}"
+}
+
+# dialog_msgbox — Display a message box
+dialog_msgbox() {
+    local title="$1" text="$2"
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle
+        _gum_style_box "${title}" "${text}"
+        echo ""
+        gum style --foreground 8 --italic "  Press any key to continue (ESC to go back)..."
+        _gum_drain_tty
+        # Read keypress, filtering out terminal escape responses (OSC 11, CPR)
+        while true; do
+            local _key=""
+            read -rsn1 _key </dev/tty
+            if [[ "${_key}" == $'\e' ]]; then
+                # Check if more bytes follow (= escape sequence, not standalone ESC)
+                local _seq=""
+                read -rsn20 -t 0.05 _seq </dev/tty 2>/dev/null || true
+                if [[ -z "${_seq}" ]]; then
+                    # Standalone ESC — user pressed ESC
+                    return 1
+                fi
+                # Terminal response (e.g. ]11;rgb:... or [3;1R) — ignore, retry
+                continue
+            fi
+            # Regular key — continue
+            return 0
+        done
+    fi
+    "${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+        --title "${title}" \
+        --msgbox "${text}" \
+        "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}"
+}
+
+# dialog_yesno — Ask yes/no question. Returns 0=yes, 1=no
+#
+# An optional third argument "defaultno" parks the selection on No. It exists
+# for questions where declining is the safe answer — a security trade-off, a
+# destructive step — so that hitting Enter cannot silently turn something on.
+dialog_yesno() {
+    local title="$1" text="$2" default="${3:-}"
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        local _gum_rc=0 _gum_attempt _choice
+        for _gum_attempt in 1 2 3; do
+            printf '\033[H\033[2J' >/dev/tty
+            _gum_backtitle
+            _gum_style_box "${title}" "${text}"
+            echo ""
+            _gum_drain_tty
+            local _t0; _t0=$(_gum_time_ms)
+            _gum_rc=0
+            local _gum_order='Yes\nNo\n'
+            if [[ "${default}" == "defaultno" ]]; then
+                _gum_order='No\nYes\n'
+            fi
+            _choice=$(printf '%b' "${_gum_order}" | gum choose \
+                --cursor "> " --cursor.foreground 6 \
+                --selected.foreground 0 --selected.background 6 \
+                --no-show-help \
+                ) || _gum_rc=$?
+            if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} && ${_gum_attempt} -lt 3 ]]; then
+                # Exited in <=1s — likely phantom ESC from terminal response
+                continue
+            fi
+            break
+        done
+        if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} ]]; then
+            # All retries exhausted by phantom ESC — fallback to plain prompt
+            _gum_drain_tty
+            stty echo </dev/tty 2>/dev/null || true
+            local _key=""
+            while true; do
+                if [[ "${default}" == "defaultno" ]]; then
+                    printf '  [y]es / [N]o: ' >/dev/tty
+                else
+                    printf '  [Y]es / [N]o: ' >/dev/tty
+                fi
+                read -rsn1 _key </dev/tty
+                echo "" >/dev/tty
+                case "${_key}" in
+                    [Yy]) stty -echo </dev/tty 2>/dev/null || true; return 0 ;;
+                    [Nn]|$'\e'|"") stty -echo </dev/tty 2>/dev/null || true; return 1 ;;
+                esac
+            done
+        fi
+        # ESC/Ctrl+C/abort → return 128 (distinguishable from No=1)
+        [[ ${_gum_rc} -ne 0 ]] && return 128
+        # Yes=0, No=1
+        [[ "${_choice}" == "Yes" ]] && return 0 || return 1
+    fi
+    local -a yesno_args=(
+        --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}"
+        --title "${title}"
+    )
+    # dialog and whiptail both understand --defaultno; it has to precede
+    # --yesno, which consumes the rest of the line.
+    if [[ "${default}" == "defaultno" ]]; then
+        yesno_args+=(--defaultno)
+    fi
+    yesno_args+=(--yesno "${text}" "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}")
+
+    "${DIALOG_CMD}" "${yesno_args[@]}"
+}
+
+# dialog_inputbox — Get text input. Prints result to stdout.
+dialog_inputbox() {
+    local title="$1" text="$2" default="${3:-}"
+    local result
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle >/dev/tty
+        _gum_style_box "${title}" "${text}" >/dev/tty
+        echo "" >/dev/tty
+        local _gum_rc=0 _gum_attempt
+        for _gum_attempt in 1 2 3; do
+            _gum_drain_tty
+            local _t0; _t0=$(_gum_time_ms)
+            _gum_rc=0
+            result=$(gum input --value "${default}" --width 60 \
+                --prompt.foreground 6 --cursor.foreground 6 \
+                </dev/tty) || _gum_rc=$?
+            if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} && ${_gum_attempt} -lt 3 ]]; then
+                # Phantom ESC from terminal response — drain and retry
+                continue
+            fi
+            break
+        done
+        if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} ]]; then
+            # All retries exhausted by phantom ESC — fallback to plain read
+            _gum_drain_tty
+            stty echo </dev/tty 2>/dev/null || true
+            if [[ -n "${default}" ]]; then
+                printf '  [%s]: ' "${default}" >/dev/tty
+            else
+                printf '  > ' >/dev/tty
+            fi
+            IFS= read -r result </dev/tty || true
+            [[ -z "${result}" ]] && result="${default}"
+            stty -echo </dev/tty 2>/dev/null || true
+        elif [[ ${_gum_rc} -ne 0 ]]; then
+            return ${_gum_rc}
+        fi
+        echo "${result}"
+        return 0
+    elif [[ "${DIALOG_CMD}" == "dialog" ]]; then
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --inputbox "${text}" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${default}" \
+            2>&1 >/dev/tty) || return $?
+    else
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --inputbox "${text}" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${default}" \
+            3>&1 1>&2 2>&3) || return $?
+    fi
+    echo "${result}"
+}
+
+# dialog_passwordbox — Get password input
+dialog_passwordbox() {
+    local title="$1" text="$2"
+    local result
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle >/dev/tty
+        _gum_style_box "${title}" "${text}" >/dev/tty
+        echo "" >/dev/tty
+        local _gum_rc=0 _gum_attempt
+        for _gum_attempt in 1 2 3; do
+            _gum_drain_tty
+            local _t0; _t0=$(_gum_time_ms)
+            _gum_rc=0
+            result=$(gum input --password --width 60 \
+                --prompt.foreground 6 --cursor.foreground 6 \
+                </dev/tty) || _gum_rc=$?
+            if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} && ${_gum_attempt} -lt 3 ]]; then
+                # Phantom ESC from terminal response — drain and retry
+                continue
+            fi
+            break
+        done
+        if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} ]]; then
+            # All retries exhausted by phantom ESC — fallback to plain read
+            _gum_drain_tty
+            printf '  Password: ' >/dev/tty
+            IFS= read -rs result </dev/tty || true
+            echo "" >/dev/tty
+        elif [[ ${_gum_rc} -ne 0 ]]; then
+            return ${_gum_rc}
+        fi
+        echo "${result}"
+        return 0
+    elif [[ "${DIALOG_CMD}" == "dialog" ]]; then
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --insecure --passwordbox "${text}" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" \
+            2>&1 >/dev/tty) || return $?
+    else
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --passwordbox "${text}" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" \
+            3>&1 1>&2 2>&3) || return $?
+    fi
+    echo "${result}"
+}
+
+# dialog_menu — Display a menu. Prints selected tag to stdout.
+# Usage: dialog_menu "title" "tag1" "desc1" "tag2" "desc2" ...
+dialog_menu() {
+    local title="$1"
+    shift
+    local -a items=("$@")
+    local result
+
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle >/dev/tty
+        # Build display lines "tag — desc" and parallel tag array
+        local -a gum_tags=() gum_lines=()
+        local i
+        for (( i=0; i<${#items[@]}; i+=2 )); do
+            gum_tags+=("${items[i]}")
+            gum_lines+=("${items[i]} - ${items[i+1]}")
+        done
+        local header
+        header=$(gum style --foreground 6 --bold "  ${title}")
+        local _gum_rc=0 _gum_attempt selected_line
+        for _gum_attempt in 1 2 3; do
+            _gum_drain_tty
+            local _t0; _t0=$(_gum_time_ms)
+            _gum_rc=0
+            selected_line=$(printf '%s\n' "${gum_lines[@]}" | \
+                gum choose --header "${header}" \
+                    --height "${DIALOG_LIST_HEIGHT}" \
+                    --no-show-help \
+                    --cursor "> " \
+                    --cursor.foreground 6 \
+                    --selected.foreground 0 --selected.background 6 \
+                ) || _gum_rc=$?
+            if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} && ${_gum_attempt} -lt 3 ]]; then
+                continue
+            fi
+            break
+        done
+        if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} ]]; then
+            # All retries exhausted — fallback to numbered list
+            _gum_drain_tty
+            stty echo </dev/tty 2>/dev/null || true
+            local k
+            for (( k=0; k<${#gum_lines[@]}; k++ )); do
+                printf '  %d) %s\n' "$(( k + 1 ))" "${gum_lines[k]}" >/dev/tty
+            done
+            local _pick=""
+            while true; do
+                printf '  Select [1-%d]: ' "${#gum_lines[@]}" >/dev/tty
+                read -r _pick </dev/tty || true
+                if [[ "${_pick}" =~ ^[0-9]+$ ]] && (( _pick >= 1 && _pick <= ${#gum_lines[@]} )); then
+                    break
+                fi
+            done
+            stty -echo </dev/tty 2>/dev/null || true
+            echo "${gum_tags[$(( _pick - 1 ))]}"
+            return 0
+        fi
+        [[ ${_gum_rc} -ne 0 ]] && return ${_gum_rc}
+        # Map selected line back to tag
+        local j
+        for (( j=0; j<${#gum_lines[@]}; j++ )); do
+            if [[ "${gum_lines[j]}" == "${selected_line}" ]]; then
+                echo "${gum_tags[j]}"
+                return 0
+            fi
+        done
+        echo "${selected_line}"
+        return 0
+    fi
+
+    if [[ "${DIALOG_CMD}" == "dialog" ]]; then
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --menu "Choose an option:" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${DIALOG_LIST_HEIGHT}" \
+            "${items[@]}" \
+            2>&1 >/dev/tty) || return $?
+    else
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --menu "Choose an option:" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${DIALOG_LIST_HEIGHT}" \
+            "${items[@]}" \
+            3>&1 1>&2 2>&3) || return $?
+    fi
+    echo "${result}"
+}
+
+# dialog_radiolist — Display a radio list. Prints selected tag to stdout.
+# Usage: dialog_radiolist "title" "tag1" "desc1" "on/off" "tag2" "desc2" "on/off" ...
+dialog_radiolist() {
+    local title="$1"
+    shift
+    local -a items=("$@")
+    local result
+
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle >/dev/tty
+        # Build display lines "tag — desc" and parallel tag array
+        local -a gum_tags=() gum_lines=()
+        local preselected_line=""
+        local i
+        for (( i=0; i<${#items[@]}; i+=3 )); do
+            gum_tags+=("${items[i]}")
+            gum_lines+=("${items[i]} - ${items[i+1]}")
+            if [[ "${items[i+2]}" == "on" ]]; then
+                preselected_line="${items[i]} - ${items[i+1]}"
+            fi
+        done
+        local header
+        header=$(gum style --foreground 6 --bold "  ${title}")
+        local -a gum_args=(
+            --header "${header}"
+            --height "${DIALOG_LIST_HEIGHT}"
+            --no-show-help
+            --cursor "> "
+            --cursor.foreground 6
+            --selected.foreground 0 --selected.background 6
+        )
+        if [[ -n "${preselected_line}" ]]; then
+            gum_args+=(--selected "${preselected_line//,/\\,}")  # comma: see dialog_checklist
+        fi
+        local _gum_rc=0 _gum_attempt selected_line
+        for _gum_attempt in 1 2 3; do
+            _gum_drain_tty
+            local _t0; _t0=$(_gum_time_ms)
+            _gum_rc=0
+            selected_line=$(printf '%s\n' "${gum_lines[@]}" | \
+                gum choose "${gum_args[@]}") || _gum_rc=$?
+            if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} && ${_gum_attempt} -lt 3 ]]; then
+                continue
+            fi
+            break
+        done
+        if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} ]]; then
+            # All retries exhausted — fallback to numbered list
+            _gum_drain_tty
+            stty echo </dev/tty 2>/dev/null || true
+            local k
+            for (( k=0; k<${#gum_lines[@]}; k++ )); do
+                printf '  %d) %s\n' "$(( k + 1 ))" "${gum_lines[k]}" >/dev/tty
+            done
+            local _pick=""
+            while true; do
+                printf '  Select [1-%d]: ' "${#gum_lines[@]}" >/dev/tty
+                read -r _pick </dev/tty || true
+                if [[ "${_pick}" =~ ^[0-9]+$ ]] && (( _pick >= 1 && _pick <= ${#gum_lines[@]} )); then
+                    break
+                fi
+            done
+            stty -echo </dev/tty 2>/dev/null || true
+            echo "${gum_tags[$(( _pick - 1 ))]}"
+            return 0
+        fi
+        [[ ${_gum_rc} -ne 0 ]] && return ${_gum_rc}
+        # Map selected line back to tag
+        local j
+        for (( j=0; j<${#gum_lines[@]}; j++ )); do
+            if [[ "${gum_lines[j]}" == "${selected_line}" ]]; then
+                echo "${gum_tags[j]}"
+                return 0
+            fi
+        done
+        echo "${selected_line}"
+        return 0
+    fi
+
+    if [[ "${DIALOG_CMD}" == "dialog" ]]; then
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --radiolist "Select one:" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${DIALOG_LIST_HEIGHT}" \
+            "${items[@]}" \
+            2>&1 >/dev/tty) || return $?
+    else
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --radiolist "Select one:" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${DIALOG_LIST_HEIGHT}" \
+            "${items[@]}" \
+            3>&1 1>&2 2>&3) || return $?
+    fi
+    echo "${result}"
+}
+
+# dialog_checklist — Display a checklist. Prints selected tags to stdout.
+# Usage: dialog_checklist "title" "tag1" "desc1" "on/off" ...
+dialog_checklist() {
+    local title="$1"
+    shift
+    local -a items=("$@")
+    local result
+
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle >/dev/tty
+        # Build display lines "tag — desc" and parallel tag array
+        local -a gum_tags=() gum_lines=()
+        local -a preselected_lines=()
+        local i
+        for (( i=0; i<${#items[@]}; i+=3 )); do
+            gum_tags+=("${items[i]}")
+            gum_lines+=("${items[i]} - ${items[i+1]}")
+            if [[ "${items[i+2]}" == "on" ]]; then
+                preselected_lines+=("${items[i]} - ${items[i+1]}")
+            fi
+        done
+        local header
+        header=$(gum style --foreground 6 --bold "  ${title}")
+        local -a gum_args=(
+            --no-limit
+            --selected-prefix "[x] " --unselected-prefix "[ ] " --cursor-prefix "[ ] "
+            --header "${header}"
+            --height "${DIALOG_LIST_HEIGHT}"
+            --no-show-help
+            --cursor "> "
+            --cursor.foreground 6
+            --selected.foreground 0 --selected.background 6
+        )
+        if [[ ${#preselected_lines[@]} -gt 0 ]]; then
+            local sel_joined
+            # --selected is comma-separated: a comma inside a description must be
+            # escaped, or gum splits it and that item comes up unticked — one
+            # Enter then switches the ecosystem off (void#35).
+            sel_joined=$(printf '%s,' "${preselected_lines[@]//,/\\,}")
+            sel_joined="${sel_joined%,}"
+            gum_args+=(--selected "${sel_joined}")
+        fi
+        local _gum_rc=0 _gum_attempt selected_output _t0
+        for _gum_attempt in 1 2 3; do
+            _gum_drain_tty
+            _t0=$(_gum_time_ms)
+            _gum_rc=0
+            selected_output=$(printf '%s\n' "${gum_lines[@]}" | \
+                gum choose "${gum_args[@]}") || _gum_rc=$?
+            if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} && ${_gum_attempt} -lt 3 ]]; then
+                continue
+            fi
+            break
+        done
+        if [[ ${_gum_rc} -ne 0 && $(( $(_gum_time_ms) - _t0 )) -le ${_GUM_PHANTOM_ESC_MS} ]]; then
+            # All retries exhausted — fallback to numbered multi-select list
+            _gum_drain_tty
+            stty echo </dev/tty 2>/dev/null || true
+            local k
+            for (( k=0; k<${#gum_lines[@]}; k++ )); do
+                local _mark=" "
+                local _m
+                for _m in "${preselected_lines[@]}"; do
+                    [[ "${_m}" == "${gum_lines[k]}" ]] && _mark="*"
+                done
+                printf '  %d) [%s] %s\n' "$(( k + 1 ))" "${_mark}" "${gum_lines[k]}" >/dev/tty
+            done
+            printf '  Enter numbers (comma/space-separated), or Enter for defaults: ' >/dev/tty
+            local _picks=""
+            read -r _picks </dev/tty || true
+            local -a selected_tags=()
+            if [[ -z "${_picks}" ]]; then
+                # Use defaults (preselected)
+                local _m2
+                for _m2 in "${preselected_lines[@]}"; do
+                    local _j2
+                    for (( _j2=0; _j2<${#gum_lines[@]}; _j2++ )); do
+                        [[ "${gum_lines[_j2]}" == "${_m2}" ]] && selected_tags+=("${gum_tags[_j2]}")
+                    done
+                done
+            else
+                local _num
+                for _num in ${_picks//,/ }; do
+                    if [[ "${_num}" =~ ^[0-9]+$ ]] && (( _num >= 1 && _num <= ${#gum_lines[@]} )); then
+                        selected_tags+=("${gum_tags[$(( _num - 1 ))]}")
+                    fi
+                done
+            fi
+            stty -echo </dev/tty 2>/dev/null || true
+            echo "${selected_tags[*]}"
+            return 0
+        fi
+        [[ ${_gum_rc} -ne 0 ]] && return ${_gum_rc}
+        # Map each selected line back to its tag
+        local -a selected_tags=()
+        local line j
+        while IFS= read -r line; do
+            for (( j=0; j<${#gum_lines[@]}; j++ )); do
+                if [[ "${gum_lines[j]}" == "${line}" ]]; then
+                    selected_tags+=("${gum_tags[j]}")
+                    break
+                fi
+            done
+        done <<< "${selected_output}"
+        echo "${selected_tags[*]}"
+        return 0
+    fi
+
+    if [[ "${DIALOG_CMD}" == "dialog" ]]; then
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --checklist "Select items:" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${DIALOG_LIST_HEIGHT}" \
+            "${items[@]}" \
+            2>&1 >/dev/tty) || return $?
+    else
+        result=$("${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+            --title "${title}" \
+            --checklist "Select items:" \
+            "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}" "${DIALOG_LIST_HEIGHT}" \
+            "${items[@]}" \
+            3>&1 1>&2 2>&3) || return $?
+    fi
+    echo "${result}"
+}
+
+# dialog_gauge — Display a progress gauge
+# Usage: dialog_gauge "title" "text" <percentage>
+# Reads percentage updates from stdin (echo "50" | dialog_gauge ...)
+dialog_gauge() {
+    local title="$1" text="$2" percent="${3:-0}"
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        # Read percentages from stdin, render progress bar in styled box
+        local line pct bar_len filled empty bar
+        local width=50
+        while IFS= read -r line; do
+            pct="${line//[!0-9]/}"
+            [[ -z "${pct}" ]] && continue
+            (( pct > 100 )) && pct=100
+            bar_len=$(( width * pct / 100 ))
+            filled=$(printf '%*s' "${bar_len}" '' | tr ' ' '#')
+            empty=$(printf '%*s' $(( width - bar_len )) '' | tr ' ' '.')
+            bar="${filled}${empty} ${pct}%"
+            printf '\033[H\033[2J' >/dev/tty
+            _gum_backtitle >/dev/tty
+            _gum_style_box "${title}" "${text}\n\n${bar}" >/dev/tty
+        done
+        return 0
+    fi
+    "${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+        --title "${title}" \
+        --gauge "${text}" \
+        8 "${DIALOG_WIDTH}" "${percent}"
+}
+
+# dialog_textbox — Display a text file in a scrollable box
+dialog_textbox() {
+    local title="$1" file="$2"
+    if [[ "${DIALOG_CMD}" == "gum" ]]; then
+        printf '\033[H\033[2J' >/dev/tty
+        _gum_backtitle >/dev/tty
+        gum style --foreground 6 --bold "  ${title}" >/dev/tty
+        echo "" >/dev/tty
+        _gum_drain_tty
+        gum pager < "${file}"
+        return 0
+    fi
+    "${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
+        --title "${title}" \
+        --textbox "${file}" \
+        "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}"
+}
+
+# menu_current_first — Order menu items so that Enter keeps the current value
+# Usage: menu_current_first "<current value>" tag desc [tag desc...]
+# Sets MENU_ITEMS. A menu has no preselected row, so Enter takes the first one:
+# walking through the screens after loading a preset replaced its locale, keymap
+# and server with whatever happened to be on top (the same defect as void#41).
+menu_current_first() {
+    local current="$1" found=""
+    local -a rest=()
+    shift
+    MENU_ITEMS=()
+    while (( $# >= 2 )); do
+        if [[ -n "${current}" && "$1" == "${current}" ]]; then
+            MENU_ITEMS=("$1" "$2 (current)")
+            found=1
+        else
+            rest+=("$1" "$2")
+        fi
+        shift 2
+    done
+    if [[ -n "${current}" && -z "${found}" ]]; then
+        MENU_ITEMS=("${current}" "(current)")
+    fi
+    MENU_ITEMS+=("${rest[@]}")
+}
+
+# notify — A message that asks for nothing
+# Esc on it is as good as Enter, and an unattended run only logs it.
+notify() {
+    if [[ "${NON_INTERACTIVE:-0}" == "1" ]]; then
+        einfo "$1: ${2//\\n/ }"
+        return 0
+    fi
+    dialog_msgbox "$1" "$2" || true
+}
+
+# --- Wizard navigation ---
+
+# Navigation stack for wizard
+declare -a _WIZARD_SCREENS=()
+_WIZARD_INDEX=0
+# next|back — how the current screen was reached. A screen that skips itself has
+# to keep going in the same direction, or Back can never get past it.
+_WIZARD_DIRECTION="next"
+
+# register_wizard_screens — Set the ordered list of screen functions
+register_wizard_screens() {
+    _WIZARD_SCREENS=("$@")
+    _WIZARD_INDEX=0
+}
+
+# _account_vars_missing — does the loaded preset lack a user or a password?
+_account_vars_missing() {
+    local var
+    for var in "${ACCOUNT_VARS[@]}"; do
+        if [[ -z "${!var:-}" ]]; then return 0; fi
+    done
+    return 1
+}
+
+# _wizard_jump_to — Move the wizard forward to a screen; stays put if absent
+_wizard_jump_to() {
+    local target="$1" idx
+    for (( idx = _WIZARD_INDEX; idx < ${#_WIZARD_SCREENS[@]}; idx++ )); do
+        if [[ "${_WIZARD_SCREENS[${idx}]}" == "${target}" ]]; then
+            _WIZARD_INDEX=${idx}
+            einfo "Preset skip: jumping to ${target}"
+            return 0
+        fi
+    done
+    return 0
+}
+
+# run_wizard — Execute the wizard, handling back/next/abort navigation
+run_wizard() {
+    local total=${#_WIZARD_SCREENS[@]}
+
+    if [[ ${total} -eq 0 ]]; then
+        die "No wizard screens registered"
+    fi
+
+    while (( _WIZARD_INDEX < total )); do
+        local screen_func="${_WIZARD_SCREENS[${_WIZARD_INDEX}]}"
+
+        elog "Running wizard screen ${_WIZARD_INDEX}/${total}: ${screen_func}"
+
+        # Clear terminal to prevent flicker between screens
+        printf '\033[H\033[2J' >/dev/tty 2>/dev/null || clear 2>/dev/null || true
+
+        local rc=0
+        "${screen_func}" || rc=$?
+
+        case ${rc} in
+            "${TUI_NEXT}"|0)
+                (( _WIZARD_INDEX++ )) || true
+                _WIZARD_DIRECTION="next"
+
+                # Preset skip: after disk_select, jump to the password screen if
+                # the preset carries no account, then to the summary.
+                # (disk_select must run — TARGET_DISK/ESP are hardware-specific, not in preset)
+                # All other settings (packages, desktop) are preserved from preset
+                if [[ "${_PRESET_SKIP_TO_USER:-0}" == "1" ]]; then
+                    if [[ "${screen_func}" == "screen_disk_select" ]] && _account_vars_missing; then
+                        _wizard_jump_to screen_user_config
+                    elif [[ "${screen_func}" == "screen_disk_select" || \
+                            "${screen_func}" == "screen_user_config" ]]; then
+                        _wizard_jump_to screen_summary
+                        unset _PRESET_SKIP_TO_USER
+                    fi
+                fi
+                ;;
+            "${TUI_BACK}"|1)
+                # Going back from the password screen means "let me review" —
+                # from here on every screen is shown again.
+                if [[ "${screen_func}" == "screen_user_config" ]]; then
+                    unset _PRESET_SKIP_TO_USER
+                fi
+                _WIZARD_DIRECTION="back"
+                if (( _WIZARD_INDEX > 0 )); then
+                    (( _WIZARD_INDEX-- )) || true
+                    # Saving a preset is not a setting to correct. Stopping
+                    # there on the way back bounced "No" straight to the
+                    # summary and its errors (void#35).
+                    if (( _WIZARD_INDEX > 0 )) && \
+                       [[ "${_WIZARD_SCREENS[${_WIZARD_INDEX}]}" == "screen_preset_save" ]]; then
+                        (( _WIZARD_INDEX-- )) || true
+                    fi
+                else
+                    ewarn "Already at first screen"
+                fi
+                ;;
+            "${TUI_ABORT}"|2)
+                if dialog_yesno "Abort Installation" \
+                    "Are you sure you want to abort the installation?"; then
+                    die "Installation aborted by user"
+                fi
+                ;;
+            *)
+                eerror "Unknown return code ${rc} from ${screen_func}"
+                ;;
+        esac
+    done
+
+    einfo "Wizard completed"
+}
