@@ -1,0 +1,75 @@
+# Instalator Slackware: kontekst dla Claude Code
+
+Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** działa kreator i próba na sucho, prawdziwa instalacja jest zablokowana.
+
+- Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
+- Etapy, lista usterek z testami, maszyna testowa, handoff: `docs/plan.md`. **Zacznij od sekcji „Handoff”.**
+- Zadania: [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues), kod na GitHubie.
+
+## Skąd jest kod
+
+Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w historii to dosłowna kopia zachowanych plików, więc `git diff 9af053b -- <plik>` pokazuje, co zmieniło się względem void. Wspólną poprawkę z void przenosisz ręcznie: `git -C ../void log b56e23d..origin/main`, potem ocena, czy dotyczy. Numery `void#N` i `gentoo#N` w komentarzach to zgłoszenia w tamtych repo.
+
+## Budowa
+
+1. **Proces zewnętrzny** (live ISO): `preflight`, `disks`, `pkg_index`, `pkg_download`, `pkg_verify`, `pkg_install`, `chroot`.
+2. **Proces wewnętrzny** (`install.sh __chroot_phase`): fazy z `_do_chroot_phases`. Instalator kopiuje się do systemu docelowego i uruchamia tam siebie, z czystym środowiskiem (`env -i`).
+
+| Plik | Co robi |
+|---|---|
+| `install.sh` | argumenty, tryby, bramka niedokończonych faz, kolejność faz |
+| `lib/constants.sh` | ścieżki, `CONFIG_VARS`, `CHECKPOINTS`, `PLANNED_FUNCTIONS` |
+| `lib/config.sh` | zapis, odczyt bez wykonywania, walidacja |
+| `lib/utils.sh` | `try`, punkty kontrolne, sprawdzanie live ISO |
+| `lib/resume.sh` | szukanie przerwanej instalacji, odczyt ustawień z dysku |
+| `lib/disk.sh` | plan i wykonanie partycjonowania, LUKS, montowanie |
+| `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | konta, fstab, TRIM, wymiana, crypttab i dracut, GRUB |
+| `lib/dialog.sh`, `tui/` | okna (`gum` z repo, zapasowo `dialog` i `whiptail`), ekrany kreatora |
+| `tests/` | testy jednostkowe; `tests/e2e/` maszyna wirtualna |
+
+Brakujące funkcje etapów są w `PLANNED_FUNCTIONS`. Bramka patrzy, czy funkcja istnieje: dopisanie jej w `lib/` samo ją odblokowuje.
+
+## Zasady, których pilnują testy
+
+- **Dysk z rozpoczętą instalacją nigdy nie jest partycjonowany.** Wznowienie tylko montuje, a gdy się nie da, przerywa. Partycjonowanie następuje wyłącznie po kreatorze (ERASE i YES) albo przy `--install` z pliku.
+- Tylko cały dysk. Inna wartość `PARTITION_SCHEME` jest odrzucana, nigdy ignorowana.
+- Wartości z konfiguracji i z dysku (`crypttab`, `fstab`) to dane: bez `source` i `eval`, do `bash -c` tylko jako argumenty.
+- Hasło i hash nigdy w argumentach polecenia ani w logu, bo `try` zapisuje całe polecenie. Idą przez środowisko albo stdin.
+- Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”.
+- Ekran kreatora pokazuje wartość już ustawioną: samo Enter niczego nie zmienia.
+- Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają.
+- Slackware ma konto root z pustym hasłem (`root::` w pakiecie `etc`).
+- Teksty na konsolę w ASCII. Font konsoli nie ma pauzy, strzałek ani zaokrąglonych ramek.
+
+## Pułapki Basha
+
+- Funkcja nie kończy się samym `[[ … ]] && …`: pod `set -e` fałsz przerywa instalator.
+- Zaślepka w teście widzi zmienne lokalne funkcji, która ją woła (`answer`, `IFS`). Nazywaj zmienne zaślepek inaczej.
+- `$(dialog_yesno …)` łapie też samo okno; odpowiedzią jest kod wyjścia. Esc to 128 albo 255, nie „nie”.
+- `HOSTNAME` ustawia sam bash; `constants.sh` ją kasuje.
+
+## Testy
+
+```bash
+tests/run.sh                 # wszystko równolegle, razem z shellcheck
+tests/run.sh disk resume     # wybrane pliki
+```
+
+Zmiana usuwająca usterkę dostaje test, który czerwienieje po jej przywróceniu; sprawdź to mutacją na kopii repo. Zaślepiaj polecenia systemu, nie funkcje instalatora.
+
+**Partycjonowanie tylko w maszynie wirtualnej.** `tests/e2e/vm.sh` (opis w nagłówku) stawia ją z limitem 4 rdzeni i 6 GB:
+
+```bash
+vm.sh setup && vm.sh live proba && vm.sh wpusc && vm.sh wgraj
+vm.sh ssh bash /root/slackware/tests/e2e/gosc.sh    # prawdziwy dysk, LUKS, wznowienie
+kreator.sh ~/zrzuty                                 # cały kreator ze zrzutami ekranu
+vm.sh stop
+```
+
+## Jak dodać
+
+- **Zmienną:** `CONFIG_VARS` w `lib/constants.sh`, ekran, walidacja w `validate_config`, a przy danych tej maszyny także `PRESET_HW_VARS`.
+- **Ekran:** `tui/<nazwa>.sh` z `screen_<nazwa>` (zwraca `TUI_NEXT`, `TUI_BACK`, `TUI_ABORT`), `source` i `register_wizard_screens` w `install.sh`, wpis w teście „samo Enter”.
+- **Fazę:** `CHECKPOINTS`, `run_inner_phase` albo `INSTALL_PHASES`, a gdy faza zostawia plik, warunek w `checkpoint_validate`.
+
+Repo jest publiczne: bez danych firmowych, adresów sieci domowej i haseł.

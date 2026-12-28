@@ -116,6 +116,15 @@ assert_contains "PATH ma katalogi sbin" "/usr/sbin:/sbin" "${env_in}"
 assert_contains "wypisywanie na żywo przechodzi" "LIVE_OUTPUT=1" "${env_in}"
 unset -f chroot
 
+echo "=== Opcje docierają do chroota ==="
+# install.sh bez ostatniej linii (main) i z chroot_exec, który wypisuje argumenty
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'chroot_exec() { echo "CHROOT $*"; }; run_chroot_phase'; } > "${K}/install.sh"
+I="${K}/install.sh"
+assert_contains "--non-interactive" "CHROOT ${TARGET_STATE_DIR}/run/install.sh __chroot_phase --config ${TARGET_STATE_DIR}/run/run.conf --non-interactive" \
+    "$(_run --non-interactive)"
+assert_not_contains "bez tej opcji nie jest dokładana" "--non-interactive" "$(_run)"
+I="${SCRIPT_DIR}/install.sh"
+
 echo "=== Powód zatrzymania widać na ekranie, nie tylko w logu ==="
 out=$( { ( exec 4>&2 2>>"${LOG_FILE}"; die "powód na ekran" ); } 2>&1 || true )
 assert_contains "die przy stderr przekierowanym do logu" "powód na ekran" "${out}"

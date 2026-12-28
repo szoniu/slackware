@@ -76,6 +76,11 @@ echo "=== Konfiguracja z partycjami zapisana też lokalnie ==="
 ( DRY_RUN=0 ROOT_PARTITION=/dev/sda2 MOUNTPOINT="${T}/nie-ma"; _save_config_to_target ) 2>/dev/null
 assert_eq "drugie --install zna partycje" "1" "$(grep -c "^ROOT_PARTITION='/dev/sda2'" "${CONFIG_FILE}")"
 
+( DRY_RUN=0 CONFIG_FILE="${T}/moja nazwa.conf" HOSTNAME=proba; mkdir -p "${MOUNTPOINT}${TARGET_STATE_DIR}"
+  mountpoint() { return 0; }; _save_config_to_target ) 2>/dev/null
+assert_eq "przy --config z inną nazwą kopia na dysku leży tam, gdzie szuka jej --resume" "1" \
+    "$(grep -c "^HOSTNAME='proba'" "${MOUNTPOINT}${CONFIG_ON_TARGET}" || true)"
+
 echo "=== Otwarty kontener LUKS o tej samej nazwie ==="
 _open() { ( DRY_RUN=0 LUKS_ENABLED=yes LUKS_PARTITION="${REAL_DEV}" LUKS_NAME="$1"
             eval "cryptsetup() { [[ \"\$1\" == status ]] && echo '  device:  $2'; return 0; }"

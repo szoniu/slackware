@@ -1,6 +1,6 @@
 # Instalator Slackware: projekt
 
-Stan: zaakceptowany przez Macieja 28.12.2026 razem z założeniami. Kodu instalatora jeszcze nie ma. Etapy, testy i lista usterek, których nie wolno skopiować: [`plan.md`](plan.md).
+Stan: zaakceptowany przez Macieja 28.12.2026 razem z założeniami. Etapy, testy, lista usterek wzorca i stan prac: [`plan.md`](plan.md).
 
 ## Cel
 
@@ -42,9 +42,9 @@ Liczby linii z `void`, gałąź `fix/kreator-preset` (a3973d7).
 | Obszar | Skąd | Co zrobić |
 |---|---|---|
 | Okna dialogowe, konfiguracja, logi, haki, `gum` | `dialog.sh` 931, `config.sh` 467, `logging.sh` 80, `hooks.sh` 40 | przejąć po poprawkach z listy usterek |
-| Wykrywanie sprzętu, baza GPU | `hardware.sh` 984 | przejąć |
-| Dyski, btrfs, montowanie | `disk.sh` 935 | przejąć, zmienić minimalny rozmiar dysku i układ subwolumenów |
-| Punkty kontrolne, `try`, wznawianie | `utils.sh` 1172 | przejąć; od nowa odczyt konfiguracji z zainstalowanego systemu |
+| Wykrywanie sprzętu | `hardware.sh` 984 | przejąć; baza sterowników NVIDIA pominięta, bo te sterowniki są poza zakresem |
+| Dyski, btrfs, montowanie | `disk.sh` 935 | przejąć tylko tryb „cały dysk”, zmienić minimalny rozmiar dysku |
+| Punkty kontrolne, `try`, wznawianie | `utils.sh` 1172 | przejąć; od nowa `lib/resume.sh`: szukanie instalacji i odczyt jej ustawień |
 | Ekrany kreatora | `tui/` 2754 | przejąć; zmienić pulpit, pakiety i serwer, usunąć wybór jądra i nonfree |
 | LUKS | `luks.sh` 247 | przejąć i dopasować do `geninitrd` i `rc.luks` |
 | GRUB | `bootloader.sh` 369 | uprościć: własny plik w `/etc/default/grub.d/` zamiast zmian w `/etc/default/grub` |
@@ -139,7 +139,7 @@ Skrypty bierzemy z odmiany SlackBuilds.org dla `-current` (gałąź Ponce), a dl
 | Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight` i jasny komunikat, bez obejścia |
 | Aktualizacja `-current` zrywa zgodność bibliotek | migawka przed, kontrola bibliotek i przebudowa po, Plasma jako zapas |
 | `nuc` niesie DNS domu | limity pamięci i rdzeni, jedna maszyna naraz, przedtem `tailnet-wolne.sh` |
-| Ósma kopia wspólnych błędów | start dopiero po scaleniu poprawek i testy na każdą pozycję z listy usterek |
+| Ósma kopia wspólnych błędów | testy na każdą pozycję z listy usterek, sprawdzone mutacjami |
 
 ## Poza zakresem pierwszej wersji
 
