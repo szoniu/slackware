@@ -170,7 +170,7 @@ _gum_backtitle() {
 _gum_style_box() {
     local title="$1" text="$2"
     local body
-    body=$(echo -e "${text}")
+    body=$(dialog_text "${text}")
     local content
     content=$(printf '%s\n\n%s' "$(gum style --bold --foreground 6 "${title}")" "${body}")
     gum style --border normal --border-foreground 6 \

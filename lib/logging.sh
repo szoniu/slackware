@@ -14,8 +14,10 @@ _log() {
     { echo "[${timestamp}] [${level}] ${msg}" >> "${LOG_FILE}"; } 2>/dev/null || true
 
     # Log to stderr (with colors if terminal)
+    # Only the colour is an escape sequence. The message may quote a disk label
+    # or a network name and is printed as it is.
     if [[ -t 2 ]]; then
-        echo -e "${color}[${level}]${RESET} ${msg}" >&2
+        printf '%b[%s]%b %s\n' "${color}" "${level}" "${RESET}" "${msg}" >&2
     else
         echo "[${level}] ${msg}" >&2
     fi
@@ -29,6 +31,16 @@ readonly BLUE='\033[0;34m'
 readonly CYAN='\033[0;36m'
 readonly BOLD='\033[1m'
 readonly RESET='\033[0m'
+
+# dialog_text — Text for a dialog: literal \n becomes a line break, nothing else
+#
+# `echo -e` also turned \e and \x1b into a real escape character. lsblk writes the
+# control characters of a disk label exactly that way, so a label on somebody
+# else's disk could clear the screen above the "type ERASE" question.
+dialog_text() {
+    printf '%s' "${1//\\n/$'\n'}" | LC_ALL=C tr -d '\001-\010\013-\037\177' | \
+        LC_ALL=C sed "s/$(printf '\302[\200-\237]')//g"
+}
 
 elog() {
     _log "LOG" "${CYAN}" "$@"

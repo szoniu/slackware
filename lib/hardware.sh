@@ -562,5 +562,5 @@ get_hardware_summary() {
     else
         summary+="Detected operating systems: none\n"
     fi
-    echo -e "${summary}"
+    dialog_text "${summary}"
 }
