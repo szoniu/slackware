@@ -106,7 +106,10 @@ declare -A HASLA=()
 _skan() {
     (
         printf '%s\n' "$@" > "${T}/odpowiedzi"; : > "${T}/pytania"; : > "${T}/otwarte"
-        NON_INTERACTIVE="${BEZ_OBSLUGI:-0}" _LUKS_PASSPHRASE="${Z_WEJSCIA:-}" LUKS_NAME=cryptroot
+        NON_INTERACTIVE="${BEZ_OBSLUGI:-0}" _LUKS_PASSPHRASE="${Z_WEJSCIA:-}"
+        # Nie cryptroot: tak nazywa się też prawdziwy dysk niejednej maszyny. NIE_ZAMYKA
+        # to istniejące urządzenie dm, więc po luks_close nadal jest zajęte.
+        LUKS_NAME="${NIE_ZAMYKA:-slackware-test-brak}"
         dialog_passwordbox() {
             local wpis; echo "$2" >> "${T}/pytania"
             wpis=$(head -1 "${T}/odpowiedzi"); sed -i 1d "${T}/odpowiedzi"
@@ -150,12 +153,30 @@ assert_eq "dwa kontenery: cudzy zamknięty z powrotem, szuka dalej" "0 [/dev/map
 assert_eq "cudzy pominięty: szuka dalej" "0 [/dev/mapper-sdb2] [/dev/sda2] [sdb2]" "$(_skan "" "dobre haslo")"
 _reset; _luks sda2 "cudze haslo" 0
 assert_eq "otwarty, ale bez instalacji: kod 2 i zamknięty" "2 [] [] []" "$(_skan "cudze haslo")"
+DM=$(find /dev/mapper -type l -o -type b 2>/dev/null | head -1 || true)
+if [[ -b "${DM}" ]]; then
+    out=$(NIE_ZAMYKA="${DM##*/}" _skan "cudze haslo" 2>&1 || true)
+    assert_eq "nie daje się zamknąć (LVM w środku): stop zamiast zajętej nazwy" "" "${out}"
+else
+    echo "  POMINIĘTE: brak urządzenia dm na tej maszynie"
+fi
+_skan "cudze haslo" >/dev/null
 assert_eq "…a jego hasło nie czeka w pamięci na nową instalację" "" "$(cat "${T}/w-pamieci")"
 _skan "cudze haslo" >/dev/null; Z_WEJSCIA="cudze haslo" BEZ_OBSLUGI=1 _skan "" >/dev/null
 assert_eq "…chyba że przyszło ze standardowego wejścia" "cudze haslo" "$(cat "${T}/w-pamieci")"
-assert_eq "live ISO bez cryptsetup: najpierw go doinstalowuje" "3 [] [/dev/sda2] [] cryptsetup" \
-    "$( command() { [[ "$*" != "-v cryptsetup" ]] || return 1; builtin command "$@"; }
-        install_live_tools() { echo "$1" > "${T}/doinstalowane"; }; _skan "") $(cat "${T}/doinstalowane")"
+# _bez_cryptsetup <kod doinstalowania> <czy po nim jest: tak|nie> — każde hasło wyglądałoby na złe
+_bez_cryptsetup() {
+    rm -f "${T}/jest"
+    ( command() { [[ "$*" != "-v cryptsetup" || -e "${T}/jest" ]] || return 1; builtin command "$@"; }
+      install_live_tools() { echo "$1" > "${T}/doinstalowane"; if [[ "${PO}" == tak ]]; then touch "${T}/jest"; fi; return "${KOD}"; }
+      KOD="$1" PO="$2" _skan "dobre haslo" ) | paste -sd' ' -
+    _pytan
+}
+_reset; _luks sda2 "dobre haslo"
+assert_eq "live ISO bez cryptsetup, doinstalowany: szuka dalej" "0 [/dev/mapper-sda2] [] [sda2] 1" "$(_bez_cryptsetup 0 tak | paste -sd' ' -)"
+assert_eq "…instalacja odmówiona: kod 3 bez pytań o hasło" "3 [] [/dev/sda2] [] 0" "$(_bez_cryptsetup 1 nie | paste -sd' ' -)"
+assert_eq "…pominięta (kod 0, a programu nie ma): tak samo" "3 [] [/dev/sda2] [] 0" "$(_bez_cryptsetup 0 nie | paste -sd' ' -)"
+_reset; _luks sda2 "cudze haslo" 0
 assert_eq "już otwarty przez kogoś innego: bez pytania" "2 [] [] [] 0" "$(JUZ_OTWARTY=sda2 _skan "cudze haslo") $(_pytan)"
 _reset; _part sda2 ext4 "" 1; _luks sdb2 "cudze haslo" 0
 assert_eq "instalacja na jawnej partycji: o hasło nie pyta" "0 [/dev/sda2] [] [] 0" "$(_skan "cudze haslo") $(_pytan)"

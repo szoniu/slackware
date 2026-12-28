@@ -76,6 +76,7 @@ _detect_and_handle_resume() {
     fi
     _confirm_disk_erase "${TARGET_DISK}" || die "Nothing was changed"
     luks_forget_passphrase
+    release_other_target
     checkpoint_clear
     return 1
 }

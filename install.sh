@@ -133,6 +133,7 @@ cleanup() {
         chroot_teardown || true
     fi
     if [[ -n "${_DRY_DIR}" ]]; then rm -rf "${_DRY_DIR}"; fi
+    if [[ -n "${_DRY_LUKS_OPENED:-}" ]]; then cryptsetup luksClose "${_DRY_LUKS_OPENED}" 2>/dev/null || true; fi
     release_lock
 
     if [[ ${rc} -ne 0 ]]; then
@@ -285,6 +286,7 @@ run_configuration_wizard() {
         RESUME_FOUND_PARTITION=""
         # Once more: the answers may include a feature without code
         assert_phases_implemented
+        release_other_target
         checkpoint_clear
     fi
 }
@@ -672,6 +674,8 @@ main() {
                 3)
                     # A new installation offered here would be a guess: the
                     # interrupted one may well be behind the passphrase
+                    command -v cryptsetup >/dev/null 2>&1 || \
+                        die "Encrypted partitions were found (${RESUME_LOCKED}), but this live medium has no cryptsetup to open them. Nothing was changed. Install cryptsetup and run --resume again."
                     die "No interrupted installation on the unencrypted partitions, and these encrypted ones were not unlocked: ${RESUME_LOCKED}. Nothing was changed. Run --resume again with the passphrase, or ./install.sh to install from scratch."
                     ;;
             esac

@@ -368,6 +368,10 @@ luks_open_for_resume() {
     fi
     _luks_with_passphrase "${open_args[@]}" "${part}" "${name}" || return 1
 
+    # A dry run has to look inside, but may not leave the disk unlocked: the exit
+    # trap closes what is named here
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then _DRY_LUKS_OPENED="${name}"; fi
+
     einfo "Opened LUKS container ${part} as /dev/mapper/${name}"
     return 0
 }
@@ -375,7 +379,7 @@ luks_open_for_resume() {
 # _luks_catch_up_discards — --resume opens a container before it has read the
 # configuration inside, so it cannot know yet that TRIM was allowed
 _luks_catch_up_discards() {
-    [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" && -n "${_LUKS_PASSPHRASE:-}" ]] || return 0
+    [[ "${LUKS_ALLOW_DISCARDS:-no}" == "yes" && "${DRY_RUN:-0}" != "1" ]] || return 0
     if cryptsetup status "$1" 2>/dev/null | grep 'discards' >/dev/null; then return 0; fi
     _luks_with_passphrase refresh --allow-discards --key-file - "$1" || \
         ewarn "Could not turn TRIM on for the open container - it works after the reboot"
@@ -384,6 +388,7 @@ _luks_catch_up_discards() {
 # luks_close — Close the container (used when unmounting the target).
 luks_close() {
     local name="${LUKS_NAME:-cryptroot}"
+    _DRY_LUKS_OPENED=""
     [[ -b "/dev/mapper/${name}" ]] || return 0
     cryptsetup luksClose "${name}" 2>/dev/null \
         || ewarn "Could not close LUKS container ${name}"
@@ -400,6 +405,32 @@ disk_size_bytes() {
 # lsblk follows the whole tree: partitions, open LUKS containers, LVM, RAID.
 _devices_on() {
     lsblk -nrpo NAME "$1" 2>/dev/null | awk '{ line[NR] = $1 } END { for (i = NR; i > 0; i--) print line[i] }'
+}
+
+# release_other_target — Let go of an interrupted installation on ANOTHER disk
+#
+# It can still be mounted from an earlier run in this live session. A new
+# installation on a different disk then found the mount point taken, wrote its
+# packages into the old one, and checkpoint_clear took the checkpoints of the disk
+# nobody had agreed to give up. That disk stays as it is, --resume still finds it.
+release_other_target() {
+    [[ "${DRY_RUN:-0}" != "1" ]] || return 0
+    mountpoint -q "${MOUNTPOINT}" 2>/dev/null || return 0
+
+    local source other=""
+    source=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | head -1) || source=""
+    source="${source%%\[*}"
+    if [[ "${source}" == /dev/mapper/* ]]; then source=$(luks_backing_device "${source#/dev/mapper/}"); fi
+    if [[ "${source}" == /dev/* ]]; then other=$(partition_to_disk "${source}"); fi
+    if same_device "${other}" "${TARGET_DISK}"; then return 0; fi
+
+    if [[ -n "${other}" ]]; then
+        ewarn "The interrupted installation on ${other} is left as it is; ./install.sh --resume can still continue it"
+        TARGET_DISK="${other}" cleanup_target_disk
+    fi
+    if mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        die "${MOUNTPOINT} is in use by '${source:-something unknown}', which is not on ${TARGET_DISK}. Unmount it (umount -R ${MOUNTPOINT}) and start again. Nothing was changed."
+    fi
 }
 
 # cleanup_target_disk — Let go of the target disk before it is repartitioned

@@ -93,6 +93,8 @@ _w_systemie() {
 assert_eq "klucz pasuje" "ok" "$(_w_systemie /dev/mapper/cryptroot pasuje)"
 assert_eq "crypttab go wskazuje" "cryptroot UUID=1234 ${LUKS_KEYFILE_TARGET} luks" "$(cat "${T}/sys/crypttab")"
 assert_contains "dracut wkłada go do initrd" "${LUKS_KEYFILE_TARGET}" "$(cat "${T}/sys/dracut.conf")"
+assert_eq "GRUB mówi dracutowi, że klucz jest w initrd, a nie na którymś dysku" "rd.luks.uuid=1234 rd.luks.key=${LUKS_KEYFILE_TARGET}:/" \
+    "$(get_uuid() { echo 1234; }; luks_grub_cmdline)"
 assert_eq "zbyt szerokie prawa poprawione" "---------" "$(file_mode "${LUKS_KEYFILE_TARGET}")"
 assert_eq "…a właścicielem jest root" "0:0 ${LUKS_KEYFILE_TARGET}" "$(cat "${ATRAPA}/chown")"
 assert_eq "crypttab tylko dla roota" "rw-------" "$(file_mode "${T}/sys/crypttab")"

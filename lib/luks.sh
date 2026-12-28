@@ -231,7 +231,9 @@ luks_grub_cmdline() {
 
     local params="rd.luks.uuid=${luks_uuid}"
     if [[ -f "${LUKS_KEYFILE_TARGET}" ]]; then
-        params+=" rd.luks.key=${LUKS_KEYFILE_TARGET}"
+        # `:/` says the key is inside the initrd. Without it dracut mounts every
+        # block device in turn to look for the file, other systems' disks included.
+        params+=" rd.luks.key=${LUKS_KEYFILE_TARGET}:/"
     fi
     # Deliberately the valueless form, not `rd.luks.allow-discards=${luks_uuid}`.
     # dracut's per-UUID filter is broken on the non-systemd path:

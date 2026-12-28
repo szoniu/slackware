@@ -123,9 +123,14 @@ resume_open_luks() {
     local part
     local -a parts=()
     readarray -t parts < <(_closed_luks_partitions)
-    # Without cryptsetup every passphrase would look like a wrong one
-    if [[ -n "${parts[*]}" ]] && ! command -v cryptsetup >/dev/null 2>&1; then
-        install_live_tools cryptsetup || ewarn "This live medium has no cryptsetup - encrypted partitions cannot be opened"
+    [[ -n "${parts[*]}" ]] || return 1
+    # Without cryptsetup every passphrase would look like a wrong one. Look again
+    # after installing it: "skip this step" also ends with 0.
+    command -v cryptsetup >/dev/null 2>&1 || install_live_tools cryptsetup || true
+    if ! command -v cryptsetup >/dev/null 2>&1; then
+        ewarn "This live medium has no cryptsetup - encrypted partitions cannot be opened"
+        RESUME_LOCKED="${parts[*]}"
+        return 1
     fi
     for part in "${parts[@]}"; do
         [[ -n "${part}" ]] || continue
@@ -135,6 +140,11 @@ resume_open_luks() {
         fi
         if _scan_filesystems "${part}"; then return 0; fi
         luks_close
+        # Somebody else's container with LVM inside: the live medium may have put
+        # it to use at once. Going on, the right container would find its name taken.
+        if [[ -b "/dev/mapper/${LUKS_NAME:-cryptroot}" ]]; then
+            die "${part} holds no interrupted installation, but cannot be closed again: something on it is in use (see lsblk). Release it (LVM: vgchange -an; then cryptsetup close ${LUKS_NAME:-cryptroot}), run --resume again and press Cancel for ${part}. Nothing was changed."
+        fi
         luks_forget_passphrase
     done
     return 1
