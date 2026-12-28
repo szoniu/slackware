@@ -153,7 +153,8 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - LUKS, `crypttab`, plik klucza, `geninitrd` z dracutem, TRIM jako świadomy wybór, `--resume` dla zamkniętego kontenera, `--passphrase-stdin` do instalacji bez obsługi. **Pomiary i fakty: [`luks.md`](luks.md).**
 - **Wynik:** wszystkie trzy warianty startują po zimnym uruchomieniu z jednym pytaniem o hasło. Domyślny jest pierwszy, LUKS2 z Argon2id.
 - **Bramka:** dracut daje pewny start, więc `mkinitrd` nie był potrzebny i decyzja z projektu zostaje.
-- **Awaria:** AWARIA_WYNIK
+- **Awaria:** zasilanie odcięte przy 61 pakietach, potem nowe live ISO. `--resume` ze złym hasłem zatrzymuje się z nazwą zamkniętej partycji i niczego nie zmienia, z dobrym kończy instalację na tym samym systemie plików (UUID bez zmian), a system wstaje z kompletem kontroli.
+- **Zepsuty most:** złe hasło w GRUB-ie (pyta ponownie), przejście z live ISO na PBKDF2 (startuje), `geninitrd` w gotowym systemie (klucz i prawa 600 zostają).
 
 - **Wiadomo z etapu 1 (z prawdziwych startów):**
   - `initrd_build` ustawia `GENERATOR=dracut` w `/etc/default/geninitrd` i ogląda wynik przez `lsinitrd`. Zmienna `INSIDE_INSTALLER` musi być wtedy nieustawiona, bo `setup.01.mkinitrd` wraca z nią do `mkinitrd`.
@@ -214,7 +215,7 @@ Podjęte 28.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia prz
 
 | Decyzja | Dlaczego | Jak cofnąć |
 |---|---|---|
-| Stałe parametry Argon2id: 256 MB, 4 iteracje, 4 wątki | każda instalacja ma to, co zmierzone; mniejsze ryzyko, że firmware nie da GRUB-owi pamięci; otwieranie trwa ok. 3,5 s zamiast 11 s | `git revert` commita „stałe parametry Argon2id” przywraca dobór automatyczny |
+| Stałe parametry Argon2id: 256 MB, 4 iteracje, 4 wątki | każda instalacja ma to, co zmierzone; mniejsze ryzyko, że firmware nie da GRUB-owi pamięci; otwieranie trwa ok. 3 s zamiast 11 s | `git revert` commita „stałe parametry Argon2id” przywraca dobór automatyczny |
 | Klawiatura w GRUB-ie zostaje US. Kreator ostrzega przy haśle i przyjmuje tylko ASCII | układ `pl` daje te same znaki co `us`, więc własny układ w GRUB-ie nic by nie zmienił dla polskiego użytkownika | osobna zmiana: `grub-mklayout` i moduł `keylayouts` |
 
 ## Handoff

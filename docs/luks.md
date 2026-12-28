@@ -8,7 +8,7 @@ Hasło wpisują klawisze maszyny, a czas liczy się od Enter do odpowiedzi GRUB-
 
 | Wariant (`LUKS_VARIANT`) | GRUB otwiera dysk | Czas | System wstaje | Pytań o hasło |
 |---|---|---|---|---|
-| `luks2-argon2id` | tak | 6,0-7,0 s (635 MB pamięci, dobrane przez `cryptsetup`) | tak | 1 |
+| `luks2-argon2id` | tak | 6,0-7,0 s (635 MB pamięci, dobrane przez `cryptsetup`); 2,6-2,8 s ze stałymi 256 MB | tak | 1 |
 | `luks2-pbkdf2` | tak | 8,3 s (3,3 mln iteracji) | tak | 1 |
 | `luks1` | tak | 8,8 s (3,0 mln iteracji) | tak | 1 |
 
@@ -23,7 +23,7 @@ Dlatego instalator podaje stałe parametry: **256 MB, 4 iteracje, 4 wątki**. To
 | Pamięć Argon2id | Maszyna 5 GB | 2 GB | 1,5 GB | 1 GB |
 |---|---|---|---|---|
 | 1 GB | 11,2 s | 10,6 s | 10,9 s | niesprawdzone |
-| 256 MB | 3,3 s | niesprawdzone | 3,7 s | 3,6 s |
+| 256 MB | 2,6-3,3 s | niesprawdzone | 3,7 s | 3,6 s |
 
 **Na prawdziwym komputerze to jest niesprawdzone.** Firmware laptopa dzieli pamięć na kawałki inaczej niż maszyna wirtualna. Przed pierwszą instalacją na sprzęcie potrzebna jest próba z pendrive'a (`plan.md`, etap 7).
 
@@ -35,7 +35,7 @@ Najpierw sprawdź układ klawiatury (niżej). Jeśli hasło na pewno jest dobre,
 cryptsetup luksConvertKey --key-slot 0 --pbkdf pbkdf2 /dev/sdXN
 ```
 
-`/dev/sdXN` to partycja z kontenerem (`lsblk -f`, typ `crypto_LUKS`). Dane i klucz w drugim slocie zostają. RATUNEK_WYNIK
+`/dev/sdXN` to partycja z kontenerem (`lsblk -f`, typ `crypto_LUKS`). Dane i klucz w drugim slocie zostają. Sprawdzone: po zmianie z live ISO GRUB otworzył dysk w 5,0 s i system wstał z jednym pytaniem o hasło.
 
 ## Złe hasło
 
