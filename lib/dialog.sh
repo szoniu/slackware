@@ -179,7 +179,8 @@ _gum_drain_tty() {
         sleep 0.15
         dd if=/dev/tty of=/dev/null bs=4096 count=100 iflag=nonblock 2>/dev/null || true
     done
-    while read -t 0.1 -rsn 1 _ </dev/tty 2>/dev/null; do :; done
+    # In a subshell for the same reason as _read_key
+    ( while read -t 0.1 -rsn 1 _ </dev/tty 2>/dev/null; do :; done )
 }
 
 # _read_key — One key from the terminal, not shown. Call it as $(_read_key): after

@@ -157,10 +157,13 @@ gum() {
     if [[ "$1" == --version ]]; then echo $(( $(cat "${CASE}/clock") + START )) > "${CASE}/clock"; fi
     [[ "$1" == choose ]] || return 0
     cat > /dev/null
+    stty -a < /dev/tty | tr ' ;' '\n\n' | grep -xE -- '-?icrnl' >> "${CASE}/icrnl"
     local n took answer
     echo x >> "${CASE}/asked"; n=$(grep -c x "${CASE}/asked")
     read -r took answer <<< "$(sed -n "${n}p" "${CASE}/plan")"
     echo $(( $(cat "${CASE}/clock") + took )) > "${CASE}/clock"
+    # "<milliseconds> ESC": closed without an answer
+    [[ "${answer}" != ESC ]] || return 1
     echo "${answer}"
 }
 printf '%s\n' "$@" > "${CASE}/plan"; echo 1000 > "${CASE}/clock"; : > "${CASE}/asked"
@@ -174,11 +177,43 @@ _asked() {
     _read asked answer
 }
 assert_eq "after 80 ms: the window is shown again" "b 2" "$(_asked "80 a - First" "2000 b - Second")"
+assert_eq "…and Enter is no line feed the second time either" "-icrnl -icrnl" "$(_read asked icrnl | paste -sd' ')"
+assert_eq "closed by an answer of the terminal, not by the user: shown again" "b 2" "$(_asked "40 ESC" "2000 b - Second")"
+assert_eq "Esc after 2 s is the user" " 1" "$(_asked "2000 ESC" "2000 b - Second")"
 assert_eq "after 2 s: taken" "a 1" "$(_asked "2000 a - First" "2000 b - Second")"
 assert_eq "gum needs 400 ms to start, the answer came 100 ms later: shown again" "b 2" \
     "$(START=400 _asked "500 a - First" "2400 b - Second")"
 # A live medium sets its clock from the network, also while a window is open
 assert_eq "the clock went back an hour: taken" "a 1" "$(_asked "-3600000 a - First" "2000 b - Second")"
 assert_eq "three times in a row: taken, no endless loop" "a 3" "$(_asked "80 b - Second" "80 b - Second" "80 a - First" "80 b - Second")"
+
+echo "=== When gum never works, a plain question ==="
+# Three windows closed at once, then the keys go to read
+cat > "${T}/plain.sh" <<'PLAIN'
+#!/usr/bin/env bash
+for _m in constants logging utils dialog; do source "${LIB_DIR}/${_m}.sh"; done
+DIALOG_CMD=gum
+_gum_time_ms() { echo 1000; }
+gum() { if [[ "$1" == choose || "$1" == input ]]; then return 1; fi; }
+rc=0; "$@" > "${CASE}/answer" || rc=$?
+echo "${rc}" > "${CASE}/code"
+PLAIN
+# _plain <name> <prompt to wait for> <keys> <command...>
+_plain() {
+    export CASE="${T}/case-plain-$1"; local prompt="$2" keys="$3" n; shift 3
+    mkdir -p "${CASE}"
+    { for n in {1..150}; do if grep -qaF "${prompt}" "${CASE}/screen" 2>/dev/null; then break; fi; sleep 0.1; done
+      sleep 0.3; printf '%b' "${keys}"; for n in {1..50}; do [[ -e "${CASE}/code" ]] && break; sleep 0.1; done
+    } | timeout 60 script -qfec "$(printf '%q ' bash "${T}/plain.sh" "$@")" "${CASE}/screen" > /dev/null 2>&1 || true
+}
+_plain menu 'Select [1-2' '2\r' dialog_menu "Test" a "First" b "Second" &
+_plain yesno 'es / [N]o' 'n' dialog_yesno "Test" "Turn it on?" &
+wait
+assert_eq "menu: a numbered list, and Enter ends the line" "0 b" "$(_read plain-menu code) $(_read plain-menu answer)"
+assert_eq "yes/no: one key" "1" "$(_read plain-yesno code)"
+
+echo "=== Only _gum_ask starts gum to ask something ==="
+assert_eq "no window of its own way" "" \
+    "$(cd "${SCRIPT_DIR}" && grep -nE '\bgum (choose|input|confirm|write|filter|file)\b' install.sh lib/*.sh tui/*.sh | grep -vE '^[^:]*:[0-9]+:[[:space:]]*#' || true)"
 
 finish
