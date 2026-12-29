@@ -164,6 +164,13 @@ Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu; usypia
 | Aktualizacja zabiera biblioteki programom spoza dystrybucji i nic o tym nie mówi | kompozytor nie wstaje, dowiadujesz się przy logowaniu | `test_snapshots` |
 | `upgrade-all` zostawia pakiety, które Slackware usunął; z czasem tracą biblioteki | rada „zbuduj od nowa” dla czegoś, czego nikt nie buduje (wyszło w maszynie: `kcalutils`) | `test_snapshots` |
 
+Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego powstał (`void`):
+
+| Usterka | Skutek | Test |
+|---|---|---|
+| `wpa_passphrase` 2.11 z live ISO Voida (02.2025) czyta hasło tylko z terminala, nie z potoku | każde hasło do Wi-Fi odrzucone jako złe | `test_wifi` |
+| Działający na live ISO `wpa_supplicant -M` trzyma kartę, a w argumentach nie ma jej nazwy | nasz nie rusza (kod 255), połączenie nieudane mimo dobrego hasła | `test_wifi` |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -260,6 +267,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 ### Etap 7: całość przed sprzętem
 
 - Pełny przebieg z presetu i z kreatora, `--resume` w każdej fazie, drugi live ISO z innej rodziny niż Void (sprawdza też politykę podpisów), przebieg z prawdziwego serwera.
+- **Wi-Fi na tym drugim live ISO:** `_wifi_stop_supplicants` zatrzymuje usługę tylko pod runit. Pod systemd i OpenRC bez NetworkManagera zabity `wpa_supplicant` mógłby wrócić (niesprawdzone).
 - **Próba GRUB-a na docelowym komputerze przed skasowaniem dysku:** pendrive z GRUB-em i małym kontenerem o parametrach instalatora. Maszyna wirtualna nie powie, czy firmware laptopa da GRUB-owi 256 MB na Argon2id ([`luks.md`](luks.md)).
 - **Bramka:** dopiero po zielonym wyniku wybór komputera; wtedy osobny projekt dla Wi-Fi, baterii, usypiania, dual-bootu i modułów danego modelu.
 
@@ -288,10 +296,12 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 
 - **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze.
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues).
+- **Wi-Fi:** hasło i zajęta karta na live ISO Voida poprawione w PR 9, prawdziwe połączenie niesprawdzone: maszyna nie ma karty, a jądro tego ISO nie ma `mac80211_hwsim`.
 - **Następna sesja zaczyna od:** etapu 7 (#8, całość przed sprzętem). Drugi live ISO, `--resume` w każdej fazie, przebieg z prawdziwego serwera.
 - **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #12 (zegar sprzętowy i `ntpd`, z decyzją Macieja). #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
 - **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
+  - Z PR 9: `tui/wifi_config.sh`, `_wifi_psk`, `_wifi_passphrase_ok` i `_wifi_stop_supplicants`, do przeniesienia do każdego instalatora z tym ekranem.
   - Z etapu 5: nic w `lib/` poza usunięciem mango i niri. `slackpkg-snapshot` jest osobnym plikiem (`data/system/`); lista programów bez bibliotek to `foreign_packages`, `missing_libraries`, `dropped_names` i `report_broken`, zależą tylko od bazy `pkgtools` i list `slackpkg`. `tests/e2e/kompozytory.sh` i `udostepnianie.py` (udostępnianie ekranu przez portal) nadają się do każdego systemu z SDDM.
   - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
   - `lib/system.sh`, `system_finalize`: linia `initrd` w GRUB-ie może mieć kilka plików (mikrokod).
