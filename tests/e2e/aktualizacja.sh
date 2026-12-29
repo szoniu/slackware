@@ -119,7 +119,10 @@ kontrola() {
 calosc() {
     local dysk="$1" zrzut="${2:-${VM_DIR}/menu}"
     od_nowa "${dysk}"; przygotuj
-    echo "== Aktualizacja"; aktualizuj
+    # Zalogowana i bezczynna: Plasma usypia komputer po 15 minutach, a to trwa dłużej
+    plasma przed-aktualizacja
+    echo "== Aktualizacja ($(date +%T))"; aktualizuj
+    echo "koniec: $(date +%T)"
     vm ssh 'ls /var/lib/pkgtools/packages | grep -cE "."; slackpkg-snapshot list'
     echo "== Zimny start po aktualizacji"; zimny "${dysk}"
     ok "nowe jądro działa i jest jedyne" "$(vm ssh 'cd /boot; ls vmlinuz-[0-9]* | sed s/vmlinuz-//')" "$(vm ssh 'uname -r')"
@@ -136,6 +139,8 @@ calosc() {
     echo "== Cofnięcie"; cofnij
     echo "== Zimny start po cofnięciu"; zimny "${dysk}"; kontrola
     plasma po-cofnieciu
+    # Na pełnym zestawie to kolejne pół godziny, a sprawdza to samo
+    if pelny; then return 0; fi
     echo "== I jeszcze raz do przodu"; aktualizuj 12; zimny "${dysk}"
     [[ "$(vm ssh 'uname -r')" != "$(cat "${VM_DIR}/jadro-przed.txt")" ]] || die "druga aktualizacja nie zmieniła jądra"
     vm ssh 'slackpkg-snapshot list'

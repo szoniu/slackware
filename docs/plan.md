@@ -140,7 +140,7 @@ Pierwsza wyszła przy instalacji ze starszego drzewa, reszta w przeglądzie ultr
 
 ### Znalezione w etapie 4
 
-Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu, od układów XKB w dół w przeglądzie ultracode. Każda ma test sprawdzony mutacją.
+Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu; usypianie i `rpm` przy aktualizacji pełnego systemu, reszta w przeglądzie ultracode. Każda ma test sprawdzony mutacją.
 
 | Usterka | Skutek | Test |
 |---|---|---|
@@ -153,6 +153,8 @@ Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu, od uk�
 | Prawa plików z `umask` live ISO | przy 077 Plasma nie czyta układu klawiatury ani koloru | `test_install` |
 | Włączony Secure Boot niesprawdzany, a wymóg był tylko zdaniem na ekranie | cała instalacja, po której firmware odrzuca GRUB-a | `test_hardware` |
 | Próg 40 GB nie liczy wymiany ani tego, że ext4 nie kompresuje | brak miejsca przy końcu instalacji, na dysku już skasowanym | `test_validate` |
+| Bezczynna Plasma usypia komputer po 15 minutach, także w środku `slackpkg-snapshot` | wymiana pakietów staje w połowie do obudzenia, a przy pustej baterii zostaje mieszanka dwóch stanów | `test_snapshots` |
+| Kontrola po aktualizacji bierze plik, który skrypt `rpm` sam usuwa, za niepełny pakiet | „THE SYSTEM MAY NOT START” po dobrej aktualizacji | `test_snapshots` |
 | Skrypty `pipewire` i `kscreenlocker` wołają `killall` bez warunku | kończą programy live ISO | `test_pkg` |
 
 ### Zasady na przyszłość z tej samej listy

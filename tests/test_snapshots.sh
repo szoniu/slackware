@@ -60,6 +60,10 @@ echo grub > "${S}/boot/efi/EFI/Slackware/grubx64.efi"
 rm -r "${S}/boot/grub/x86_64-efi"; cp -r "${S}/usr/lib64/grub/x86_64-efi" "${S}/boot/grub/"
 echo "$(sha256sum < "${S}/boot/efi/EFI/Slackware/grubx64.efi" | cut -d' ' -f1) ten-start" > "${S}/boot/grub/x86_64-efi/slackware-loader"
 ATRAPA
+# Prawdziwy trzyma prośbę, dopóki działa jego polecenie; tu wystarczy zapis i chwila życia
+_atrapa elogind-inhibit <<'ATRAPA'
+echo "$*" >> "${S}.czuwa"; while [[ $1 == --* ]]; do shift; done; exec "$@"
+ATRAPA
 # slackpkg według scenariusza: każda linia pliku .plan to jeden przebieg z instalacją
 _atrapa slackpkg <<'ATRAPA'
 nic=0; for a in "$@"; do [[ "${a}" != -default_answer=n ]] || nic=1; done
@@ -183,8 +187,13 @@ assert_contains "…i jak wrócić" "slackpkg-snapshot rollback ${M}" "${WY}"
 assert_contains "wpis migawki: jej jądro" "linux	/@snapshots/${M}/boot/vmlinuz-7.2.11 root=UUID=1 ro" "$(cat "${S}/boot/grub/grub.cfg")"
 assert_eq "ustawienia pakietów przywrócone, zanim nowe jądro zbuduje initrd" "GENERATOR=dracut 1" "$(cat "${S}.generator") $(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 
+assert_contains "w trakcie komputer nie zaśnie ani się nie wyłączy z pulpitu" "--mode=block --what=sleep:idle:shutdown:handle-lid-switch" "$(cat "${S}.czuwa")"
+czuwa="$(sed 's/.*--pid=\([0-9]*\) .*/\1/' "${S}.czuwa")"
+sleep 1.5; assert_false "…a prośba kończy się razem z poleceniem" pgrep -f "[t]ail --pid=${czuwa} -f /dev/null"
+
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
+assert_false "nic do zrobienia: bez wstrzymywania snu" test -e "${S}.czuwa"
 assert_eq "nic nowego: bez migawki" "0 There is nothing to upgrade. " "${KOD} $(tail -1 <<< "${WY}") $(_migawki)"
 _system "bash"; echo "stara lista" > "${S}/var/lib/slackpkg/pkglist"; export SERWER=milczy; _snap --yes; unset SERWER
 assert_eq "serwer nie odpowiada, choć slackpkg kończy z 0: stop bez migawki" "1 " "${KOD} $(_migawki)"
