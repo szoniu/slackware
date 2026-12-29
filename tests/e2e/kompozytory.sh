@@ -59,7 +59,7 @@ buduj() {
 aktualizuj() {
     local rc=0 log="${VM_DIR}/log/wizard-aktualizuj.txt"
     # shellcheck disable=SC2016  # rozwija powłoka w maszynie
-    vm ssh 'cd /home/jan/dotfiles && { sed "/^case \"\${1:-}\" in\$/,\$d" wizard.sh; cat; } > wizard-proba.sh' <<'PROBA'
+    vm ssh 'cd /home/jan/dotfiles && { sed "/^case \"\${1:-}\" in\$/,\$d" wizard.sh; cat; } > wizard-proba.sh && chown jan wizard-proba.sh' <<'PROBA'
 update_system_packages; echo "AKTUALIZACJA kod $?"
 zrodla_przebuduj; echo "PRZEBUDOWA kod $?"
 PROBA

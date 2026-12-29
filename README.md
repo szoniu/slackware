@@ -37,6 +37,8 @@ Pomiar z 29.12.2026: maszyna wirtualna, 4 rdzenie (Core Ultra 9 285H), 5 GiB pam
 
 W trakcie instalacji pobrane pakiety leżą na tym samym dysku i znikają dopiero na końcu.
 
+Budowa innych kompozytorów po instalacji, poza instalatorem, na tej samej maszynie (4 rdzenie, 5 GiB pamięci): mango z cJSON i scenefx 23 s, niri 7,5 min, `xwayland-satellite` 1,5 min, waybar 3 min. Cały zestaw autora, 40 programów razem z Hyprlandem i Quickshellem: 40 min.
+
 ## Szyfrowanie dysku
 
 Zaszyfrowane jest wszystko poza partycją EFI, także `/boot`. Hasło podajesz raz, w GRUB-ie. Pomiary i przepis na wypadek, gdy GRUB nie otwiera dysku: [`docs/luks.md`](docs/luks.md).

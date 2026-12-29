@@ -35,6 +35,7 @@ Instalator ich nie buduje. Decyzja Macieja z 29.12.2026, zmienia plan z 28.12.20
 - **niri 26.04** nie przyjmuje `libdisplay-info` 0.4 z dystrybucji; pomaga 0.3 wlinkowana na stałe. Programy X11 potrzebują jeszcze `xwayland-satellite`. Portalu GNOME, przez który niri udostępnia ekran, w Slackware nie ma.
 - Paska, terminala i menu dla nich (waybar, foot, fuzzel) też nie ma w dystrybucji.
 - Sesja w `/usr/share/wayland-sessions` musi startować przez `dbus-run-session`, bo bez systemd nikt inny nie da jej magistrali.
+- **Czas budowy** (29.12.2026, maszyna z 4 rdzeniami Core Ultra 9 285H i 5 GiB pamięci, razem z pobraniem źródeł): cJSON 3 s, scenefx 5 s, mango 15 s, niri 450 s, `xwayland-satellite` 98 s, waybar 180 s, foot z bibliotekami 18 s, fuzzel 8 s. Dla porównania Hyprland 864 s i Quickshell 389 s.
 - Własne pakiety: znacznik w nazwie i wpis w `/etc/slackpkg/blacklist`. Po aktualizacji `slackpkg-snapshot` powie, które przebudować ([`aktualizacja.md`](aktualizacja.md)).
 
 ## Co słucha w sieci

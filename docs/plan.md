@@ -1,6 +1,6 @@
 # Instalator Slackware: plan etapów
 
-Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etapy 3 i 4 w nocy na 29.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etapy 3 i 4 w nocy na 29.12.2026, etapy 5 i 6 zamknięte 29.12.2026 inaczej, niż zakładał plan. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Podstawa kodu
 
@@ -157,6 +157,13 @@ Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu; usypia
 | Kontrola po aktualizacji bierze plik, który skrypt `rpm` sam usuwa, za niepełny pakiet | „THE SYSTEM MAY NOT START” po dobrej aktualizacji | `test_snapshots` |
 | Skrypty `pipewire` i `kscreenlocker` wołają `killall` bez warunku | kończą programy live ISO | `test_pkg` |
 
+### Znalezione w etapie 5
+
+| Usterka | Skutek | Test |
+|---|---|---|
+| Aktualizacja zabiera biblioteki programom spoza dystrybucji i nic o tym nie mówi | kompozytor nie wstaje, dowiadujesz się przy logowaniu | `test_snapshots` |
+| `upgrade-all` zostawia pakiety, które Slackware usunął; z czasem tracą biblioteki | rada „zbuduj od nowa” dla czegoś, czego nikt nie buduje (wyszło w maszynie: `kcalutils`) | `test_snapshots` |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -235,29 +242,20 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 ### Etap 4: pełny zestaw i Plasma (zrobiony 29.12.2026)
 
 - `lib/desktop.sh`: poziom uruchomienia 4, Plasma na Waylandzie jako pierwsza sesja, klawiatura z kreatora na ekranie logowania i w Plasmie, kolor `#4682B4` (#9), hasło użytkownika w oknach administratora. Resztę daje dystrybucja. Podział i uzasadnienia: [`pulpit.md`](pulpit.md).
-- mango i niri mają osobne kroki `mango_build` i `niri_build`, więc bramka przepuszcza samą Plasmę. Kreator zaznacza je dopiero, gdy jest kod.
 - **Test po zimnym starcie na LUKS (`pulpit.sh calosc`):** logowanie przez SDDM klawiszami, sesja `wayland` w elogind, PipeWire z prawdziwym wyjściem, rozłączenie i połączenie sieci z apletu, okno polkit, blokada ze złym i dobrym hasłem, wyłączenie z menu. Kolor sprawdzany co do piksela.
 - **Nieznana karta (void#38):** trzy próby na kartach, których instalator nie rozpoznaje. virtio z 3D: Plasma na karcie. Zwykły VGA bez 3D: Plasma na Waylandzie rysowana przez procesor (`llvmpipe`). Karta bez sterownika w jądrze (zablokowany moduł, nie ma `/dev/dri`): SDDM czeka, a na monitorze jest zwykłe logowanie tekstowe.
 - **Bluetooth:** w maszynie nie ma kontrolera. Z wirtualnym (`hci_vhci`) `rc.bluetooth` uruchamia `bluetoothd`, a ten odpowiada na magistrali. Parowanie niesprawdzone.
 - **Migawki na pełnym zestawie:** ze stanu z 19.10.2026 do 28.12.2026 (1009 pakietów, jądro 7.2.11 -> 7.3.11, 32 minuty) przy zalogowanej, bezczynnej Plasmie, potem start z migawki i cofnięcie, po którym suma każdego pliku jest jak przed aktualizacją. Osobno 13 pakietów z prawdziwego serwera (`ftp.slackware.pl`) i cofnięcie. Po każdym zimnym starcie logowanie do Plasmy. Gdy maszyna zgasła w połowie wymiany, system nie miał pulpitu, a migawka z menu wstała z działającą Plasmą.
 - **Kreator** przechodzi cały na konsoli maszyny, z zrzutem każdego ekranu.
 
-### Etap 5: mango
+### Etapy 5 i 6: mango i niri (zamknięte jedną próbą 29.12.2026)
 
-- `slackbuilds/` dla cJSON, scenefx, mango, waybar, foot, fuzzel, dunst; sesja z magistralą D-Bus; kontrola bibliotek i przebudowa.
-- **Test:** logowanie do mango, terminal, pasek, menu, aplikacja X11, udostępnianie ekranu; w domu użytkownika nic nie należy do roota.
-- **Zepsuty most:** brak źródeł mango: instalacja kończy się jawnym ostrzeżeniem i działającą Plasmą.
-- **Informacja z innej sesji (28.12.2026, budowa na `-current` w kontenerze), u nas niesprawdzona:**
-  - mango 0.19.22 wymaga wlroots 0.20 i scenefx 0.5; cJSON 1.7 z nowym CMake potrzebuje `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`. mango budowało się 31 s, waybar 177 s.
-  - Archiwa generowane przez GitLaba zmieniają kompresję, więc sumy się rozjeżdżają: przypinać pliki wydań.
-  - Własny wlroots pod inną nazwą niż pakiet dystrybucji, bo stoi na nim `labwc`.
-  - W pakiecie robionym przez `tar` bez wpisów katalogów: rozpakowane `./usr` nadaje systemowemu `/usr` prawa z katalogu budowy.
-
-### Etap 6: niri
-
-- `slackbuilds/` dla niri i xwayland-satellite, sesja obok mango.
-- **Test:** jak w etapie 5. Do zmierzenia: czas budowy i zużycie pamięci przy limicie 6 GB.
-- **Informacja z innej sesji (28.12.2026), u nas niesprawdzona:** niri 26.04 nie przyjmuje `libdisplay-info` 0.4 z `-current`, tamta sesja buduje statyczną 0.3.0 tylko dla niego. Przy budowie bez sieci trzeba dopisać źródło git `smithay` do `.cargo/config.toml` (rewizja z `Cargo.lock`).
+- **Decyzja Macieja (ankieta 29.12.2026):** instalator nie buduje mango ani niri. Robi to po instalacji wizard z prywatnych dotfiles, który ma już przypięte wersje, sumy i przebudowę. Dawny plan (własny katalog `slackbuilds/`) jest nieaktualny. Uzasadnienie i to, co zostaje osobom bez tego wizarda: [`pulpit.md`](pulpit.md), „mango i niri”.
+- Z instalatora zniknęły: ekran sesji, `ENABLE_MANGO`, `ENABLE_NIRI`, faza `desktop_build` i znacznik `_sinst`. Bramka niedokończonych faz zostaje na przyszłość.
+- **`slackpkg-snapshot`** wypisuje pakiety spoza dystrybucji, którym zabrakło biblioteki, a osobno te, które Slackware usunął ([`aktualizacja.md`](aktualizacja.md)). Niczego nie przebudowuje (ankieta 29.12.2026).
+- **Próba na LUKS, każdy wynik po zimnym starcie:** system z tego instalatora ze stanu z 19.10.2026, wizard (40 programów, 40 min, kod 0), logowanie hasłem przez SDDM do mango i niri: terminal i menu ze skrótów, program X11, dźwięk, w katalogu domowym nic nie należy do roota. W mango udostępnianie ekranu tą drogą co przeglądarka: portal, zgoda myszą, klatka z PipeWire. niri ekranu nie udostępnia, bo Slackware nie ma portalu GNOME.
+- **Aktualizacja do 28.12.2026** przez „Aktualizuj WSZYSTKO” wizarda, przy zalogowanej sesji niri: migawka, jądro 7.2.11 -> 7.3.11, lista (`hyprgraphics` i Hyprland bez `libjxl.so.0.12`), przebudowa, 57 minut razem na mocno obciążonym gospodarzu. Potem mango, niri i Plasma działają, a Plasma ma wszystkie ustawienia z etapu 4.
+- **Wyszło w próbie:** wizard zatrzymywał się bez końca w sieci, która nie przepuszcza `ping` (`slackpkg update gpg` pyta wtedy mimo `-batch`), i omijał `slackpkg-snapshot`. Oba poprawione w dotfiles.
 
 ### Etap 7: całość przed sprzętem
 
@@ -288,18 +286,17 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 
 ## Handoff
 
-- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026.
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #6 to etap 5, #8 to etap 7.
-- **Kolejność scalania:** PR 5 (#10), PR 6 (etap 3), potem etap 4, którego podstawą jest gałąź etapu 3 z dołączonym #10.
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze.
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues).
+- **Następna sesja zaczyna od:** etapu 7 (#8, całość przed sprzętem). Drugi live ISO, `--resume` w każdej fazie, przebieg z prawdziwego serwera.
+- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #12 (zegar sprzętowy i `ntpd`, z decyzją Macieja). #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
 - **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
-- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #12 (zegar sprzętowy i `ntpd`, z decyzją Macieja), #9 (kolor: zostaje dla mango i niri).
-- **Następna sesja zaczyna od:** etapu 5 (#6, mango). Funkcja `mango_build` w `lib/` sama odblokowuje bramkę i zaznacza mango w kreatorze. Kolor jest w `DESKTOP_COLOR`, układ klawiatury daje `_xkb_for_keymap`, sesje w SDDM sprawdza `pulpit.sh`. Wizard z dotfiles buduje już mango, niri i Hyprlanda ze źródeł na Slackware (`lib/zrodla.lista`): stamtąd wersje, sumy i pułapki, a skrypty budowania tutaj własne.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
+  - Z etapu 5: nic w `lib/` poza usunięciem mango i niri. `slackpkg-snapshot` jest osobnym plikiem (`data/system/`); lista programów bez bibliotek to `foreign_packages`, `missing_libraries`, `dropped_names` i `report_broken`, zależą tylko od bazy `pkgtools` i list `slackpkg`. `tests/e2e/kompozytory.sh` i `udostepnianie.py` (udostępnianie ekranu przez portal) nadają się do każdego systemu z SDDM.
   - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
   - `lib/system.sh`, `system_finalize`: linia `initrd` w GRUB-ie może mieć kilka plików (mikrokod).
   - `lib/utils.sh`, `is_secure_boot`, i jego sprawdzenie na ekranie powitalnym oraz w `preflight`: dotyczy każdego instalatora bez podpisanego GRUB-a.
   - `lib/config.sh`: miejsce na root liczone bez wymiany i osobno dla btrfs.
-  - `tui/summary.sh`: wybór bez kodu odsyła do ekranu wyboru, zanim padnie pytanie o skasowanie dysku.
   - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
   - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).
   - Z etapu 3: `zz-luks.conf` dla dracuta, plik wymiany na `@swap`, odrzucanie układu btrfs z dwukropkiem na końcu, `grub-install` przez skrypt w systemie, `install_system_file`.
