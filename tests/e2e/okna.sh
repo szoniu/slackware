@@ -4,8 +4,12 @@
 vm() { bash "${HERE}/vm.sh" "$@"; }
 
 n=0
-# KONSOLA=3: na live ISO z pulpitem pierwsza jest zajęta, więc kreator idzie na trzeciej
-tekst() { vm ssh "tr -d '\0' < /dev/vcs${KONSOLA:-1}" 2>/dev/null; }
+# KONSOLA=3: na live ISO z pulpitem pierwsza jest zajęta, więc kreator idzie na trzeciej.
+# vcsu podaje znaki; vcs numery glifów, które tylko przy części czcionek są kodami ASCII.
+tekst() {
+    local k="${KONSOLA:-1}"
+    vm ssh "iconv -f UTF-32LE -t UTF-8 /dev/vcsu${k} 2>/dev/null || tr -d '\\0' < /dev/vcs${k}" 2>/dev/null
+}
 # ekran <nazwa> <tytuł okna> <klawisz | t:tekst>
 ekran() {
     local i przed
