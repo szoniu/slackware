@@ -70,7 +70,7 @@ Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pami
 | mango, niri i Plasma z wizardem z dotfiles 7f5365cd, na systemie z presetu | b6974b7 | zielony |
 | Aktualizacja tego systemu do `-current` z 28.12.2026, przebudowa, trzy sesje | b6974b7 | zielony |
 | Start z migawki, cofnięcie, trzy sesje | b6974b7 | zielony; jedyny inny plik założyła sama próba (`sudoers.d/99-proba`), kontrola bazy pakietów powtarzana |
-| Hibernacja na systemie bez blokady, zwykły VGA | 7634af4 | **usterka potwierdzona:** po włączeniu system od zera, niezapisana praca przepada |
+| Hibernacja na systemie bez blokady, zwykły VGA | c520a2d | **usterka potwierdzona:** po włączeniu system od zera, niezapisana praca przepada |
 | Kreator klawiszami, pełny zestaw z prawdziwego serwera | c6ab5cc | zielony |
 | Pulpit na tej instalacji | c6ab5cc | zielony poza wyłączeniem z menu |
 | Preset na czystej maszynie, stan `-current` z 19.10.2026 | c6ab5cc | zielony |
