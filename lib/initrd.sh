@@ -23,6 +23,14 @@ initrd_build() {
     [[ -f "${kernel}" && -d "${root}/lib/modules/${version}" ]] || \
         die "No kernel with its modules in ${root}/boot - the system would not start"
 
+    # What dracut picks the drivers from. In void a power cut left it empty, and the
+    # system did not start; here it is a file of the package, so this is a second net.
+    if [[ ! -s "${root}/lib/modules/${version}/modules.dep" ]]; then
+        ewarn "The list of kernel modules is empty - making a new one"
+        try_must "Listing the kernel modules" depmod "${version}"
+        [[ -s "${root}/lib/modules/${version}/modules.dep" ]] || die "There is no list of modules for Linux ${version} - the system would not start"
+    fi
+
     # An old file must not pass for a new one
     rm -f "${root}/boot/initrd-${version}.img"
     try_must "Building the initrd for ${version} (dracut)" _initrd_generate "${version}"

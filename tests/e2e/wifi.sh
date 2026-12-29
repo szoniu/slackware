@@ -7,14 +7,14 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
-export VM_LIVE=fedora KONSOLA=3
+export VM_LIVE=fedora EKRAN_PLIK=/root/ekran.txt
 dysk="${1:?dysk}"; OUT="${2:?katalog zrzutów}"; mkdir -p "${OUT}"
 source "${HERE}/okna.sh"
 g() { vm ssh "bash /root/slackware/tests/e2e/wifi-w-gosciu.sh $*"; }
 
 vm stop >/dev/null; vm live "${dysk}"; vm wpusc; vm wgraj; g start
 vm qmp key ctrl-alt-f3; sleep 2; vm qmp type 'root\n'; sleep 2
-vm qmp type 'clear; cd /root/slackware && ./install.sh --dry-run\n'
+vm qmp type 'clear; cd /root/slackware && script -qfc "./install.sh --dry-run" /root/ekran.txt\n'
 ekran witaj "Press OK to check" ret;     ekran wymagania "Prerequisites" ret
 ekran preset "Load Preset" ret;          ekran sprzet "Hardware Detected" ret
 ekran sieci "Select Wi-Fi Network" ret

@@ -166,15 +166,15 @@ _btrfs_mounts() {
 }
 BTRFS_SUBVOLUMES="@:/:@home:/home"
 assert_eq "układ @/@home: utworzony i zamontowany" \
-    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
+    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
 układ=[@:/:@home:/home]" "$(_btrfs_mounts 0)"
 assert_contains "nieustawiony układ: domyślny" "układ=[${BTRFS_DEFAULT_SUBVOLUMES}]" "$(unset BTRFS_SUBVOLUMES; _btrfs_mounts 0)"
 BTRFS_SUBVOLUMES=""
 assert_eq "pusty układ: root bez subvol=, nic nie powstaje" \
-    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[]" "$(_btrfs_mounts 0)"
 assert_eq "pusty układ, ale @ już jest: montowane @ i zapisane w układzie" \
-    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[@:/]" "$(_btrfs_mounts 1)"
 
 # Drugi przebieg w tej samej sesji: root zamontowany, plik kreatora mówi "pusto".
@@ -210,6 +210,11 @@ _bez_listy() {
 for uklad in "" "@:/"; do
     assert_eq "subwolumenów nie da się odczytać (układ '${uklad}'): stop, odmontowane, nic nie powstaje" "mount /dev/f2 ${T}/bez-listy umount" "$(_bez_listy "${uklad}" | paste -sd' ' -)"
 done
+
+out=$( DRY_RUN=0 FILESYSTEM=ext4 ROOT_PARTITION=/dev/f2 ESP_PARTITION=/dev/f1 SWAP_TYPE=zram MOUNTPOINT="${T}/ext"
+       mountpoint() { return 1; }; mount() { echo "mount ${*//${T}\/ext/T}"; }; try() { shift; "$@"; }
+       mount_filesystems 2>/dev/null | grep -v INFO | paste -sd'|' - )
+assert_eq "ext4: cel prywatny, zanim cokolwiek trafi pod niego" "mount /dev/f2 T|mount --make-private T|mount /dev/f1 T/boot/efi" "${out}"
 
 echo "=== Odmontowanie na koniec wyłącza plik wymiany ==="
 out=$( DRY_RUN=0 SWAP_TYPE=file LUKS_ENABLED=yes PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"

@@ -6,8 +6,14 @@ vm() { bash "${HERE}/vm.sh" "$@"; }
 n=0
 # KONSOLA=3: na live ISO z pulpitem pierwsza jest zajęta, więc kreator idzie na trzeciej.
 # vcsu podaje znaki; vcs numery glifów, które tylko przy części czcionek są kodami ASCII.
+# EKRAN_PLIK: Fedora od wydania 44 rysuje konsole sama (kmscon) i w jądrze jest pusto.
+# Wtedy instalator działa pod script, a ekranem jest wszystko od ostatniego czyszczenia.
 tekst() {
     local k="${KONSOLA:-1}"
+    if [[ -n "${EKRAN_PLIK:-}" ]]; then
+        vm ssh "python3 -c 'import re,sys; d=open(sys.argv[1],\"rb\").read()[-60000:].decode(\"utf-8\",\"replace\"); d=re.split(r\"\\x1b\\[2J\",d)[-1]; print(re.sub(r\"\\x1b[\\[\\]][0-9;?]*[A-Za-z]\",\"\",d))' ${EKRAN_PLIK}" 2>/dev/null
+        return
+    fi
     vm ssh "iconv -f UTF-32LE -t UTF-8 /dev/vcsu${k} 2>/dev/null || tr -d '\\0' < /dev/vcs${k}" 2>/dev/null
 }
 # ekran <nazwa> <tytuł okna> <klawisz | t:tekst>
