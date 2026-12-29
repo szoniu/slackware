@@ -36,7 +36,8 @@ _mount_installed_root() {
     else
         mount_untouched "${part}" "${fstype}" "${mp}" || return 1
     fi
-    _has_checkpoints "${mp}" || return 0
+    # Not "are there checkpoints": those can be in the journal only
+    [[ -d "${mp}${TARGET_STATE_DIR}" && ! -L "${mp}${TARGET_STATE_DIR}" ]] || return 0
     release_untouched "${mp}" || return 1
     mount -o "ro${subvol:+,subvol=${subvol}}" "${part}" "${mp}" 2>/dev/null
 }
@@ -196,6 +197,11 @@ try_resume_from_disk() {
     RESUME_HAS_CONFIG=0
     RESUME_LOCKED=""
     RESUME_UNREADABLE=""
+
+    # Without it no partition can be looked at safely, and every one would seem unreadable
+    command -v blockdev >/dev/null 2>&1 || install_live_tools blockdev || true
+    command -v blockdev >/dev/null 2>&1 || \
+        die "This live medium has no blockdev (package util-linux). Install it and run --resume again. Nothing was changed."
 
     einfo "Scanning partitions for previous installation data..."
 

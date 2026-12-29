@@ -618,6 +618,14 @@ _atrapa efibootmgr <<'ATRAPA'
 if [[ "$1" == --create ]]; then printf 'Boot0002* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' >> "${S}.efi"; else echo "BootCurrent: 0007"; cat "${S}.efi"; fi
 ATRAPA
 assert_eq "firmware, które wpis przyjmuje i gubi: tak samo" "0 nowy" "$(WPIS=bbbb-2 _hak stary dobry; echo "${KOD} ${ZAPAS}")"
+# Dwie wymiany bez restartu: obok ma zostać ten, z którego maszyna naprawdę wstała
+WPIS=bbbb-2 _hak stary dobry; echo trzeci > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; printf 'nic\n' > "${S}.efi"
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "druga wymiana w tym samym uruchomieniu: obok dalej ten sprzed pierwszej" "nowy dobry" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -)"
+_atrapa mv <<< 'if [[ -n "${PELNY_ESP:-}" && "$*" == *BOOTX64.EFI ]]; then exit 1; fi; exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"'
+export PELNY_ESP=1; WPIS=bbbb-2 _hak stary dobry; unset PELNY_ESP
+assert_eq "zapasu nie dało się wymienić: kod 1 i bez zapisu, że gotowe" "1 dobry stary" "${KOD} ${ZAPAS} $(cut -d' ' -f1 "${S}/boot/grub/x86_64-efi/slackware-loader" | grep -qx "$(echo stary | sha256sum | cut -d' ' -f1)" && echo stary)"
+command rm -f "${ATRAPY}/mv"; hash -r
 assert_eq "pierwsza instalacja, bez śladu poprzedniej: nowy wpis wystarcza" "0 dobry" "$(WPIS=bbbb-2 BEZ_SLADU=1 _hak "" dobry; echo "${KOD} ${ZAPAS}")"
 
 finish

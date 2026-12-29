@@ -66,7 +66,8 @@ if loader_is_proven; then copy_to_spare || fail "cannot save the present loader 
 device=$(findmnt -nro SOURCE -M "$ESP" | tail -n 1)
 guid=$(blkid -s PARTUUID -o value "$device")
 # Installed before, and the entry is gone: this firmware forgets them
-forgotten=""
+forgotten="" last_id=""
+if [ -r "$RECORD" ]; then read -r _ last_id < "$RECORD"; fi
 if [ -s "$RECORD" ] && [ -n "$guid" ] && ! entry_exists "$guid"; then forgotten=yes; fi
 
 modules=""
@@ -88,8 +89,6 @@ if ! put_loader; then
 fi
 sync
 [ -s "$LOADER" ] || fail "grub-install left no $LOADER"
-echo "$(loader_sum) $BOOT_ID" > "$RECORD" || fail "cannot write $RECORD"
-sync -f "$RECORD"
 # The very first one: nothing better to keep
 if [ ! -s "$SPARE" ]; then copy_to_spare || echo "WARNING: $SPARE could not be written" >&2; fi
 
@@ -101,8 +100,14 @@ if [ -n "$guid" ] && ! entry_exists "$guid"; then
 fi
 # Without a lasting entry the firmware starts the spare, at every start. It would keep
 # the GRUB of the first day, so it gets the new one; the one before it stays beside it.
+# After a second new one without a restart that is still the one the machine was started by.
 if [ -n "$guid" ] && ! cmp -s "$LOADER" "$SPARE" && { [ -n "$forgotten" ] || ! entry_exists "$guid"; }; then
-    cp "$SPARE" "$SPARE.old" || rm -f "$SPARE.old"
+    if [ ! -s "$SPARE.old" ] || [ "$last_id" != "$BOOT_ID" ]; then
+        cp "$SPARE" "$SPARE.old" || rm -f "$SPARE.old"
+    fi
     copy_to_spare || { echo "$SPARE could not be replaced, the machine starts with the old GRUB" >&2; exit 1; }
 fi
+# Last: slackpkg-snapshot takes this for the proof that all of it is done
+echo "$(loader_sum) $BOOT_ID" > "$RECORD" || fail "cannot write $RECORD"
+sync -f "$RECORD"
 exit 0

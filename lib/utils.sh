@@ -415,6 +415,7 @@ on_terminal() {
 # --resume does not repeat the phase, and nobody would hear of it.
 _keep_skipped_log() {
     local kept="${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi    # its target is thrown away
     [[ -s "${SKIPPED_LOG}" && "${CHECKPOINT_DIR}" == "$(_target_checkpoint_dir)" && "${SKIPPED_LOG}" != "${kept}" ]] || return 0
     mkdir -p "${kept%/*}" 2>/dev/null || true
     if { cat "${SKIPPED_LOG}" >> "${kept}"; } 2>/dev/null; then : > "${SKIPPED_LOG}"; fi

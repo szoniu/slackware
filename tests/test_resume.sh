@@ -80,7 +80,9 @@ assert_eq "…i żaden dziennik nie jest odtwarzany" \
 _reset; _part sda1 ext4 "" 1; : > "${T}/opcje.log"; _resume >/dev/null
 assert_eq "nasza przerwana: drugi raz, z dziennikiem, bo po awarii część danych jest tylko w nim" "ro,noload /dev/sda1|ro /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
 _reset; PARTS="/dev/sda1 ext4"$'\n'; mkdir -p "${DEV}/sda1${TARGET_STATE_DIR}"; : > "${T}/opcje.log"; _resume >/dev/null
-assert_eq "sam katalog o naszej nazwie, bez punktów: nie nasza, dziennik zostaje" "ro,noload /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
+assert_eq "nasz katalog bez punktów: mogą być tylko w dzienniku, więc jest odtwarzany" "ro,noload /dev/sda1|ro /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; PARTS="/dev/sda1 ext4"$'\n'; mkdir -p "${DEV}/sda1/cudzy" "${DEV}/sda1${TARGET_STATE_DIR%/*}"; ln -s ../../cudzy "${DEV}/sda1${TARGET_STATE_DIR}"; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "…a dowiązanie o tej nazwie nie jest nasze" "ro,noload /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
 _reset; _part sda2 btrfs /@ 1; : > "${T}/opcje.log"; _resume >/dev/null
 assert_eq "…tak samo w @" "ro,rescue=nologreplay,subvol=@ /dev/sda2|ro,subvol=@ /dev/sda2" "$(paste -sd'|' "${T}/opcje.log")"
 
@@ -118,6 +120,13 @@ assert_eq "nie daje się zamontować: tak samo" "3 [/dev/sdb1]" "$(_nieobejrzana
 assert_eq "…ale dysk pod LVM ogląda się pod inną nazwą" "2 []" "$(_nieobejrzana 'mkdir -p "${T}/sys/class/block/sdb1/holders/dm-3"')"
 _reset; PARTS="/dev/sdb1 xfs"$'\n'; _part sda2 ext4 "" 1
 assert_eq "…a znaleziona gdzie indziej jest ważniejsza" "0 [/dev/sdb1]" "$(_nieobejrzana '')"
+
+_reset; _part sda2 ext4 "" 1
+out=$( ( unset -f blockdev; command() { if [[ "$1 $2" == "-v blockdev" ]]; then [[ -e "${T}/jest-blockdev" ]]; else builtin command "$@"; fi; }
+      install_live_tools() { echo "dogrywa $1"; }; try_resume_from_disk 2>&1; echo dalej ) || true)
+assert_contains "bez blockdev: próbuje go dograć" "dogrywa blockdev" "${out}"
+assert_contains "…a gdy się nie da, mówi, czego brakuje, zamiast 'nic nie ma'" "has no blockdev (package util-linux)" "${out}"
+assert_not_contains "…i nie idzie dalej" "dalej" "${out}"
 
 echo "=== Zamknięte kontenery LUKS (void#44) ==="
 # _luks <partycja> <hasło> [instalacja 0/1] — kontener; w środku ext4, z instalacją albo bez
