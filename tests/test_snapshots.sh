@@ -62,7 +62,7 @@ echo "$(sha256sum < "${S}/boot/efi/EFI/Slackware/grubx64.efi" | cut -d' ' -f1) t
 ATRAPA
 # Prawdziwy trzyma prośbę, dopóki działa jego polecenie; tu wystarczy zapis i chwila życia
 _atrapa elogind-inhibit <<'ATRAPA'
-echo "$*" >> "${S}.czuwa"; while [[ $1 == --* ]]; do shift; done; exec "$@"
+echo "$*" >> "${S}.czuwa"; echo $$ > "${S}.czuwa-pid"; while [[ $1 == --* ]]; do shift; done; exec "$@"
 ATRAPA
 # slackpkg według scenariusza: każda linia pliku .plan to jeden przebieg z instalacją
 _atrapa slackpkg <<'ATRAPA'
@@ -188,8 +188,8 @@ assert_contains "wpis migawki: jej jądro" "linux	/@snapshots/${M}/boot/vmlinuz-
 assert_eq "ustawienia pakietów przywrócone, zanim nowe jądro zbuduje initrd" "GENERATOR=dracut 1" "$(cat "${S}.generator") $(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 
 assert_contains "w trakcie komputer nie zaśnie ani się nie wyłączy z pulpitu" "--mode=block --what=sleep:idle:shutdown:handle-lid-switch" "$(cat "${S}.czuwa")"
-czuwa="$(sed 's/.*--pid=\([0-9]*\) .*/\1/' "${S}.czuwa")"
-sleep 1.5; assert_false "…a prośba kończy się razem z poleceniem" pgrep -f "[t]ail --pid=${czuwa} -f /dev/null"
+sleep 1.5; assert_false "…a prośba kończy się razem z poleceniem" kill -0 "$(cat "${S}.czuwa-pid")"
+kill "$(cat "${S}.czuwa-pid")" 2>/dev/null || true    # gdy test padł, nic po nim nie zostaje
 
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
