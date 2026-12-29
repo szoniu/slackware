@@ -1,0 +1,58 @@
+# Aktualizacja i cofanie
+
+Polecenie `slackpkg-snapshot` na zainstalowanym systemie. Próby z 29.12.2026 w maszynie wirtualnej, na dysku zaszyfrowanym (LUKS2 z Argon2id): instalacja ze stanu `-current` z 19.10.2026, aktualizacja do stanu z 28.12.2026. Zmieniły się między innymi jądro 7.2.11 → 7.3.11, GRUB 2.16-4 → 2.16-5, dracut 112 → 113, `pkgtools` i sam `slackpkg`. Każdy wynik pochodzi z zimnego startu.
+
+## Polecenia
+
+| Polecenie | Co robi |
+|---|---|
+| `slackpkg-snapshot` | listy, migawka, wpis w menu, `install-new` i `upgrade-all`, kontrola, czy system wstanie |
+| `slackpkg-snapshot list` | migawki, od najstarszej |
+| `slackpkg-snapshot rollback [NAZWA]` | system z migawki zajmuje miejsce obecnego, a obecny zostaje jako migawka |
+| `slackpkg-snapshot create` | migawka zrobiona ręcznie; sama nie znika |
+| `slackpkg-snapshot delete NAZWA...` | usuwa migawki, najpierw z menu |
+
+`--yes` odpowiada za właściciela, także na pytania `slackpkg`. Dziennik: `/var/log/slackpkg-snapshot.log`. Ustawienia: `/etc/default/slackpkg-snapshot` (`KEEP`, `INSTALL_NEW`).
+
+Migawka obejmuje subwolumen `@`: programy, `/etc`, `/root`, `/boot` z jądrem i initrd oraz bazę pakietów `/var/lib/pkgtools`. `/home` i `/var/log` zostają bez zmian. Subwolumeny utworzone przez właściciela wewnątrz `@` do migawki nie wchodzą, tak działa btrfs.
+
+Do `/.snapshots` ma dostęp tylko root: stare migawki zawierają stare programy suid, także te ze znanymi już lukami.
+
+## Gdy system nie wstaje
+
+1. W GRUB-ie wybrać „Snapshots of the system” i migawkę. Startuje jej jądro z jej initrd, więc uszkodzone jądro systemu nie przeszkadza.
+2. Po zalogowaniu `slackpkg-snapshot rollback`. Bez nazwy bierze migawkę, z której system działa.
+3. Restart.
+
+Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zostają w niej i przechodzą dalej przy cofnięciu.
+
+## Dlaczego tak
+
+- **Migawka do zapisu, nie tylko do odczytu.** `rc.S` musi przemontować root do zapisu, inaczej zatrzymuje start.
+- **Wpis w menu przed ruszeniem pakietów.** Gdy migawka nie trafi do `grub.cfg`, aktualizacja się nie zaczyna.
+- **`rootflags` na końcu wiersza jądra.** Initrd ma w sobie `subvol=/@`, ale dracut bierze ostatnią wartość, a ta z menu jest po niej. Sprawdzone startem.
+- **Cofnięcie jednym krokiem.** `mv --exchange` zamienia miejscami `@` i przygotowaną kopię migawki, więc w żadnej chwili nie ma dysku bez `@`. Menu i moduły GRUB-a są w kopii gotowe wcześniej.
+- **Program GRUB-a na partycji EFI zostaje przy cofnięciu.** Jego moduły przechodzą do cofniętego systemu, bo tamten może mieć starsze.
+- **Przerwana aktualizacja nie jest ponawiana.** `upgradepkg` zostawia wtedy dwa wpisy jednego pakietu, a `slackpkg` proponuje usunąć oba. Polecenie odmawia i podaje migawkę.
+- **Ponowienie po błędzie pobierania nie robi drugiej migawki**, żeby stan na wpół zaktualizowany nie wypchnął ostatniego dobrego.
+
+## Wymiana GRUB-a
+
+`UPGRADE.TXT` każe po zmianie wersji GRUB-a uruchomić `grub-install`. Robi to `/boot/grub/grub-install-slackware.sh`: uruchamia go sam pakiet `grub` (`GRUB_INSTALL_SCRIPT`), a `slackpkg-snapshot` porównuje potem moduły i w razie różnicy uruchamia go jeszcze raz.
+
+Zapis programu na partycji EFI i modułów w `/boot/grub` to dwa różne systemy plików, więc brak prądu między nimi mógłby zostawić komputer bez menu. Dlatego:
+
+- przed wymianą działający program trafia do `EFI/BOOT/BOOTX64.EFI`, który firmware uruchamia, gdy zwykłego nie da się wczytać;
+- wszystko, czego potrzebuje menu, jest wbudowane w program, więc startuje on także bez modułów w `/boot/grub`.
+
+## Pliki `.new`
+
+`slackpkg` nie zadaje pytań o nowe wersje plików konfiguracyjnych; polecenie wypisuje je na końcu. Dwa z nich zawierają ustawienie, bez którego system przestaje działać jak trzeba (`GENERATOR=dracut`, `GRUB_ENABLE_CRYPTODISK=y`, [`luks.md`](luks.md)). Pilnuje ich `/etc/geninitrd.d/pre-install/10-slackware-installer.sh`: `geninitrd` woła go przed każdym initrd, także przy zwykłym `slackpkg upgrade-all`.
+
+## Plik wymiany
+
+Zmierzone: przy aktywnym pliku wymiany w `@` btrfs odmawia migawki (`Text file busy`), a z plikiem na osobnym subwolumenie ją robi. Plik wymiany leży więc na `@swap`, zamontowanym w `/swap`, i kreator oferuje go także razem z migawkami.
+
+## Pakiety instalatora
+
+Pakiety budowane przez instalator (etapy 5 i 6) mają na końcu nazwy znacznik `_sinst`, a `/etc/slackpkg/blacklist` go wyklucza. Bez tego `slackpkg clean-system` usunąłby wszystko, czego nie ma w dystrybucji.

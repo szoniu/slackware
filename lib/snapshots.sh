@@ -24,6 +24,9 @@ snapshots_setup() {
         echo "INSTALL_NEW=${install_new}"
     } > "${conf}"
 
+    # Closed to users: old snapshots hold old suid programs with known holes
+    chmod 700 "${SYS_ROOT:-}/.snapshots" || record_problem "Other users can read /.snapshots"
+
     # The command checks where / and /.snapshots come from before it does anything
     if ! problem=$("${SYS_ROOT:-}/usr/local/sbin/slackpkg-snapshot" list 2>&1); then
         record_problem "Snapshots do not work: ${problem}"

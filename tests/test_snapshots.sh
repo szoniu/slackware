@@ -66,6 +66,7 @@ fi
 if [[ "$c" == install-new ]]; then exit 20; fi
 [[ -s "${S}.plan" ]] || exit 20
 if [[ ${nic} -eq 1 ]]; then [[ -z "${ZEPSUTA_BAZA:-}" ]] || echo "You have a broken /var/log/packages"; exit 0; fi
+grep '^GENERATOR=' "${S}/etc/default/geninitrd" > "${S}.generator"
 krok=$(head -1 "${S}.plan"); sed -i 1d "${S}.plan"; kod=0
 for k in ${krok}; do case "$k" in
     jadro)   rm "${S}"/boot/{vmlinuz,initrd}-7.2.11*; echo k > "${S}/boot/vmlinuz-7.3.11"; echo "${INITRD:-dobry}" > "${S}/boot/initrd-7.3.11.img"
@@ -117,6 +118,9 @@ _system
 assert_true "polecenie na miejscu" test -x "${S}/usr/local/sbin/slackpkg-snapshot"
 assert_true "…i skrypt menu" test -x "${S}/etc/grub.d/43_slackpkg-snapshot"
 assert_eq "zostaje 5 migawek, nowe pakiety też" "KEEP=5 INSTALL_NEW=yes" "$(grep -v '^#' "${S}/etc/default/slackpkg-snapshot" | sed '/^$/d' | paste -sd' ' -)"
+assert_eq "do starych programów suid w migawkach dostaje się tylko root" "rwx------" "$(file_mode "${S}/.snapshots")"
+chmod 755 "${S}/.snapshots"; _snap --yes
+assert_eq "…a polecenie tego pilnuje" "rwx------" "$(file_mode "${S}/.snapshots")"
 PACKAGE_SET=minimal snapshots_setup >/dev/null 2>&1
 assert_contains "krótka lista: bez install-new, który ściągnąłby resztę dystrybucji" "INSTALL_NEW=no" "$(cat "${S}/etc/default/slackpkg-snapshot")"
 echo / > "${S}.snapshots"; : > "${SKIPPED_LOG}"; snapshots_setup >/dev/null 2>&1
@@ -136,17 +140,19 @@ assert_eq "znacznik zdjęty" "nie" "$(_znacznik)"
 assert_contains "mówi o nowym jądrze" "Linux 7.2.11 was replaced by 7.3.11" "${WY}"
 assert_contains "…i jak wrócić" "slackpkg-snapshot rollback ${M}" "${WY}"
 assert_contains "wpis migawki: jej jądro" "linux	/@snapshots/${M}/boot/vmlinuz-7.2.11 root=UUID=1 ro" "$(cat "${S}/boot/grub/grub.cfg")"
-assert_eq "ustawienia pakietów przywrócone przed aktualizacją" "1 1" "$(grep -c '^GENERATOR=dracut$' "${S}/etc/default/geninitrd") $(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
+assert_eq "ustawienia pakietów przywrócone, zanim nowe jądro zbuduje initrd" "GENERATOR=dracut 1" "$(cat "${S}.generator") $(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
 assert_eq "nic nowego: bez migawki" "0 There is nothing to upgrade. " "${KOD} $(tail -1 <<< "${WY}") $(_migawki)"
-_system "bash"; export SERWER=milczy; _snap --yes; unset SERWER
+_system "bash"; echo "stara lista" > "${S}/var/lib/slackpkg/pkglist"; export SERWER=milczy; _snap --yes; unset SERWER
 assert_eq "serwer nie odpowiada, choć slackpkg kończy z 0: stop bez migawki" "1 " "${KOD} $(_migawki)"
 _system "nie"; _snap
 assert_eq "odpowiedź nie: migawka znika, znacznika nie ma" "0  nie" "${KOD} $(_migawki) $(_znacznik)"
 _system "bash"; export BRAK_MIEJSCA=1; _snap --yes; unset BRAK_MIEJSCA
 assert_eq "nieudana migawka: pakiety nietknięte" "1 0" "${KOD} $(_ile 'upgrade-all$')"
+_system "bash"; chmod 644 "${S}/etc/grub.d/43_slackpkg-snapshot"; : > "${S}/etc/grub.d/43_slackpkg-snapshot"; _snap --yes
+assert_eq "menu powstaje, ale bez migawki: to samo" "1 0 " "${KOD} $(_ile 'upgrade-all$') $(_migawki)"
 _system "bash"; export ZLE_MENU=1; _snap --yes; unset ZLE_MENU
 assert_eq "migawka, której nie ma w menu: pakiety nietknięte, migawka usunięta" "1 0 " "${KOD} $(_ile 'upgrade-all$') $(_migawki)"
 _system "bash"; echo "/@snapshots/2026-01-01_000000-upgrade" > "${S}.root"; _snap --yes

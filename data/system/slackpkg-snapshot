@@ -506,6 +506,8 @@ main() {
     check_system
     read_settings
     if [[ "${command}" != list ]]; then
+        # Old snapshots hold old suid programs with holes that have been fixed since
+        chmod 700 "${SNAPSHOTS}" || die "${SNAPSHOTS} cannot be closed to other users"
         exec 9> "${R}/run/slackpkg-snapshot.lock"
         flock -n 9 || die "it is already running"
         printf '\n#### %s %s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${command}" "${args[*]}" >> "${LOG}"

@@ -2,7 +2,7 @@
 
 Interaktywny instalator Slackware64 `-current` w terminalu, z rodziny instalatorów `void`, `gentoo`, `alpine`, `nixos`, `chimeraos`, `porteux` i `freebsd`.
 
-> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć, szyfrowany dysk), który służy testom. Pełny zestaw z pulpitem i migawki powstają w dalszych etapach; do tego czasu instalator odmawia ich instalacji i nie dotyka dysku.
+> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć, szyfrowany dysk, migawki przed aktualizacją), który służy testom. Pełny zestaw z pulpitem powstaje w dalszych etapach; do tego czasu instalator odmawia jego instalacji i nie dotyka dysku.
 
 ## Co da się uruchomić
 
@@ -40,7 +40,9 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 ## Po instalacji
 
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
-- Aktualizacje: `slackpkg update`, potem `slackpkg install-new` i `slackpkg upgrade-all`. Serwer i klucz są już ustawione.
+- Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
+- Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).
+- Bez migawek: `slackpkg update`, potem `slackpkg install-new` i `slackpkg upgrade-all`. Serwer i klucz są już ustawione.
 
 ## Preset
 
@@ -51,4 +53,4 @@ Kreator zapisuje ustawienia do pliku i wczytuje je na innej maszynie; przykład:
 - [Projekt](docs/projekt.md): decyzje, budowa, fakty ze źródłami, ryzyka.
 - [Plan](docs/plan.md): etapy, usterki wzorca i ich testy, handoff.
 - [`CLAUDE.md`](CLAUDE.md): budowa kodu i zasady.
-- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`.
+- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`.

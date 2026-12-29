@@ -113,6 +113,7 @@ calosc() {
     ok "root to migawka" "/@snapshots" "$(vm ssh 'findmnt -nro FSROOT / | cut -d/ -f1-2')"
     ok "stare jądro" "$(cat "${VM_DIR}/jadro-przed.txt")" "$(vm ssh 'uname -r')"
     ok "root do zapisu, reszta zamontowana" "rw /home /var/log /.snapshots /boot/efi" "$(vm ssh 'findmnt -nro OPTIONS / | cut -d, -f1; for m in /home /var/log /.snapshots /boot/efi; do findmnt -nro TARGET $m; done' | paste -sd' ' -)"
+    ok "jan nie zajrzy do migawek" "nie" "$(vm ssh 'su jan -c "ls /.snapshots" >/dev/null 2>&1 && echo tak || echo nie')"
     ok "aktualizacja z migawki: odmowa" "1" "$(vm ssh 'slackpkg-snapshot --yes >/dev/null 2>&1; echo $?')"
     echo "== Cofnięcie"; cofnij
     echo "== Zimny start po cofnięciu"; zimny "${dysk}"; kontrola

@@ -30,7 +30,7 @@ Klon repo na dowolnym live ISO z siecią, `./install.sh`, kreator w terminalu i 
 1. **Pełny zestaw pakietów.** Slackware nie rozwiązuje zależności, a `Slackware-HOWTO` zaleca pełną instalację. To 1917 pakietów: 5,4 GB pobierania, 25 GB po rozpakowaniu (przed kompresją btrfs). `Slackware-HOWTO` mówi o prawie 30 GB, więc instalator wymaga dysku od 40 GB (próg własny). Krótka lista służy tylko testom etapów konsolowych.
 2. **initrd robi `dracut`, nie domyślny `mkinitrd`.** `dracut 113` jest w `-current` i `geninitrd` go wspiera (`GENERATOR=dracut`), a `lib/luks.sh` z `void` ma pod niego sprawdzoną obsługę klucza i TRIM. `mkinitrd` zostaje planem awaryjnym.
 3. **Migawki własnym skryptem.** `snapper` i `grub-btrfs` nie ma ani w dystrybucji, ani w zbiorze SlackBuildów dla `-current`.
-4. **Subwolumeny `@`, `@home`, `@var-log`, `@snapshots`.** `/var` nigdy osobno: baza pakietów leży w `/var/lib/pkgtools` i musi cofać się razem z systemem.
+4. **Subwolumeny `@`, `@home`, `@var-log`, `@snapshots`, a przy pliku wymiany także `@swap`.** `/var` nigdy osobno: baza pakietów leży w `/var/lib/pkgtools` i musi cofać się razem z systemem.
 5. **Jeden ekran logowania SDDM** (poziom uruchomienia 4) z trzema sesjami.
 6. **Pierwsza wersja: cały dysk, UEFI 64-bit, bez Secure Boot i dual-bootu.** `README_UEFI.TXT` mówi wprost, że Slackware nie działa z włączonym Secure Bootem.
 7. **Bez konfiguracji z dotfiles.** Pulpit dostaje działające minimum, resztę Maciej stawia po instalacji, jak ustalono dla `void` (void#33).
@@ -93,13 +93,13 @@ Proces wewnętrzny, w chroocie: `system_config`, `users`, `fstab`, `initrd`, `bo
 
 W `-current` jest jeden pakiet jądra, więc aktualizacja usuwa poprzednie. Dlatego system dostaje polecenie `slackpkg-snapshot`, które:
 
-1. robi migawkę `@` i dodaje ją do menu GRUB-a;
-2. uruchamia `slackpkg update`, `install-new`, `upgrade-all`;
+1. pobiera listy (`slackpkg update`), a gdy jest co aktualizować, robi migawkę `@` i dodaje ją do menu GRUB-a;
+2. uruchamia `slackpkg install-new` i `upgrade-all`;
 3. wypisuje pliki `.new` do przejrzenia;
-4. sprawdza, czy nasze pakiety mają wszystkie biblioteki, a jeśli nie, przebudowuje je;
+4. sprawdza, czy nasze pakiety mają wszystkie biblioteki, a jeśli nie, przebudowuje je (etap 5);
 5. uruchamia `grub-install`, gdy zmieniła się wersja GRUB-a (wymóg z `UPGRADE.TXT`).
 
-Nasze pakiety mają własny znacznik w nazwie i wpis w `/etc/slackpkg/blacklist`, żeby `slackpkg clean-system` ich nie usunął. Przejście na 16.0 to zmiana adresu w `/etc/slackpkg/mirrors`; sprawdzimy je dopiero po wydaniu.
+Budowa, cofanie i pomiary: [`aktualizacja.md`](aktualizacja.md). Nasze pakiety mają własny znacznik w nazwie i wpis w `/etc/slackpkg/blacklist`, żeby `slackpkg clean-system` ich nie usunął. Przejście na 16.0 to zmiana adresu w `/etc/slackpkg/mirrors`; sprawdzimy je dopiero po wydaniu.
 
 ### Pulpit
 
