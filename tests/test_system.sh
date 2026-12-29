@@ -44,6 +44,11 @@ _konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 711 "${SYS_ROOT}
 assert_eq "prawa istniejącego katalogu domowego zostają, nie przechodzą z /etc/skel" "rwx--x--x" "$(file_mode "${T}/konto/home/jan")"
 _konto '' 'echo "HOME_MODE 0700" > "${SYS_ROOT}/etc/login.defs"' >/dev/null
 assert_eq "nowy dostaje te, które dałby useradd" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+_konto '' 'echo "UMASK 077" > "${SYS_ROOT}/etc/login.defs"' >/dev/null
+assert_eq "…także z samego UMASK" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+# useradd zakłada katalog z prawami 0, a właściwe nadaje na końcu
+_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 0 "${SYS_ROOT}/home/jan"' >/dev/null
+assert_eq "urwany przed nadaniem praw: dostaje zwykłe, nie zostaje zamknięty" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
 _konto '' >/dev/null
 assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
 

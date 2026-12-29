@@ -297,13 +297,20 @@ _finish_account() {
     fi
     [[ "${home}" == /home/?* ]] || return 0
     home="${SYS_ROOT:-}${home}"
-    # Copying /etc/skel would also give the directory itself the mode of that one
-    mode=$(stat -c %a "${home}" 2>/dev/null) || \
-        mode=$(awk '$1 == "HOME_MODE" { print $2; exit }' "${SYS_ROOT:-}/etc/login.defs" 2>/dev/null) || mode=""
+    # Copying /etc/skel would also give the directory itself the mode of that one.
+    # useradd makes it with mode 0 first, and gives it HOME_MODE or what UMASK leaves.
+    mode=$(stat -c %a "${home}" 2>/dev/null) || mode=0
+    if [[ "${mode}" == "0" ]]; then
+        mode=$(awk '$1 == "HOME_MODE" { h = $2 } $1 == "UMASK" { u = $2 } END { print h, u }' "${SYS_ROOT:-}/etc/login.defs" 2>/dev/null) || mode=""
+        if [[ "${mode}" =~ ^([0-7]+)\  ]]; then mode="${BASH_REMATCH[1]}"
+        elif [[ "${mode}" =~ ^\ ([0-7]+)$ ]]; then mode=$(printf '%o' $(( 0777 & ~8#${BASH_REMATCH[1]} )))
+        else mode=755; fi
+    fi
     try "Creating ${home}" mkdir -p "${home}"
+    try "Opening ${home}" chmod 700 "${home}"
     try "Filling ${home}" cp -a "${SYS_ROOT:-}/etc/skel/." "${home}/"
     try "Giving ${home} to ${user}" chown -R "${uid}:${gid}" "${home}"
-    try "Setting the mode of ${home}" chmod "${mode:-755}" "${home}"
+    try "Setting the mode of ${home}" chmod "${mode}" "${home}"
 }
 
 # system_create_users — Create root password and user account
