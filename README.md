@@ -2,7 +2,7 @@
 
 Interaktywny instalator Slackware64 `-current` w terminalu, z rodziny instalatorów `void`, `gentoo`, `alpine`, `nixos`, `chimeraos`, `porteux` i `freebsd`.
 
-> **Stan: w budowie, sprawdzony tylko w maszynie wirtualnej.** Instaluje pełny zestaw pakietów z KDE Plasma na Waylandzie: btrfs, GRUB, szyfrowany dysk, migawki przed aktualizacją, logowanie przez SDDM. mango i niri są w planie; wybrane w kreatorze zatrzymują instalację, zanim ruszy dysk. Na prawdziwym komputerze nikt go jeszcze nie uruchomił.
+> **Stan: w budowie, sprawdzony tylko w maszynie wirtualnej.** Instaluje pełny zestaw pakietów z KDE Plasma na Waylandzie: btrfs, GRUB, szyfrowany dysk, migawki przed aktualizacją, logowanie przez SDDM. Na prawdziwym komputerze nikt go jeszcze nie uruchomił.
 
 ## Jak uruchomić
 
@@ -55,12 +55,14 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 ## Po instalacji
 
 - Ekran logowania SDDM, sesja „Plasma (Wayland)”. Klawiatura jest ta sama co na konsoli, tło to gładki SteelBlue `#4682B4` jak w pierwszych wydaniach Slackware. Wszystko zmieniasz w Ustawieniach systemowych.
+- Innych kompozytorów, na przykład mango i niri, instalator nie buduje, a dystrybucja ich nie ma. Można je dodać później ze źródeł: [`docs/pulpit.md`](docs/pulpit.md), „mango i niri”.
 - Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
 - Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
 - Zegar sprzętowy ma być w UTC, a czasu nic samo nie pobiera. Sprawdź datę po pierwszym starcie (po Windows bywa przesunięta). Synchronizacja: odkomentuj serwery w `/etc/ntp.conf`, potem `chmod +x /etc/rc.d/rc.ntpd`.
 - Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups`, od razu `/etc/rc.d/rc.cups start`.
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
+- Programy zbudowane poza dystrybucją (SlackBuildy, własne pakiety) mogą po aktualizacji stracić bibliotekę. `slackpkg-snapshot` wypisuje na końcu, które trzeba zbudować od nowa.
 - Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).
 - Bez migawek: `slackpkg update`, potem `slackpkg install-new` i `slackpkg upgrade-all`. Serwer i klucz są już ustawione.
 
@@ -73,4 +75,4 @@ Kreator zapisuje ustawienia do pliku i wczytuje je na innej maszynie; przykład:
 - [Projekt](docs/projekt.md): decyzje, budowa, fakty ze źródłami, ryzyka.
 - [Plan](docs/plan.md): etapy, usterki wzorca i ich testy, handoff.
 - [`CLAUDE.md`](CLAUDE.md): budowa kodu i zasady.
-- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`, pulpit: `tests/e2e/pulpit.sh`.
+- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`, pulpit: `tests/e2e/pulpit.sh`, mango i niri: `tests/e2e/kompozytory.sh`.

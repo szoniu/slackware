@@ -481,6 +481,8 @@ and then upgrade again. slackpkg alone may offer to remove both versions of a pa
     if [[ ${rc} -eq 2 ]]; then die "slackpkg does not work (see above) - nothing was changed"; fi
     if [[ ${rc} -eq 1 ]]; then new=0; fi
     if [[ ${new} -eq 0 && -z "${MARKED}" ]]; then
+        # Also after a plain "slackpkg upgrade-all", and to see what is left to build
+        report_broken
         say "There is nothing to upgrade."
         return 0
     fi
@@ -561,10 +563,53 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
 
     step "Done"
     list_new_configs
+    report_broken
     if [[ "$(kernel_of "${R}")" != "${kernel}" ]]; then
         say "Linux ${kernel} was replaced by $(kernel_of "${R}") - restart soon, the modules of the running one are gone."
     fi
     say "If something is wrong: slackpkg-snapshot rollback ${NAME}"
+}
+
+# --- Programs from outside Slackware ---
+
+# foreign_packages - installed, but not in the lists of slackpkg: built here or taken
+# from somewhere else. Nobody rebuilds them when Slackware replaces a library.
+foreign_packages() {
+    local listed
+    # The sixth field is the full name. When no installed package is in there, the
+    # lists have another form, and everything would pass for foreign.
+    listed=$(awk 'NF >= 6 { print $6 }' "${R}/var/lib/slackpkg/pkglist" 2>/dev/null | LC_ALL=C sort -u)
+    if [[ -z "$(LC_ALL=C comm -12 <(package_list) <(printf '%s\n' "${listed}"))" ]]; then return 0; fi
+    LC_ALL=C comm -23 <(package_list) <(printf '%s\n' "${listed}")
+}
+
+# missing_libraries <package> - what its programs, and its libraries in the common
+# directories, do not find: "libicuuc.so.78", or "libQt6Core.so.6 (Qt_6.11_PRIVATE_API)"
+# when the library is there without the version they were built with. Left out: private
+# directories, where a program often finds the libraries next to it by itself.
+missing_libraries() {
+    local file
+    sed '1,/^FILE LIST:/d' "${PACKAGES}/$1" | \
+        grep -E '^(usr/(local/)?)?((s?bin|games|libexec)/.*[^/]|lib(64)?/[^/]+\.so(\.[^/]*)?)$' | \
+        while IFS= read -r file; do
+            if [[ -f "${R}/${file}" ]]; then LC_ALL=C ldd "${R}/${file}" 2>&1; fi
+        done | sed -n -E 's/^[[:space:]]+([^ ]+) => not found.*/\1/p; s/^.*\/([^/ ]+): version .([^ ]+). not found.*/\1 (\2)/p' | \
+        LC_ALL=C sort -u | paste -sd' ' -
+}
+
+# report_broken - programs from outside Slackware that will not start any more. Not a
+# problem of the upgrade: the system itself is complete, so the status stays 0.
+report_broken() {
+    local entry libraries broken=""
+    while IFS= read -r entry; do
+        libraries=$(missing_libraries "${entry}")
+        if [[ -n "${libraries}" ]]; then broken+="  ${entry}: ${libraries}"$'\n'; fi
+    done < <(foreign_packages)
+    if [[ -z "${broken}" ]]; then return 0; fi
+    broken="These packages are not from Slackware, and libraries they need are gone:
+${broken}Build them again, the way they were built before. Until then they do not start."
+    printf '%s\n' "${broken}" >> "${LOG}"
+    say "${broken}"
 }
 
 list_new_configs() {

@@ -20,7 +20,7 @@ screen_summary() {
     if [[ -n "${missing}" ]]; then
         dialog_msgbox "Not Available Yet" \
             "This installer cannot do everything that was selected:\n\n  ${missing//$'\n'/\\n  }\n\n\
-Go back to \"Sessions Next To KDE Plasma\" and leave it unselected."
+Go back and leave it unselected."
         return "${TUI_BACK}"
     fi
 
@@ -57,10 +57,11 @@ Go back to \"Sessions Next To KDE Plasma\" and leave it unselected."
     else
         summary+="GPU:          ${GPU_DEVICE_NAME:-unknown}\n"
     fi
-    summary+="Sessions:     Plasma"
-    [[ "${ENABLE_MANGO:-no}" == "yes" ]] && summary+=", mango"
-    [[ "${ENABLE_NIRI:-no}" == "yes" ]] && summary+=", niri"
-    summary+="\n"
+    if feature_wanted desktop; then
+        summary+="Desktop:      KDE Plasma\n"
+    else
+        summary+="Desktop:      none, only a console\n"
+    fi
 
     # Show summary
     dialog_msgbox "Installation Summary" "${summary}" || return "${TUI_BACK}"

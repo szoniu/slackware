@@ -17,9 +17,6 @@ feature_wanted() {
         luks)      [[ "${LUKS_ENABLED:-no}" == "yes" ]] ;;
         snapshots) [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]] ;;
         desktop)   [[ "${PACKAGE_SET:-full}" != "minimal" ]] ;;
-        # Both stand on libraries of the full set
-        mango)     feature_wanted desktop && [[ "${ENABLE_MANGO:-no}" == "yes" ]] ;;
-        niri)      feature_wanted desktop && [[ "${ENABLE_NIRI:-no}" == "yes" ]] ;;
         *)         return 0 ;;
     esac
 }

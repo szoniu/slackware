@@ -54,7 +54,7 @@ echo "=== Wartości i formaty ==="
 _bad "system plików" "FILESYSTEM='zfs'" FILESYSTEM=zfs
 _bad "wymiana" "SWAP_TYPE='x'" SWAP_TYPE=x
 _bad "zestaw pakietów" "PACKAGE_SET" PACKAGE_SET=duzy
-_bad "tak/nie" "ENABLE_NIRI" ENABLE_NIRI=1
+_bad "tak/nie" "ENABLE_SNAPSHOTS" ENABLE_SNAPSHOTS=1
 _bad "nazwa hosta z myślnikiem na początku" "HOSTNAME" HOSTNAME=-zle
 _ok  "nazwa hosta z myślnikiem w środku" HOSTNAME=moj-host
 _bad "język bez podkreślenia" "LOCALE" LOCALE=plPL.UTF-8

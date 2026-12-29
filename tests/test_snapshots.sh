@@ -52,6 +52,9 @@ echo geninitrd >> "${S}.log"
 [[ -n "${INITRD_NIE_DO_NAPRAWY:-}" ]] || echo dobry > "${S}/boot/initrd-$(readlink "${S}/boot/vmlinuz-generic" | sed 's/vmlinuz-//').img"
 ATRAPA
 _atrapa uname <<< 'if [[ "$*" == -r ]]; then cat "${S}.uname"; else exec /usr/bin/uname "$@"; fi'
+# Atrapa programu zawiera to, co wypisałby o nim prawdziwy ldd (postać z glibc 2.44).
+# O obcej wersji symbolu ldd mówi na stderr, o brakującym pliku na stdout.
+_atrapa ldd <<< 'echo "ldd ${1#"${S}"}" >> "${S}.ldd"; grep "required by" "$1" >&2; grep -v "required by" "$1"'
 _atrapa df <<< 'echo x; echo "x x x ${WOLNE:-90000000} x x"'
 _atrapa hak <<'ATRAPA'
 echo grub-install >> "${S}.log"
@@ -77,7 +80,7 @@ if [[ "$c" == update ]]; then
         bezzmian) echo "No changes in ChangeLog.txt between your last update and now."; exit 0 ;;
     esac
     printf 'PACKAGE NAME:  bash-2-x-1.txz\nPACKAGE SIZE (compressed):  %s K\nPACKAGE NAME:  inny-1-x-1.txz\nPACKAGE SIZE (compressed):  99999999 K\n' "${ROZMIAR:-100}" > "${S}/var/lib/slackpkg/PACKAGES.TXT"
-    echo "Formatting lists to slackpkg style..."; echo lista > "${S}/var/lib/slackpkg/pkglist"; exit 0
+    echo "Formatting lists to slackpkg style..."; cat "${S}.lista" > "${S}/var/lib/slackpkg/pkglist" 2>/dev/null || echo lista > "${S}/var/lib/slackpkg/pkglist"; exit 0
 fi
 [[ -s "${S}/var/lib/slackpkg/pkglist" ]] || { echo "no lists"; exit 1; }
 if [[ "$c" == install-new ]]; then
@@ -294,6 +297,42 @@ assert_eq "dwa naraz: drugi odmawia" "1 it is already running" "$(cat "${T}/zaje
 
 _system "jadro"; rm "${S}/etc/geninitrd.d/pre-install/10-slackware-installer.sh"; export INITRD=zepsuty; _snap --yes; unset INITRD
 assert_eq "właściciel usunął plik pilnujący i ma inny generator: aktualizuje się, a zawartości initrd nie oceniamy" "0 0 GENERATOR=mkinitrd" "${KOD} $(_ile geninitrd) $(cat "${S}/etc/default/geninitrd")"
+
+echo "=== Programy spoza dystrybucji ==="
+# _obcy <pakiet> <plik> <co wypisze o nim ldd> — zainstalowany program, którego nie ma w spisie Slackware
+_obcy() {
+    local spis="${S:?}/var/lib/pkgtools/packages/$1"
+    [[ -e "${spis}" ]] || printf 'PACKAGE NAME: %s\nFILE LIST:\n./\nusr/\n' "$1" > "${spis}"
+    echo "$2" >> "${spis}"; mkdir -p "${S}/${2%/*}"; printf '%b\n' "$3" > "${S}/$2"
+}
+# _spis — listy slackpkg po aktualizacji: pełna nazwa jest szóstym polem
+_spis() { printf 'slackware64 x 1 x 1 %s ./slackware64/a txz\n' bash-2-x-1 grub-1-x-1 slackpkg-1-x-1 kernel-generic-7.2.11-x86_64-1 > "${S}.lista"; }
+_lista() { sed -n '/^These packages/,/^Build them/p' <<< "${WY}" | grep '^  ' | sed 's/^  //' | paste -sd'|' -; }
+DOBRY='\tlinux-vdso.so.1 (0x1)\n\tlibc.so.6 => /lib64/libc.so.6 (0x2)'
+_system "bash"; _spis; _obcy dotf-dobry-1-x86_64-1dotf usr/bin/dobry "${DOBRY}"; _snap --yes
+assert_eq "wszystko się uruchamia: ani słowa" "0 " "${KOD} $(_lista)"
+assert_not_contains "…naprawdę" "not from Slackware" "${WY}"
+_system "bash"; _spis
+_obcy dotf-qs-0.3-x86_64-1dotf usr/bin/qs "/usr/bin/qs: /usr/lib64/libQt6Core.so.6: version \`Qt_6.11_PRIVATE_API' not found (required by /usr/bin/qs)\n${DOBRY}"
+_obcy gra-1-x86_64-1_SBo usr/games/gra "\tlibicuuc.so.78 => not found"
+_obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibicuuc.so.78 => not found\n\tlibicudata.so.78 => not found\n${DOBRY}"
+_obcy gra-1-x86_64-1_SBo usr/bin/gra-ustawienia "\tlibicuuc.so.78 => not found"
+_obcy sama-biblioteka-1-x86_64-1_SBo usr/lib64/libsama.so.1.2 "\tlibjxl.so.0.12 => not found"
+_obcy pod-local-1-x86_64-1_SBo usr/local/sbin/polokalny "\tlibjxl.so.0.12 => not found"
+_obcy wtyczka-1-x86_64-1_SBo usr/lib64/wtyczka/plugin.so "\tlibobok.so => not found"
+_obcy skrypt-1-noarch-1_SBo usr/bin/skrypt "\tnot a dynamic executable"
+_obcy bash-2-x-1 usr/bin/swoj "\tlibnie-nasza-sprawa.so.1 => not found"
+rm "${S}/var/lib/pkgtools/packages/bash-2-x-1"; _snap --yes
+assert_eq "brak biblioteki i obca wersja: pakiet, a przy nim, czego mu brakuje; aktualizacja jest udana" \
+    "0 nie dotf-qs-0.3-x86_64-1dotf: libQt6Core.so.6 (Qt_6.11_PRIVATE_API)|gra-1-x86_64-1_SBo: libicudata.so.78 libicuuc.so.78|pod-local-1-x86_64-1_SBo: libjxl.so.0.12|sama-biblioteka-1-x86_64-1_SBo: libjxl.so.0.12" \
+    "${KOD} $(_znacznik) $(_lista)"
+assert_eq "pakiety z dystrybucji nie są oglądane, jest ich prawie 2000" "0" "$(grep -c swoj "${S}.ldd")"
+assert_contains "lista zostaje w dzienniku, bo ekran mógł zniknąć" "gra-1-x86_64-1_SBo: libicudata.so.78" "$(cat "${S}/var/log/slackpkg-snapshot.log")"
+: > "${S}.log"; _snap --yes
+assert_eq "nic nowego, a programy dalej zepsute: lista jeszcze raz, bez migawki" "0 4 upgrade" "${KOD} $(_lista | tr '|' '\n' | wc -l) $(_migawki)"
+_system "bash"; _obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibx.so.1 => not found"; _snap --yes
+assert_eq "lista slackpkg w nieznanej postaci: cisza, a nie cała dystrybucja jako obca" "0 nie" \
+    "${KOD} $(if [[ -e "${S}.ldd" || "${WY}" == *"not from Slackware"* ]]; then echo tak; else echo nie; fi)"
 
 echo "=== Przerwane i nieudane ==="
 _system "bash ctrlc" "grub"; _snap --yes

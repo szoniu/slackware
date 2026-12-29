@@ -12,11 +12,11 @@ Klon repo na dowolnym live ISO z siecią, `./install.sh`, kreator w terminalu i 
 |---|---|
 | Wydanie | `-current`, a po wydaniu 16.0 przejście na stabilny serwer pakietów |
 | Rola | najpierw maszyna wirtualna; sprzęt dopiero po pełnym zielonym przebiegu |
-| Pulpit | mango, Plasma 6 jako zapas, niri |
+| Pulpit | Plasma 6; mango i niri buduje po instalacji wizard z dotfiles (ankieta 29.12.2026, wcześniej: instalator) |
 | Dysk | LUKS + btrfs, zaszyfrowany także `/boot`; LUKS2, jeśli test w maszynie wirtualnej go potwierdzi, inaczej LUKS1 jak na Voidzie |
 | Nośnik | dowolny live ISO z siecią |
 | Podstawa kodu | kopia `void` z nową warstwą dystrybucji |
-| Pakiety spoza dystrybucji | budowane na instalowanej maszynie |
+| Pakiety spoza dystrybucji | żadnych (ankieta 29.12.2026, wcześniej: budowane na instalowanej maszynie) |
 | Testy | `nuc`, QEMU z pakietu, a do etapów pulpitu własny kontener z obrazu `localhost/qemu-virgl`; najwyżej 4 rdzenie i 6 GB pamięci, dyski w plikach w katalogu domowym, bez zmian sieci hosta oraz istniejących kontenerów i usług |
 
 ## Rozważone podejścia
@@ -31,7 +31,7 @@ Klon repo na dowolnym live ISO z siecią, `./install.sh`, kreator w terminalu i 
 2. **initrd robi `dracut`, nie domyślny `mkinitrd`.** `dracut 113` jest w `-current` i `geninitrd` go wspiera (`GENERATOR=dracut`), a `lib/luks.sh` z `void` ma pod niego sprawdzoną obsługę klucza i TRIM. `mkinitrd` zostaje planem awaryjnym.
 3. **Migawki własnym skryptem.** `snapper` i `grub-btrfs` nie ma ani w dystrybucji, ani w zbiorze SlackBuildów dla `-current`.
 4. **Subwolumeny `@`, `@home`, `@var-log`, `@snapshots`, a przy pliku wymiany także `@swap`.** `/var` nigdy osobno: baza pakietów leży w `/var/lib/pkgtools` i musi cofać się razem z systemem.
-5. **Jeden ekran logowania SDDM** (poziom uruchomienia 4). Nasze sesje to Plasma, mango i niri; pełny zestaw dokłada własne (Xfce, labwc, Plasma na X11).
+5. **Jeden ekran logowania SDDM** (poziom uruchomienia 4). Nasza sesja to Plasma; pełny zestaw dokłada własne (Xfce, labwc, Plasma na X11), a wizard swoje.
 6. **Pierwsza wersja: cały dysk, UEFI 64-bit, bez Secure Boot i dual-bootu.** `README_UEFI.TXT` mówi wprost, że Slackware nie działa z włączonym Secure Bootem.
 7. **Bez konfiguracji z dotfiles.** Pulpit dostaje działające minimum, resztę Maciej stawia po instalacji, jak ustalono dla `void` (void#33).
 
@@ -49,7 +49,6 @@ Liczby linii z `void`, gałąź `fix/kreator-preset` (a3973d7).
 | LUKS | `luks.sh` 247 | przejąć i dopasować do `geninitrd` i `rc.luks` |
 | GRUB | `bootloader.sh` 369 | uprościć: własny plik w `/etc/default/grub.d/` zamiast zmian w `/etc/default/grub` |
 | Konta, język, strefa | `system.sh` 724; w `porteux` `lib/system.sh` | konta z `void`, a `/etc/HOSTNAME`, `lang.sh`, `rc.keymap` i `localtime` według `porteux` |
-| Skrypty budowania pakietów | `void/srcpkgs/` (wzór układu) | od nowa jako `slackbuilds/` |
 | Maszyna testowa | `omarchy-port/prototyp/vm/` | własna kopia z inną nazwą, portami i katalogiem |
 | Pakiety | `rootfs.sh` 160, `xbps.sh` 347 | **od nowa**: `lib/pkg.sh` |
 | Usługi | runit | **od nowa**: `lib/services.sh` (bit wykonywania w `/etc/rc.d`, `/etc/inittab`) |
@@ -69,9 +68,7 @@ Proces zewnętrzny, na live ISO:
 4. `pkg_download` i `pkg_verify`: pobranie, suma i osobny podpis `.asc` każdego pakietu.
 5. `pkg_install`: `pkgtools` rozpakowane do katalogu tymczasowego, potem `installpkg --root /mnt`.
 
-Proces wewnętrzny, w chroocie: `system_config`, `users`, `fstab`, `initrd`, `bootloader`, `swap`, `services`, `desktop`, `desktop_build`, `snapshots`, `finalize`.
-
-`desktop_build` jest prawie na końcu celowo: gdy budowa mango albo niri padnie, zostaje działająca Plasma, a podsumowanie i `/root/POST-INSTALL-*.txt` mówią, czego brakuje i jak powtórzyć.
+Proces wewnętrzny, w chroocie: `system_config`, `users`, `fstab`, `initrd`, `bootloader`, `swap`, `services`, `desktop`, `snapshots`, `finalize`.
 
 ### Pakiety
 
@@ -96,21 +93,14 @@ W `-current` jest jeden pakiet jądra, więc aktualizacja usuwa poprzednie. Dlat
 1. pobiera listy (`slackpkg update`), a gdy jest co aktualizować, robi migawkę `@` i dodaje ją do menu GRUB-a;
 2. uruchamia `slackpkg install-new` i `upgrade-all`;
 3. wypisuje pliki `.new` do przejrzenia;
-4. sprawdza, czy nasze pakiety mają wszystkie biblioteki, a jeśli nie, przebudowuje je (etap 5);
-5. uruchamia `grub-install`, gdy zmieniła się wersja GRUB-a (wymóg z `UPGRADE.TXT`).
+4. uruchamia `grub-install`, gdy zmieniła się wersja GRUB-a (wymóg z `UPGRADE.TXT`);
+5. wypisuje pakiety spoza dystrybucji, którym aktualizacja zabrała bibliotekę.
 
-Budowa, cofanie i pomiary: [`aktualizacja.md`](aktualizacja.md). Nasze pakiety mają własny znacznik w nazwie i wpis w `/etc/slackpkg/blacklist`, żeby `slackpkg clean-system` ich nie usunął. Przejście na 16.0 to zmiana adresu w `/etc/slackpkg/mirrors`; sprawdzimy je dopiero po wydaniu.
+Budowa, cofanie i pomiary: [`aktualizacja.md`](aktualizacja.md). Przejście na 16.0 to zmiana adresu w `/etc/slackpkg/mirrors`; sprawdzimy je dopiero po wydaniu.
 
 ### Pulpit
 
-| Sesja | Z dystrybucji | Budujemy |
-|---|---|---|
-| Plasma 6.7 | wszystko | nic |
-| mango 0.19 | wlroots 0.20.3, wayland 1.26, seatd, elogind | cJSON, scenefx 0.5, mango |
-| niri 26.04 | libdisplay-info, seatd, PipeWire, Rust 1.101 | xwayland-satellite, niri (wydanie ma archiwum z zależnościami Rusta) |
-| wspólne dla mango i niri | gtk-layer-shell, spdlog | waybar (jsoncpp, date), foot (tllist, fcft), fuzzel, dunst |
-
-Skrypty bierzemy z odmiany SlackBuilds.org dla `-current` (gałąź Ponce), a dla scenefx, mango, niri i xwayland-satellite piszemy własne. Źródła mają przypięte wersje i sumy SHA-256.
+Plasma 6.7 w całości z dystrybucji; instalator niczego nie buduje. mango, niri i ich pasek, terminal oraz menu buduje po instalacji wizard: podział pracy i to, co wiadomo o budowie, w [`pulpit.md`](pulpit.md).
 
 ## Fakty i dowody (sprawdzone 28.12.2026)
 
@@ -140,7 +130,7 @@ Skrypty bierzemy z odmiany SlackBuilds.org dla `-current` (gałąź Ponce), a dl
 | GRUB z Argon2 sprawdzony tylko w maszynie wirtualnej; na laptopie firmware może nie dać mu pamięci | stałe 256 MB zamiast doboru do 1 GB, próba z pendrive'a przed instalacją na sprzęcie, przepis na PBKDF2 bez reinstalacji ([`luks.md`](luks.md)) |
 | Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight`, przed ruszeniem dysku, i jasny komunikat, bez obejścia |
 | Podpis nie mówi, czy lista pakietów jest aktualna | lista starsza niż 30 dni (próg własny) wymaga potwierdzenia, a cofnięcie się listy w trakcie zatrzymuje instalację |
-| Aktualizacja `-current` zrywa zgodność bibliotek | migawka przed, kontrola bibliotek i przebudowa po, Plasma jako zapas |
+| Aktualizacja `-current` zrywa zgodność bibliotek | migawka przed, po niej lista programów do przebudowania, Plasma zawsze z dystrybucji |
 | `nuc` niesie DNS domu | limity pamięci i rdzeni, jedna maszyna naraz, przedtem `tailnet-wolne.sh` |
 | Ósma kopia wspólnych błędów | testy na każdą pozycję z listy usterek, sprawdzone mutacjami |
 

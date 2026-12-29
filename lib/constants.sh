@@ -56,10 +56,6 @@ readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log:@snapshots:
 # holds an active swap file, and a rollback would exchange @ under it.
 readonly BTRFS_SWAP_SUBVOLUME="@swap:/swap"
 
-# Packages this installer builds end in this tag, and slackpkg leaves them alone:
-# "clean-system" removes everything the distribution does not have.
-readonly PKG_TAG="_sinst"
-
 # Partition sizes (MiB)
 readonly ESP_SIZE_MIB=512
 readonly SWAP_DEFAULT_SIZE_MIB=4096
@@ -107,7 +103,6 @@ readonly -a CHECKPOINTS=(
     "swap"
     "services"
     "desktop"
-    "desktop_build"
     "snapshots"
     "finalize"
 )
@@ -123,8 +118,6 @@ readonly -a PLANNED_FUNCTIONS=(
     "resume_open_luks:2:luks"
     "snapshots_setup:3:snapshots"
     "desktop_install:4:desktop"
-    "mango_build:5:mango"
-    "niri_build:6:niri"
 )
 
 # What screen_user_config collects and a preset may lack. Read by
@@ -158,8 +151,6 @@ readonly -a CONFIG_VARS=(
     LOCALE
     KEYMAP
     PACKAGE_SET
-    ENABLE_MANGO
-    ENABLE_NIRI
     GPU_VENDOR
     GPU_DEVICE_ID
     GPU_DEVICE_NAME
