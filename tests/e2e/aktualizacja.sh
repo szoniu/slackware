@@ -133,7 +133,8 @@ awaria() {
     vm ssh 'nohup sh -c "slackpkg-snapshot --yes; echo KOD" > /root/akt.log 2>&1 < /dev/null &'
     local stare; stare=$(cat "${VM_DIR}/jadro-przed.txt")
     # Liczy się odpowiedź, nie kod: aktualizacja openssh na chwilę zrywa połączenia
-    for _ in $(seq 1 900); do
+    local koniec=$(( SECONDS + 900 ))
+    while [[ ${SECONDS} -lt ${koniec} ]]; do
         if [[ "$(vm ssh "[ -e /boot/vmlinuz-${stare} ] || echo znikło" 2>/dev/null)" == znikło ]]; then break; fi
         [[ "$(vm ssh 'tail -1 /root/akt.log' 2>/dev/null)" != KOD ]] || die "aktualizacja skończyła się przed awarią"
         sleep 0.2

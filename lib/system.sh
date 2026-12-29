@@ -111,6 +111,11 @@ _configure_slackpkg() {
     mkdir -p "${root}/var/lib/slackpkg"
     touch "${root}/var/lib/slackpkg/current"
 
+    # When gpg makes this directory itself it also turns on its key daemon. Its socket
+    # is in /run/user/0, which goes with the last login of root: from then on every
+    # package of an upgrade waited 20 seconds for it (29.12.2026, test machine).
+    mkdir -p "${root}/root" && ( umask 077; mkdir -p "${root}/root/.gnupg" ) || \
+        record_problem "Cannot create ${root}/root/.gnupg for the Slackware key"
     # slackpkg takes the first of these it finds, each has its own keyring
     for gpg in gpg1 gpg2 gpg; do
         command -v "${gpg}" &>/dev/null || continue

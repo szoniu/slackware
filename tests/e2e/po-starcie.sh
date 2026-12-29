@@ -66,6 +66,7 @@ echo "== Konta"
 ok "root ma hasło" '$6$' "$(awk -F: '$1=="root"{print substr($2,1,3)}' /etc/shadow)"
 ok "jan" "Jan Próbny:/home/jan:/bin/bash" "$(grep '^jan:' /etc/passwd | cut -d: -f5-)"
 ok "grupy" "audio cdrom floppy input jan lp netdev plugdev power scanner video wheel" "$(id -nG jan | tr ' ' '\n' | sort | paste -sd' ' -)"
+tak "gpg bez demona kluczy" test ! -e /root/.gnupg/common.conf
 ok "właściciel /home/jan" "jan" "$(stat -c %U /home/jan)"
 tak "jan może użyć sudo" bash -c 'sudo -l -U jan | grep -q "(ALL"'
 echo "== Usługi i sieć"

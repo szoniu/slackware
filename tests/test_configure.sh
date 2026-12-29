@@ -8,7 +8,7 @@ load_libs
 DRY_RUN=0
 ATRAPY="${T:?}/atrapy"; mkdir -p "${ATRAPY}"; PATH="${ATRAPY}:${PATH}"
 _atrapa() { printf '#!/bin/sh\n%s\n' "$2" > "${ATRAPY}/$1"; chmod +x "${ATRAPY}/$1"; }
-_atrapa gpg "echo \"\$HOME \$*\" >> '${T}/gpg.log'"
+_atrapa gpg "echo \"\$HOME \$*\" >> '${T}/gpg.log'; [ -d \"\$HOME/.gnupg\" ] || touch '${T}/z-demonem'"
 _atrapa gpgconf "echo \"gpgconf \$*\" >> '${T}/gpg.log'"
 
 # _system — każde wywołanie to nowy katalog, więc nie trzeba niczego kasować
@@ -54,6 +54,7 @@ assert_eq "slackpkg nie rusza pakietów ze znacznikiem instalatora, także po dr
     "$(system_configure >/dev/null 2>&1; grep -c sinst "${R}/etc/slackpkg/blacklist") $(echo "mango 1_sinst" | grep -E "$(grep sinst "${R}/etc/slackpkg/blacklist")" | cut -d' ' -f1)"
 assert_true "slackpkg nie zapyta o -current" test -f "${R}/var/lib/slackpkg/current"
 assert_contains "klucz w zbiorze roota systemu" "${R}/root --batch --import ${DATA_DIR}/slackware-key.asc" "$(cat "${T}/gpg.log")"
+assert_eq "katalog kluczy jest przed gpg, bo inaczej włączy ono swojego demona" "nie rwx------" "$([[ -e "${T}/z-demonem" ]] && echo tak || echo nie) $(file_mode "${R}/root/.gnupg")"
 assert_contains "demony gpg nie zostają w chroocie" "gpgconf --kill all" "$(cat "${T}/gpg.log")"
 system_configure >/dev/null 2>&1
 assert_eq "drugi przebieg niczego nie dubluje" "1 1 1" "$(grep -c proba "${R}/etc/hosts") $(grep -cE '^https' "${R}/etc/slackpkg/mirrors") $(grep -c '^export LANG=' "${R}/etc/profile.d/lang.sh")"
