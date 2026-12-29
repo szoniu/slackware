@@ -441,6 +441,11 @@ checkpoint_migrate_to_target() {
     rm -rf "${CHECKPOINT_DIR}"
     CHECKPOINT_DIR="${target_dir}"
     export CHECKPOINT_DIR
+    # --resume looks for this directory without replaying a journal. xfs keeps there what
+    # sync has written, for up to half a minute; freezing it puts everything in its place.
+    if [[ "${FILESYSTEM:-}" == "xfs" ]] && fsfreeze -f "${MOUNTPOINT}" 2>/dev/null; then
+        fsfreeze -u "${MOUNTPOINT}" || die "Cannot thaw ${MOUNTPOINT}: fsfreeze -u ${MOUNTPOINT}"
+    fi
 }
 
 # partition_to_disk — Strip partition suffix to get disk device

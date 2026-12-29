@@ -63,6 +63,18 @@ assert_false "katalog roboczy usunięty" test -e "${WORK}"
 checkpoint_migrate_to_target
 assert_true "drugie wywołanie niczego nie kasuje" checkpoint_reached disks
 
+echo "=== xfs: katalog od razu na swoim miejscu, bo --resume szuka go bez dziennika ==="
+fsfreeze() { echo "$1 ${2/#${MOUNTPOINT}/CEL} $([[ -f "${TARGET}/disks" ]] && echo po || echo przed)" >> "${T}/mroz"; [[ "$1" != -f || -z "${BEZ_MROZU:-}" ]]; }
+for _fs in xfs ext4 btrfs; do
+    _reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
+    FILESYSTEM="${_fs}" checkpoint_migrate_to_target
+    assert_eq "${_fs}" "$([[ "${_fs}" != xfs ]] || echo "-f CEL po|-u CEL po")" "$(paste -sd'|' - < "${T}/mroz")"
+done
+_reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
+BEZ_MROZU=1 FILESYSTEM=xfs checkpoint_migrate_to_target
+assert_eq "czego nie zamrożono, tego nie odmraża" "-f CEL po" "$(paste -sd'|' - < "${T}/mroz")"
+unset -f fsfreeze
+
 echo "=== Zacznij od nowa czyści oba miejsca ==="
 _reset
 mkdir -p "${TARGET}"; touch "${TARGET}/users"

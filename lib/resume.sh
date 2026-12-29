@@ -22,7 +22,7 @@ RESUME_LOCKED=""
 # Untouched first: this looks at every disk of the computer, and most of what is
 # there belongs to others. Only an interrupted installation of ours is mounted again
 # with its journal replayed, because after a power cut part of it is still in there.
-# Its directory is found without that: checkpoint_set writes it out with sync.
+# Its directory is found without that, see checkpoint_migrate_to_target.
 #
 # btrfs: subvol=@ FIRST. Mounting the top level of the filesystem always
 # succeeds, so trying it first never got to @, and an installation living in @
