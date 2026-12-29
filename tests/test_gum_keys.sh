@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# tests/test_gum_keys.sh — keys pressed before a gum window is there, and the
+# terminal it leaves behind (slackware#10; the same test as in void, void#54)
+#
+# A terminal in its normal mode turns Enter into a line feed. An Enter pressed
+# before gum took the terminal over waited there as Ctrl+J, which gum reads as
+# "down", and the next Enter confirmed the wrong item. gum here is the real one, on
+# a pseudo-terminal; a wrapper holds its start until the early key has been typed,
+# so the result does not depend on how busy the machine is.
+source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
+export DRY_RUN=0 NON_INTERACTIVE=0
+
+if [[ "$(uname -sm)" != "Linux x86_64" ]] || ! command -v script &>/dev/null; then
+    echo "POMINIĘTE: gum wymaga Linux x86_64 i polecenia script"
+    echo "PASSED (pominięte)"
+    exit 0
+fi
+
+tar xzf "${DATA_DIR}/gum.tar.gz" -C "${T}"
+mkdir -p "${T}/bin"
+mv "$(find "${T}" -type f -name gum | head -1)" "${T}/gum-real"
+cat > "${T}/bin/gum" <<WRAPPER
+#!/usr/bin/env bash
+if [[ "\$1" == choose || "\$1" == input ]]; then
+    if [[ ! -e "\${CASE}/typed" ]]; then
+        : > "\${CASE}/starting"
+        until [[ -e "\${CASE}/typed" ]]; do sleep 0.05; done
+        # From the pipe, through script(1), to the terminal. With GUM_HANGS gum
+        # never gets to the key, so only a signal can end this.
+        sleep "\${GUM_HANGS:-0.5}"
+    fi
+    [[ -z "\${GUM_FAILS:-}" ]] || exit "\${GUM_FAILS}"
+fi
+exec "${T}/gum-real" "\$@"
+WRAPPER
+chmod +x "${T}/bin/gum"
+
+# The dialog under test, with the state of the terminal before and after it
+cat > "${T}/dialog.sh" <<'DIALOG'
+#!/usr/bin/env bash
+for _m in constants logging utils dialog; do source "${LIB_DIR}/${_m}.sh"; done
+export DIALOG_CMD=gum
+stty -g < /dev/tty > "${CASE}/before"
+rc=0; "$@" > "${CASE}/answer" || rc=$?
+stty -g < /dev/tty > "${CASE}/after"
+echo "${rc}" > "${CASE}/code"
+DIALOG
+
+# The whole installer with its own traps: only its last line, the call of main, is
+# replaced by the dialog. init_dialog runs twice when --resume ends in the wizard.
+if [[ "$(tail -1 "${SCRIPT_DIR}/install.sh")" != 'main "$@"' ]]; then
+    echo "  FAIL: the last line of install.sh is not the call of main"; exit 1
+fi
+{ sed '$d' "${SCRIPT_DIR}/install.sh" | sed "s|^SCRIPT_DIR=.*|SCRIPT_DIR='${SCRIPT_DIR}'|"
+  echo 'init_dialog; init_dialog; answer=$(dialog_menu "Test" a "First" b "Second"); echo "${answer}" > "${CASE}/answer"'
+} > "${T}/install-under-test.sh"
+cat > "${T}/installer.sh" <<'INSTALLER'
+#!/usr/bin/env bash
+trap : INT
+stty -g < /dev/tty > "${CASE}/before"
+rc=0; bash "$1" || rc=$?
+stty -g < /dev/tty > "${CASE}/after"
+echo "${rc}" > "${CASE}/code"
+INSTALLER
+
+# _case <name> <early key> <later key> <command...> — run the command on a terminal
+# of its own. The early key is typed after the installer has thrown away what was
+# waiting and before gum has started. Without one, nothing is typed until the window
+# is on the screen. The later key follows every 1.5 s until the command is done.
+_case() {
+    local early="$2" later="$3" n
+    export CASE="${T}/case-$1"; shift 3
+    mkdir -p "${CASE}"
+    {
+        for n in {1..300}; do [[ -e "${CASE}/starting" ]] && break; sleep 0.1; done
+        printf '%b' "${early}"
+        : > "${CASE}/typed"
+        if [[ -z "${early}" ]]; then
+            for n in {1..300}; do
+                if [[ -e "${CASE}/code" ]] || grep -qaF '> ' "${CASE}/screen" 2>/dev/null; then break; fi
+                sleep 0.1
+            done
+        fi
+        for n in {1..150}; do
+            sleep 0.3
+            [[ -e "${CASE}/code" ]] && break
+            (( n % 5 )) || printf '%b' "${later}"
+        done
+    } | PATH="${T}/bin:${PATH}" TERM=xterm-256color COLORFGBG="15;0" \
+        timeout 90 script -qfec "$(printf '%q ' bash "$@")" "${CASE}/screen" > /dev/null 2>&1 || true
+}
+_read() { cat "${T}/case-$1/$2" 2>/dev/null || true; }
+
+D="${T}/dialog.sh"
+_case radio '\r' '\r' "${D}" dialog_radiolist "Test" a "First" off b "Second" on &
+_case yesno '\r' '\r' "${D}" dialog_yesno "Test" "Turn it on?" defaultno &
+_case menu '\r' '\r' "${D}" dialog_menu "Test" a "First" b "Second" &
+_case check '\r' '\r' "${D}" dialog_checklist "Test" a "First" on b "Second" off &
+_case input '\r' '\r' "${D}" dialog_inputbox "Test" "Name?" "slackware" &
+_case down '' '\e[B\r' "${D}" dialog_menu "Test" a "First" b "Second" &
+_case esc '' '\e' "${D}" dialog_menu "Test" a "First" b "Second" &
+_case ctrlc '' '\003' "${D}" dialog_menu "Test" a "First" b "Second" &
+GUM_FAILS=2 _case error '' '' "${D}" dialog_menu "Test" a "First" b "Second" &
+GUM_HANGS=60 _case killed '\003' '' "${T}/installer.sh" "${T}/install-under-test.sh" &
+wait
+
+echo "=== An Enter pressed before the window is an Enter ==="
+assert_eq "radiolist: the default item" "0 b" "$(_read radio code) $(_read radio answer)"
+assert_eq "yes/no with No as the default: No" "1" "$(_read yesno code)"
+assert_eq "menu: the first item" "0 a" "$(_read menu code) $(_read menu answer)"
+assert_eq "checklist: what was ticked" "0 a" "$(_read check code) $(_read check answer)"
+assert_eq "input box: the default text" "0 slackware" "$(_read input code) $(_read input answer)"
+assert_eq "keys pressed in the window work as before" "0 b" "$(_read down code) $(_read down answer)"
+
+echo "=== The terminal is left as it was ==="
+for c in radio yesno menu check input down esc ctrlc error killed; do
+    assert_eq "${c}: the same state before and after" "$(_read "${c}" before)" "$(_read "${c}" after)"
+    assert_eq "${c}: …which was read at all" "yes" "$([[ "$(_read "${c}" after)" == *:*:* ]] && echo yes || echo no)"
+done
+assert_eq "Esc is not an answer" "yes" "$([[ "$(_read esc code)" -gt 0 && -z "$(_read esc answer)" ]] && echo yes || echo no)"
+assert_eq "Ctrl-C in the window is not an answer" "yes" "$([[ "$(_read ctrlc code)" -gt 0 && -z "$(_read ctrlc answer)" ]] && echo yes || echo no)"
+assert_eq "a failure of gum is passed on" "2" "$(_read error code)"
+assert_eq "Ctrl-C before the window ends the installer" "130 " "$(_read killed code) $(_read killed answer)"
+
+# Nothing was saved (no init_dialog): the least a shell needs is still put back
+export CASE="${T}/case-bare"; mkdir "${CASE}"
+cat > "${T}/bare.sh" <<'BARE'
+for _m in constants logging utils dialog; do source "${LIB_DIR}/${_m}.sh"; done
+_state() { stty -a < /dev/tty | tr ' ;' '\n\n' | grep -xE -- '-?(echo|icrnl)' | sort | paste -sd' '; }
+stty -echo -icrnl < /dev/tty; restore_terminal; _state > "${CASE}/untouched"
+_GUM_TTY_TOUCHED=1; restore_terminal; _state > "${CASE}/after"
+BARE
+timeout 60 script -qec "bash ${T}/bare.sh" /dev/null < /dev/null > /dev/null 2>&1 || true
+assert_eq "without a saved state: echo and Enter work" "echo icrnl" "$(_read bare after)"
+# The installer in the chroot exits while the outer one still shows its windows
+assert_eq "a process that has not touched the terminal leaves it alone" "-echo -icrnl" "$(_read bare untouched)"
+
+echo "=== An answer nobody had the time to read the question for ==="
+# gum is a stub here and so is the clock: every line of the plan is
+# "<milliseconds it took> <answer>"
+cat > "${T}/asked.sh" <<'ASKED'
+#!/usr/bin/env bash
+for _m in constants logging utils dialog; do source "${LIB_DIR}/${_m}.sh"; done
+DIALOG_CMD=gum
+_gum_drain_tty() { :; }
+_gum_time_ms() { cat "${CASE}/clock"; }
+gum() {
+    if [[ "$1" == --version ]]; then echo $(( $(cat "${CASE}/clock") + START )) > "${CASE}/clock"; fi
+    [[ "$1" == choose ]] || return 0
+    cat > /dev/null
+    local n took answer
+    echo x >> "${CASE}/asked"; n=$(grep -c x "${CASE}/asked")
+    read -r took answer <<< "$(sed -n "${n}p" "${CASE}/plan")"
+    echo $(( $(cat "${CASE}/clock") + took )) > "${CASE}/clock"
+    echo "${answer}"
+}
+printf '%s\n' "$@" > "${CASE}/plan"; echo 1000 > "${CASE}/clock"; : > "${CASE}/asked"
+answer=$(dialog_menu "Test" a "First" b "Second")
+echo "${answer} $(grep -c x "${CASE}/asked")" > "${CASE}/answer"
+ASKED
+# _asked <plan line...> — the answer and how many times the window was shown
+_asked() {
+    export START="${START:-0}" CASE="${T}/case-asked"; rm -rf "${CASE}"; mkdir "${CASE}"
+    timeout 60 script -qec "$(printf '%q ' bash "${T}/asked.sh" "$@")" /dev/null < /dev/null > /dev/null 2>&1 || true
+    _read asked answer
+}
+assert_eq "after 80 ms: the window is shown again" "b 2" "$(_asked "80 a - First" "2000 b - Second")"
+assert_eq "after 2 s: taken" "a 1" "$(_asked "2000 a - First" "2000 b - Second")"
+assert_eq "gum needs 400 ms to start, the answer came 100 ms later: shown again" "b 2" \
+    "$(START=400 _asked "500 a - First" "2400 b - Second")"
+assert_eq "three times in a row: taken, no endless loop" "a 3" "$(_asked "80 b - Second" "80 b - Second" "80 a - First" "80 b - Second")"
+
+finish
