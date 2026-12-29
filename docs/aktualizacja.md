@@ -6,7 +6,7 @@ Polecenie `slackpkg-snapshot` na zainstalowanym systemie. Próby z 29.12.2026 w 
 
 | Polecenie | Co robi |
 |---|---|
-| `slackpkg-snapshot` | listy, migawka, wpis w menu, `install-new` i `upgrade-all`, kontrola, czy system wstanie |
+| `slackpkg-snapshot` | listy, migawka, wpis w menu, `install-new` i `upgrade-all`, kontrola, czy system wstanie, lista programów spoza dystrybucji, którym brakuje bibliotek |
 | `slackpkg-snapshot list` | migawki, od najstarszej |
 | `slackpkg-snapshot rollback [NAZWA]` | system z migawki zajmuje miejsce obecnego, a obecny zostaje jako migawka |
 | `slackpkg-snapshot create` | migawka zrobiona ręcznie; sama nie znika |
@@ -64,6 +64,21 @@ Zapis programu na partycji EFI i modułów w `/boot/grub` to dwa różne systemy
 
 Zmierzone: przy aktywnym pliku wymiany w `@` btrfs odmawia migawki (`Text file busy`), a z plikiem na osobnym subwolumenie ją robi. Plik wymiany leży więc na `@swap`, zamontowanym w `/swap`, i kreator oferuje go także razem z migawkami.
 
-## Pakiety instalatora
+## Programy spoza dystrybucji
 
-Pakiety budowane przez instalator (etapy 5 i 6) mają na końcu nazwy znacznik `_sinst`, a `/etc/slackpkg/blacklist` go wyklucza. Bez tego `slackpkg clean-system` usunąłby wszystko, czego nie ma w dystrybucji.
+Slackware nie zna zależności, więc wymiana biblioteki po cichu psuje programy zbudowane poza dystrybucją. Na końcu aktualizacji, także nieudanej w części, i gdy nie ma czego aktualizować, polecenie wypisuje pakiety, których programy się nie uruchomią, i czego im brakuje:
+
+```
+These packages are not from Slackware, and libraries they need are gone:
+  dotf-hyprgraphics-0.8.0-x86_64-1dotf: libjxl.so.0.12 libjxl_cms.so.0.12 libjxl_threads.so.0.12
+Build them again, the way they were built before. Until then they do not start.
+```
+
+To prawdziwy wynik z 29.12.2026: 40 programów zbudowanych na stanie z 19.10.2026, aktualizacja do 28.12.2026.
+
+- **Co jest „spoza dystrybucji”:** pakiet, którego pełnej nazwy nie ma w listach `slackpkg`. Znacznik w nazwie nie ma znaczenia, więc działa to dla SlackBuildów i własnych pakietów.
+- **Co jest sprawdzane:** programy leżące wprost w `bin`, `sbin`, `games` i `libexec` oraz biblioteki wprost w `lib` i `lib64`, także pod `/usr` i `/usr/local`, przez `ldd`. Wykrywa brak pliku i brak wersji, z którą program powstał.
+- **Czego nie wykryje:** programów zainstalowanych bez pakietu, w `/opt` i w prywatnych katalogach (te często same wskazują swoje biblioteki, więc `ldd` dawałby fałszywy alarm) oraz zmian, po których nazwy bibliotek zostają te same. **Quickshell trzeba przebudować po każdym nowym Qt, a na tej liście go nie będzie**; wizard pilnuje tego sam.
+- **Osobno wymienia pakiety, które Slackware usunął** (`Removed.` w ChangeLogu). `upgrade-all` zostawia je w systemie, więc z czasem też tracą biblioteki. Przebudowywać ich nie ma po co, wystarczy `removepkg`.
+- **Niczego nie przebudowuje** i nie zmienia kodu wyjścia: system jest cały, a droga powrotu działa jak zwykle. Migawka cofa też pakiety spoza dystrybucji.
+- `slackpkg clean-system` usuwa wszystko, czego nie ma w dystrybucji. Kto z niego korzysta, dopisuje znacznik swoich pakietów do `/etc/slackpkg/blacklist`; wizard robi to sam.

@@ -50,8 +50,6 @@ assert_eq "…i dla csh" "1" "$(grep -c '^setenv LANG pl_PL.UTF-8$' "${R}/etc/pr
 assert_true "rc.keymap wykonywalny" test -x "${R}/etc/rc.d/rc.keymap"
 assert_true "…i poprawny dla sh" sh -n "${R}/etc/rc.d/rc.keymap"
 assert_eq "slackpkg: dokładnie jeden serwer" "https://serwer.example.org/slackware/slackware64-current/" "$(grep -E '^[a-z]' "${R}/etc/slackpkg/mirrors")"
-assert_eq "slackpkg nie rusza pakietów ze znacznikiem instalatora, także po drugim przebiegu" "1 mango" \
-    "$(system_configure >/dev/null 2>&1; grep -c sinst "${R}/etc/slackpkg/blacklist") $(echo "mango 1_sinst" | grep -E "$(grep sinst "${R}/etc/slackpkg/blacklist")" | cut -d' ' -f1)"
 assert_true "slackpkg nie zapyta o -current" test -f "${R}/var/lib/slackpkg/current"
 assert_contains "klucz w zbiorze roota systemu" "${R}/root --batch --import ${DATA_DIR}/slackware-key.asc" "$(cat "${T}/gpg.log")"
 assert_eq "katalog kluczy jest przed gpg, bo inaczej włączy ono swojego demona" "nie rwx------" "$([[ -e "${T}/z-demonem" ]] && echo tak || echo nie) $(file_mode "${R}/root/.gnupg")"

@@ -68,7 +68,6 @@ source "${TUI_DIR}/filesystem_select.sh"
 source "${TUI_DIR}/swap_config.sh"
 source "${TUI_DIR}/network_config.sh"
 source "${TUI_DIR}/locale_config.sh"
-source "${TUI_DIR}/desktop_select.sh"
 source "${TUI_DIR}/user_config.sh"
 source "${TUI_DIR}/preset_save.sh"
 source "${TUI_DIR}/summary.sh"
@@ -274,7 +273,6 @@ run_configuration_wizard() {
         screen_swap_config \
         screen_network_config \
         screen_locale_config \
-        screen_desktop_select \
         screen_user_config \
         screen_preset_save \
         screen_summary
@@ -375,9 +373,7 @@ in_chroot() {
 # _do_chroot_phases — Actual chroot work, in this order on purpose:
 #   users first — a failure further on must not leave a system nobody can log
 #     into, and desktop files copied later need an existing home directory;
-#   initrd after fstab and crypttab, which end up inside it;
-#   desktop_build almost last — when a source build fails, the rest is a
-#     working system with Plasma.
+#   initrd after fstab and crypttab, which end up inside it.
 _do_chroot_phases() {
     export _IN_CHROOT=1
     einfo "=== Chroot installation phases ==="
@@ -390,7 +386,6 @@ _do_chroot_phases() {
     run_inner_phase "swap"          swap_setup
     run_inner_phase "services"      services_enable
     run_inner_phase "desktop"       desktop_install
-    run_inner_phase "desktop_build" mango_build niri_build
     run_inner_phase "snapshots"     snapshots_setup
     run_inner_phase "finalize"      system_finalize
 
@@ -426,7 +421,6 @@ assert_phases_implemented() {
     eerror "Missing for this configuration (see docs/plan.md):"
     local line
     while IFS= read -r line; do eerror "  - ${line}"; done <<< "${missing}"
-    eerror "Without them it installs the full set with KDE Plasma: leave mango and niri unselected."
     exit 1
 }
 

@@ -1,6 +1,6 @@
 # Instalator Slackware: kontekst dla Claude Code
 
-Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje pełny zestaw z Plasmą (i krótką listę do testów, `PACKAGE_SET=minimal`), a mango i niri blokuje bramka. Sprawdzony tylko w maszynie wirtualnej.
+Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. Instaluje pełny zestaw z Plasmą (i krótką listę do testów, `PACKAGE_SET=minimal`). mango, niri i innych programów spoza dystrybucji **nie buduje**: robi to po instalacji osobny wizard (`docs/pulpit.md`). Sprawdzony tylko w maszynie wirtualnej.
 
 - Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
 - Szyfrowanie: co zmierzono, GRUB, klawiatura, klucz, ratunek: `docs/luks.md`.
@@ -55,6 +55,8 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Skrypty z `data/system` działają po instalacji, bez instalatora: nie wczytują `lib/`. Pakiety są ruszane dopiero, gdy migawka jest w `grub.cfg`. Menu powstaje obok i wchodzi przez `mv`, a cofnięcie to jedno `mv --exchange`.
 - `slackpkg` kończy się z 0 także przy braku serwera, złym podpisie, cudzej blokadzie i po Ctrl+C; 20 to „nic do zrobienia”, 50 „wymieniłem sam siebie”. Sukces poznajesz po zdaniu, które wypisuje, nigdy po braku błędu. Po przerwanym `upgradepkg` proponuje usunąć obie wersje pakietu, więc droga jest jedna: `rollback`.
 - Usługi uruchamiane przez skrypty pakietów dziedziczą deskryptory: blokada nie może iść do `slackpkg` (`9>&-`).
+- Programy spoza Slackware (nazwa pakietu nie figuruje w `pkglist`) `slackpkg-snapshot` tylko sprawdza i wypisuje, gdy brak im biblioteki. Niczego nie przebudowuje, a kod wyjścia zostaje 0: system jest cały. `upgrade-all` zostawia też pakiety usunięte z dystrybucji (`Removed.` w ChangeLogu): te mają osobną radę.
+- `ldd` o brakującym pliku mówi na stdout, a o bibliotece bez potrzebnej wersji na stderr, w obu przypadkach z kodem 0. Zmiany Qt pod Quickshellem nie widzi wcale.
 - Pliki w `/etc/dracut.conf.d` pakietów potrafią przypisać `install_items=`. Nasz ma nazwę `zz-…`, żeby był ostatni.
 - Plik wymiany na btrfs leży na `@swap`: przy aktywnym w `@` migawki się nie da zrobić.
 - Ekran kreatora pokazuje wartość już ustawioną: samo Enter niczego nie zmienia.
@@ -126,6 +128,14 @@ pulpit.sh calosc pelny ~/zrzuty                     # logowanie, dźwięk, sieć
 ```
 
 Zrzuty obejrzyj: to, że SDDM wybiera X11 zamiast Waylanda, było widać tylko na nich.
+
+mango i niri z zewnętrznego wizarda, na systemie z tego instalatora (katalog z wizardem podajesz sam):
+
+```bash
+kompozytory.sh wgraj <katalog> && kompozytory.sh buduj
+kompozytory.sh sesja pelny mango ~/mango.png        # zimny start, logowanie, terminal, menu, X11
+kompozytory.sh aktualizuj                           # po niej lista programów bez bibliotek i przebudowa
+```
 
 Między przebiegami na tym samym dysku `instalacja.sh czysc`, nigdy samo `wipefs`: zamontowany cel instalator bierze za przerwaną instalację.
 

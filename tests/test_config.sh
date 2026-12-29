@@ -5,16 +5,16 @@ load_libs constants logging utils config
 
 echo "=== Zapis i odczyt ==="
 FILESYSTEM="btrfs" HOSTNAME="test-host" LOCALE="pl_PL.UTF-8" SWAP_TYPE="zram"
-BTRFS_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log" ENABLE_MANGO="yes"
+BTRFS_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log" ENABLE_SNAPSHOTS="yes"
 USER_FULLNAME="Żaneta O'Łoś \$HOME \`x\`" ROOT_PASSWORD_HASH='$6$sól$a/b.c'
 config_save "${T}/a.conf" 2>/dev/null
 assert_eq "plik ma prawa 600" "rw-------" "$(file_mode "${T}/a.conf")"
-unset FILESYSTEM HOSTNAME LOCALE SWAP_TYPE BTRFS_SUBVOLUMES ENABLE_MANGO USER_FULLNAME ROOT_PASSWORD_HASH
+unset FILESYSTEM HOSTNAME LOCALE SWAP_TYPE BTRFS_SUBVOLUMES ENABLE_SNAPSHOTS USER_FULLNAME ROOT_PASSWORD_HASH
 config_load "${T}/a.conf" 2>/dev/null
 assert_eq "FILESYSTEM" "btrfs" "${FILESYSTEM:-}"
 assert_eq "HOSTNAME" "test-host" "${HOSTNAME:-}"
 assert_eq "układ btrfs z dwukropkami" "@:/:@home:/home:@var-log:/var/log" "${BTRFS_SUBVOLUMES:-}"
-assert_eq "ENABLE_MANGO" "yes" "${ENABLE_MANGO:-}"
+assert_eq "ENABLE_SNAPSHOTS" "yes" "${ENABLE_SNAPSHOTS:-}"
 assert_eq "polskie znaki, apostrof i znaki powłoki" "Żaneta O'Łoś \$HOME \`x\`" "${USER_FULLNAME:-}"
 assert_eq "hash z dolarami" '$6$sól$a/b.c' "${ROOT_PASSWORD_HASH:-}"
 
