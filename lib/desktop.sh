@@ -74,7 +74,7 @@ _desktop_keyboard() {
     variant="${variant#-}"
 
     list=$(cat "${root}"/usr/share/{X11/xkb,xkeyboard-config-2}/rules/base.lst 2>/dev/null) || true
-    if ! awk -v layout="${layout}" '/^!/ { on = ($2 == "layout"); next } on && NF && $1 == layout { ok = 1 } END { exit !ok }' <<< "${list}"; then
+    if ! awk -v layout="${layout}" '/^!/ { on = ($2 == "layout"); next } on && $1 == layout { ok = 1 } END { exit !ok }' <<< "${list}"; then
         record_problem "No graphical keyboard layout for the console map '${map}' - login screen and desktop use the US layout"
         return 0
     fi

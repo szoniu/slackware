@@ -218,8 +218,9 @@ assert_eq "katalog roboczy posprzątany" "" "$(find "${T}" -maxdepth 1 -name 'sl
 rm -rf "${T}/cp" "${T}/cel" "${T}/haki"
 
 echo "=== Preset z repo ==="
-{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'preset_import "${SCRIPT_DIR}/presets/example.conf"; missing_phase_functions; echo "koniec: ${LUKS_ENABLED}"'; } > "${K}/install.sh"
-cp -a "${SCRIPT_DIR}/presets" "${K}/"; I="${K}/install.sh"
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'preset_import "${SCRIPT_DIR}/presets/example.conf"; missing_phase_functions; echo "koniec: ${LUKS_ENABLED}"'; } > "${T}/kopia0/install.sh"
+# Nie ${K}: tam brakujące funkcje mają zaślepki
+cp -a "${SCRIPT_DIR}/presets" "${T}/kopia0/"; I="${T}/kopia0/install.sh"
 assert_eq "da się z niego zainstalować: nie wybiera nic, czego brakuje" "koniec: yes" "$(_run 2>/dev/null | tail -2 | grep -v INFO)"
 I="${SCRIPT_DIR}/install.sh"
 
