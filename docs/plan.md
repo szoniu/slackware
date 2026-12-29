@@ -290,7 +290,7 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #6 to etap 5, #8 to etap 7.
 - **Kolejność scalania:** PR 5 (#10), PR 6 (etap 3), potem etap 4, którego podstawą jest gałąź etapu 3 z dołączonym #10.
 - **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
-- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #9 (kolor: zostaje dla mango i niri).
+- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #12 (zegar sprzętowy i `ntpd`, z decyzją Macieja), #9 (kolor: zostaje dla mango i niri).
 - **Następna sesja zaczyna od:** etapu 5 (#6, mango). Funkcja `mango_build` w `lib/` sama odblokowuje bramkę i zaznacza mango w kreatorze. Kolor jest w `DESKTOP_COLOR`, układ klawiatury daje `_xkb_for_keymap`, sesje w SDDM sprawdza `pulpit.sh`. Wizard z dotfiles buduje już mango, niri i Hyprlanda ze źródeł na Slackware (`lib/zrodla.lista`): stamtąd wersje, sumy i pułapki, a skrypty budowania tutaj własne.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
   - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
