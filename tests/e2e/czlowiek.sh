@@ -36,7 +36,7 @@ moze() {
 }
 poczatek() {
     printf '%s' "${HASLO}" | vm ssh 'umask 077; cat > /root/.haslo'    # dla "instalacja.sh zimny"
-    printf 'LUKS_ENABLED=yes\nSWAP_TYPE=%s\nLUKS_ALLOW_DISCARDS=yes\nPACKAGE_SET=full\n' "$1" > "${VM_DIR}/konf.txt"
+    printf 'LUKS_ENABLED=yes\nSWAP_TYPE=%s\nLUKS_ALLOW_DISCARDS=yes\nPACKAGE_SET=full\nIMIE_ASCII=1\n' "$1" > "${VM_DIR}/konf.txt"
     shift
     zaloguj_konsole
     vm qmp type "clear; cd /root/slackware && $* ./install.sh\\n"
@@ -90,8 +90,10 @@ case "${cmd}" in
         ekran rozmiar_pliku "Swap File Size" "n:2048"
         ekran host "Hostname" "n:proba"
         ekran serwer "Package Server" ret
-        ekran strefa "Timezone" ret;             ekran jezyk "System Locale" ret
-        ekran klawiatura "Console Keymap" ret
+        ekran strefa "Timezone" ret
+        # Polski jest na obu listach siódmy
+        ekran jezyk "System Locale" "k:down down down down down down ret"
+        ekran klawiatura "Console Keymap" "k:down down down down down down ret"
         konta nowe
         ekran zapis_presetu "Save Preset" y
         ekran plik_presetu "Preset File" "n:/root/proba.conf"
@@ -123,6 +125,8 @@ case "${cmd}" in
             fi
             sleep 5
         done
+        # Preset z kreatora dla następnej maszyny; na live ISO zniknie razem z nim
+        vm ssh 'cat /root/proba.conf 2>/dev/null' > "${OUT}/proba.conf" || rm -f "${OUT}/proba.conf"
         ekran koniec "Installation Complete" ret
         ekran restart "Reboot" n
         echo "instalacja skończona" ;;

@@ -65,7 +65,9 @@ tak "polska klawiatura na konsoli" bash -c 'dumpkeys < /dev/tty1 | grep -qi aogo
 tak "czcionka konsoli ma polskie litery" bash -c 'setfont -C /dev/tty1 -ou /tmp/uni && grep -qi "U+0105" /tmp/uni'
 echo "== Konta"
 ok "root ma hasło" '$6$' "$(awk -F: '$1=="root"{print substr($2,1,3)}' /etc/shadow)"
-ok "jan" "Jan Próbny:/home/jan:/bin/bash" "$(grep '^jan:' /etc/passwd | cut -d: -f5-)"
+# Klawiszami maszyny (czlowiek.sh) nie da się wpisać ó
+imie="Jan Próbny"; if [[ "${IMIE_ASCII:-0}" == 1 ]]; then imie="Jan Probny"; fi
+ok "jan" "${imie}:/home/jan:/bin/bash" "$(grep '^jan:' /etc/passwd | cut -d: -f5-)"
 ok "grupy" "audio cdrom floppy input jan lp netdev plugdev power scanner video wheel" "$(id -nG jan | tr ' ' '\n' | sort | paste -sd' ' -)"
 tak "gpg bez demona kluczy" test ! -e /root/.gnupg/common.conf
 ok "właściciel /home/jan" "jan" "$(stat -c %U /home/jan)"
