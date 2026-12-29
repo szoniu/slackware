@@ -11,9 +11,9 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | **Start** | | |
 | Dowolny live ISO z siecią | tylko Void; nazwy pakietów innych dystrybucji ze spisów, nieuruchomione | |
 | Brakujące narzędzia instalator doinstaluje | Void (`curl`, `xz`, `gpg`, `cryptsetup`) | |
-| Podpisy sprawdzają się na każdym live ISO | Void (GnuPG 2.5.24); ryzyko z Fedorą tylko opisane | |
-| Odmowa przy 32-bitowym UEFI | test na zaślepkach | |
-| Odmowa przy włączonym Secure Boocie | test na zaślepkach | |
+| Podpisy sprawdzają się na każdym live ISO | Void (GnuPG 2.5.24); ryzyko z Fedorą tylko opisane | GnuPG 2.4.9 z domyślną polityką Fedory 45 przyjmuje podpis Slackware (kontener) |
+| Odmowa przy 32-bitowym UEFI | test na zaślepkach | testy na zaślepkach, z mutacją; firmware 32-bitowego nie ma w maszynie |
+| Odmowa przy włączonym Secure Boocie | test na zaślepkach | **tak**, live ISO Fedory przez podpisany shim, dysk nietknięty (`klopoty.sh secureboot`) |
 | Wi-Fi w kreatorze | test na zaślepkach i wektor klucza z normy; prawdziwe połączenie nie | |
 | **Kreator** | | |
 | Kreator i instalacja jednym ciągiem | tylko krótka lista (etap 1); od etapu 2 kreator tylko na sucho | |
@@ -22,19 +22,19 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | `--configure` zapisuje plik, a `--install` go bierze | test na zaślepkach | |
 | Preset zapisany na jednej maszynie działa na drugiej | test na zaślepkach | |
 | **Dysk** | | |
-| Nietknięte inne dyski | logika wyboru dysku; maszyna z jednym dyskiem | |
-| Kolejność dysków inna po restarcie | odtworzone na kodzie i pętlach, nie na dwóch dyskach maszyny | |
+| Nietknięte inne dyski | logika wyboru dysku; maszyna z jednym dyskiem | **tak**, suma całego obcego dysku z trzema brudnymi systemami bez zmian (`dwa-dyski.sh`) |
+| Kolejność dysków inna po restarcie | odtworzone na kodzie i pętlach, nie na dwóch dyskach maszyny | **tak**, przerwana na `/dev/sda`, dokończona na `/dev/sdb` |
 | ext4 i xfs z pełnym zestawem | nie; ext4 tylko partycjonowanie i montowanie | |
 | Próg 40 GB i zapas na pakiety | policzone z pomiaru, dysk maszyny ma 45 GB | |
 | **Pakiety** | | |
 | Zły podpis albo suma zatrzymuje instalację | maszyna (`instalacja.sh most`), krótka lista | |
 | Prawdziwy serwer pakietów | krótka lista (etap 1); pełny zestaw tylko z kopii | |
 | Lista starsza niż 30 dni wymaga zgody | test na zaślepkach | |
-| Brak sieci w trakcie pobierania | test na zaślepkach | |
+| Brak sieci w trakcie pobierania | test na zaślepkach | **tak**: 15 s przerwy przechodzi samo; bez powrotu sieci koniec po 3 min z nazwą kroku, potem `--resume` i te same pliki |
 | Pełny dysk w trakcie | test na zaślepkach | |
 | **Wznowienie** | | |
-| `--resume` w każdej fazie | odcięcie tylko w `pkg_install` (krótka lista) | |
-| Po wznowieniu żaden plik nie jest pusty ani stary | baza pakietów i `po-starcie.sh`; treści plików nikt nie porównał z pakietami | |
+| `--resume` w każdej fazie | odcięcie tylko w `pkg_install` (krótka lista) | **tak**, po fazie i po zapisaniu punktu: 16 odcięć w jednej instalacji, dwa razy (`fazy.sh`) |
+| Po wznowieniu żaden plik nie jest pusty ani stary | baza pakietów i `po-starcie.sh`; treści plików nikt nie porównał z pakietami | **tak**, suma każdego pliku z zawartością pakietów (`pakiety.py`), różnice jak po instalacji bez awarii |
 | `--resume` z zamkniętego kontenera, także po złym haśle | maszyna, etap 2 | |
 | **System** | | |
 | LUKS2 z Argon2id, jedno hasło, trzy warianty | maszyna, zimny start, etap 2 | |
@@ -42,8 +42,8 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | mango i niri po wizardzie z dotfiles | maszyna, system ze stanu z 19.10.2026, etap 5 | |
 | Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | |
 | Aktualizacja i cofnięcie, gdy są też mango i niri | aktualizacja tak (etap 5), cofnięcie nie | |
-| Zegar sprzętowy i `ntpd` (#12) | nie było | |
-| Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | |
+| Zegar sprzętowy i `ntpd` (#12) | nie było | **tak**, zimny start z zegarem o godzinę do przodu, poprawiony po ok. 14 s |
+| Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | **tak** (`obietnice.sh`) |
 | Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | |
 
 ## Czego maszyna wirtualna nie sprawdzi
