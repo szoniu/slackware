@@ -290,15 +290,15 @@ assert_eq "…i nic po sobie nie zostawia" "" "$(find "${K3}" -maxdepth 1 \( -na
 
 echo "=== Wi-Fi także poza kreatorem ==="
 _oferta() { ( eval "$(sed -n '/^offer_network() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"; NON_INTERACTIVE="$1" DRY_RUN=0; n=0
-              eval "screen_wifi_config() { n=\$(( n + 1 )); [[ \${n} -ge $2 ]]; }"; _wifi_list_interfaces() { echo "${KARTA-wlan0}"; }
-              offer_network && echo "${n}" ); }
+              eval "screen_wifi_config() { n=\$(( n + 1 )); [[ \${n} -ge $2 ]]; }"; _wifi_list_interfaces() { echo "${KARTA-wlan0}"; }; ensure_dns() { DNS="dns "; }
+              offer_network && echo "${DNS:-}${n}" ); }
 # _oferta potrzebuje terminala: bez niego nie ma kogo pytać
 eval "$(declare -f _oferta | sed '1s/_oferta/_oferta_tu/')"
 _oferta() { local w="${T}/oferta"; ( export -f _oferta_tu; export SCRIPT_DIR; [[ -z "${KARTA+x}" ]] || export KARTA; script -qec "bash -c '_oferta_tu $1 $2 > ${w}'" /dev/null >/dev/null 2>&1 < /dev/null ); cat "${w}"; }
-assert_eq "od razu się udaje" "1" "$(_oferta 0 1)"
-assert_eq "złe hasło: jeszcze raz" "2" "$(_oferta 0 2)"
-assert_eq "najwyżej trzy razy, dalej rozstrzyga preflight" "3" "$(_oferta 0 9)"
-assert_eq "bez karty Wi-Fi: jeden komunikat, nie trzy" "1" "$(KARTA='' _oferta 0 9)"
+assert_eq "od razu się udaje, a przedtem serwer nazw" "dns 1" "$(_oferta 0 1)"
+assert_eq "złe hasło: jeszcze raz" "dns 2" "$(_oferta 0 2)"
+assert_eq "najwyżej trzy razy, dalej rozstrzyga preflight" "dns 3" "$(_oferta 0 9)"
+assert_eq "bez karty Wi-Fi: jeden komunikat, nie trzy" "dns 1" "$(KARTA='' _oferta 0 9)"
 assert_eq "bez terminala nie pyta" "0" "$(setsid -w bash -c "$(declare -f _oferta_tu); SCRIPT_DIR='${SCRIPT_DIR}'; _oferta_tu 0 1" < /dev/null 2>/dev/null)"
 assert_eq "bez obsługi nie pyta" "0" "$(_oferta 1 1)"
 assert_eq "--install i --resume pytają, zanim ruszą fazy" "2" "$(sed -n '/^main() {/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c '^            offer_network$')"

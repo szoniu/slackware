@@ -29,16 +29,16 @@ assert_contains "istniejące grupy, bez programu getent" "useradd -m -G wheel,au
 _konto() {
     ( export SYS_ROOT="${T}/konto"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/etc/skel" "${SYS_ROOT}/home"; echo ustawienie > "${SYS_ROOT}/etc/skel/.screenrc"
       USERNAME=jan ROOT_PASSWORD_HASH=x PASSWD_FILE="${T}/passwd" GROUP_FILE="${T}/grupy" SHADOW_FILE="${T}/shadow"
-      printf 'root:x:0:0::/root:/bin/bash\njan:x:1000:1000:Jan:/home/jan:/bin/bash\n' > "${PASSWD_FILE}"
+      printf 'root:x:0:0::/root:/bin/bash\njan:x:%s:1000:Jan:/home/jan:/bin/bash\n' "$(id -u)" > "${PASSWD_FILE}"
       printf 'wheel:x:10:\n%s' "$1" > "${GROUP_FILE}"; echo 'root:x:1::::::' > "${SHADOW_FILE}"
       _set_password_hash() { :; }; _configure_sudo_wheel() { :; }; id() { echo 1000; }; S="${T}/konto.slad"; : > "${S}"; usermod() { echo "usermod $*" >> "${S}"; }
       groupadd() { echo "groupadd $*" >> "${S}"; }; chown() { echo "chown $*" >> "${S}"; }; eval "${2:-}"
       system_create_users >/dev/null 2>&1; cat "${S}" "${SYS_ROOT}/home/jan/.screenrc" )
 }
 assert_eq "konto bez grupy i katalogu domowego: jedno i drugie powstaje" \
-    "usermod -G wheel -s /bin/bash jan|groupadd -g 1000 jan|chown -R 1000:1000 ${T}/konto/home/jan|ustawienie" "$(_konto '' | paste -sd'|' -)"
+    "usermod -G wheel -s /bin/bash jan|groupadd -g 1000 jan|chown -R $(id -u):1000 ${T}/konto/home/jan|ustawienie" "$(_konto '' | paste -sd'|' -)"
 assert_eq "plik z /etc/skel urwany do zera: przywrócony, grupa już jest" \
-    "usermod -G wheel -s /bin/bash jan|chown -R 1000:1000 ${T}/konto/home/jan|ustawienie" \
+    "usermod -G wheel -s /bin/bash jan|chown -R $(id -u):1000 ${T}/konto/home/jan|ustawienie" \
     "$(_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; : > "${SYS_ROOT}/home/jan/.screenrc"' | paste -sd'|' -)"
 _konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 711 "${SYS_ROOT}/home/jan"' >/dev/null
 assert_eq "prawa istniejącego katalogu domowego zostają, nie przechodzą z /etc/skel" "rwx--x--x" "$(file_mode "${T}/konto/home/jan")"
@@ -49,6 +49,8 @@ assert_eq "…także z samego UMASK" "rwx------" "$(file_mode "${T}/konto/home/j
 # useradd zakłada katalog z prawami 0, a właściwe nadaje na końcu
 _konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 0 "${SYS_ROOT}/home/jan"' >/dev/null
 assert_eq "urwany przed nadaniem praw: dostaje zwykłe, nie zostaje zamknięty" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
+_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 755 "${SYS_ROOT}/home/jan"; echo "HOME_MODE 0700" > "${SYS_ROOT}/etc/login.defs"; stat() { echo "0 755"; }' >/dev/null
+assert_eq "…a oddany użytkownikowi jeszcze nie został: prawa z ustawień" "rwx------" "$(file_mode "${T}/konto/home/jan")"
 _konto '' >/dev/null
 assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
 

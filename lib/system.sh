@@ -289,7 +289,7 @@ _root_password_is_empty() {
 # and left the user without a home directory (29.12.2026, in the test machine).
 # Nobody has logged in yet, so files from /etc/skel can be written again.
 _finish_account() {
-    local user="$1" uid gid home mode
+    local user="$1" uid gid home mode owner
     IFS=: read -r _ _ uid gid _ home _ < <(awk -F: -v u="${user}" '$1 == u { print; exit }' "${PASSWD_FILE:-/etc/passwd}") || true
     [[ -n "${gid:-}" ]] || return 0
     if ! awk -F: -v g="${gid}" '$3 == g { found = 1 } END { exit !found }' "${GROUP_FILE:-/etc/group}"; then
@@ -298,9 +298,10 @@ _finish_account() {
     [[ "${home}" == /home/?* ]] || return 0
     home="${SYS_ROOT:-}${home}"
     # Copying /etc/skel would also give the directory itself the mode of that one.
-    # useradd makes it with mode 0 first, and gives it HOME_MODE or what UMASK leaves.
-    mode=$(stat -c %a "${home}" 2>/dev/null) || mode=0
-    if [[ "${mode}" == "0" ]]; then
+    # useradd makes it with mode 0 as root, and only at the end gives it to the user with
+    # HOME_MODE or what UMASK leaves. So what is there counts only if it is his.
+    read -r owner mode < <(stat -c '%u %a' "${home}" 2>/dev/null || true) || true
+    if [[ "${owner:-}" != "${uid}" || "${mode:-0}" == "0" ]]; then
         mode=$(awk '$1 == "HOME_MODE" { h = $2 } $1 == "UMASK" { u = $2 } END { print h, u }' "${SYS_ROOT:-}/etc/login.defs" 2>/dev/null) || mode=""
         if [[ "${mode}" =~ ^([0-7]+)\  ]]; then mode="${BASH_REMATCH[1]}"
         elif [[ "${mode}" =~ ^\ ([0-7]+)$ ]]; then mode=$(printf '%o' $(( 0777 & ~8#${BASH_REMATCH[1]} )))

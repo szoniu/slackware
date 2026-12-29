@@ -567,6 +567,8 @@ offer_network() {
     local _
     if [[ "${NON_INTERACTIVE}" == "1" || "${DRY_RUN}" == "1" ]]; then return 0; fi
     { true >/dev/tty; } 2>/dev/null || return 0    # nobody to ask
+    # A cable with no working name server is a network, too
+    ensure_dns
     for _ in 1 2 3; do
         if screen_wifi_config; then return 0; fi
         # Without a card there is nothing to try again
