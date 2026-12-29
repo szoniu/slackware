@@ -78,13 +78,13 @@ tak "nazwy i https" curl -fsS --max-time 20 -o /dev/null https://www.slackware.c
 if [[ "${PACKAGE_SET:-minimal}" == full ]]; then
     echo "== Zegar"
     tak "działa ntpd" pgrep -x ntpd
-    ok "ntpd bierze czas tylko z sieci" "0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org 3.pool.ntp.org" "$(awk '$1 == "server" { print $2 }' /etc/ntp.conf | paste -sd' ' -)"
+    ok "ntpd bierze czas tylko z sieci" "0.pool.ntp.org 1.pool.ntp.org 2.pool.ntp.org 3.pool.ntp.org" "$(awk '$1 == "server" || $1 == "fudge" { print $2 }' /etc/ntp.conf | paste -sd' ' -)"
     # Z VM_RTC='+1 hour' system wstaje z zegarem o godzinę do przodu
     roznica() { local d; d=$(curl -sI --max-time 10 https://www.slackware.com/ | tr -d '\r' | sed -n 's/^[Dd]ate: //p'); echo $(( $(date +%s) - $(date -d "${d:-1970-01-01}" +%s) )); }
     od=${SECONDS}
     while r=$(roznica); [[ ${r#-} -gt 5 && $(( SECONDS - od )) -lt 120 ]]; do sleep 5; done
     ok "czas zgodny z siecią (czekałem $(( SECONDS - od )) s)" "tak" "$([[ ${r#-} -le 5 ]] && echo tak || echo "różnica ${r} s")"
-    grep -h 'Hardware clock' /var/log/slackware-installer-outer.log | sed 's/^/  instalator: /'
+    grep -hi 'hardware clock' /var/log/slackware-installer-outer.log | sed 's/^/  instalator: /'
 fi
 echo "== Pakiety"
 echo "  pakietów: $(command ls /var/lib/pkgtools/packages | wc -l), zajęte: $(df -h / | awk 'NR==2{print $3}')"

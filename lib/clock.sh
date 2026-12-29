@@ -13,14 +13,20 @@ readonly CLOCK_TOLERANCE=60
 # clock_offset — Seconds this clock is ahead of the package server's
 # The server is one the installer talks to anyway, over verified HTTPS.
 clock_offset() {
-    local url there
+    local url there age
     url="${PKG_MIRROR:-$(slackware_mirror)}/${SLACKWARE_TREE}/CHECKSUMS.md5.asc"
-    # After a redirect there are two answers; the last one is from the server itself
-    there=$(_pkg_curl --max-time 60 -o /dev/null -D - "${url}" 2>/dev/null | tr -d '\r' | \
-        awk 'tolower($1) == "date:" { sub(/^[^ ]* */, ""); d = $0 } END { print d }') || return 1
+    # After a redirect there are two answers; the last one is from the server itself.
+    # A cache in between repeats the old Date and says in Age how old it is.
+    # One attempt: without a network the end of the installation must not wait minutes.
+    there=$(_pkg_curl --retry 0 --max-time 30 -o /dev/null -D - "${url}" 2>/dev/null | tr -d '\r' | awk '
+        /^HTTP\// { d = ""; age = 0 }
+        tolower($1) == "age:" && $2 ~ /^[0-9]+$/ { age = $2 }
+        tolower($1) == "date:" { sub(/^[^:]*:[ \t]*/, ""); d = $0 }
+        END { print age + 0, d }') || return 1
+    age="${there%% *}" there="${there#* }"
     [[ -n "${there}" ]] || return 1
     there=$(date -u -d "${there}" +%s 2>/dev/null) || return 1
-    echo $(( $(date -u +%s) - there ))
+    echo $(( $(date -u +%s) - there - age ))
 }
 
 # save_hardware_clock — Write the time to the hardware clock, in UTC, if it is right
@@ -33,7 +39,8 @@ clock_offset() {
 save_hardware_clock() {
     local offset later=""
     [[ "${DRY_RUN:-0}" != "1" ]] || return 0
-    if feature_wanted desktop; then later=" The installed system takes the time from the network by itself, once it is connected."; fi
+    einfo "Comparing the clock with the package server..."
+    if [[ -x "${MOUNTPOINT}/etc/rc.d/rc.ntpd" ]]; then later=" The installed system takes the time from the network by itself, once it is connected."; fi
     if ! offset=$(clock_offset); then
         record_problem "The clock could not be compared with the package server - check the date after the first start.${later}"
     elif (( ${offset#-} > CLOCK_TOLERANCE )); then
