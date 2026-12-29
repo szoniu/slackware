@@ -223,6 +223,10 @@ out=$( DRY_RUN=0 SWAP_TYPE=file PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"
        unmount_filesystems 2>/dev/null )
 assert_eq "także z własnego subwolumenu" "swapoff /swap/swapfile" "${out}"
 
+out=$( DRY_RUN=0 SWAP_TYPE=zram LUKS_ENABLED=yes; sync() { echo sync; }; _unmount_target() { echo odmontowanie; }; luks_close() { echo zamkniecie; }
+       unmount_filesystems 2>/dev/null | grep -v INFO | paste -sd' ' - )
+assert_eq "wszystko na dysku, zanim ktoś wciśnie wyłącznik" "sync odmontowanie sync zamkniecie" "${out}"
+
 echo "=== Plik wymiany dostaje własny subwolumen ==="
 _uklad() { ( export DRY_RUN=1 TARGET_DISK=/dev/sdz FILESYSTEM="$1" SWAP_TYPE="$2"; if [[ "$3" == brak ]]; then unset BTRFS_SUBVOLUMES; else BTRFS_SUBVOLUMES="$3"; fi
              disk_plan_auto >/dev/null 2>&1; disk_plan_auto >/dev/null 2>&1; echo "${BTRFS_SUBVOLUMES-brak} $(swap_file_path)" ); }

@@ -314,8 +314,11 @@ dialog_msgbox() {
             return 0
         done
     fi
+    # whiptail cuts off what does not fit, dialog scrolls by itself
+    local -a scroll=()
+    if [[ "${DIALOG_CMD}" == whiptail && $(printf '%b\n' "${text}" | fold -w $(( DIALOG_WIDTH - 4 )) | wc -l) -gt $(( DIALOG_HEIGHT - 6 )) ]]; then scroll=(--scrolltext); fi
     "${DIALOG_CMD}" --backtitle "${INSTALLER_NAME} v${INSTALLER_VERSION}" \
-        --title "${title}" \
+        --title "${title}" "${scroll[@]}" \
         --msgbox "${text}" \
         "${DIALOG_HEIGHT}" "${DIALOG_WIDTH}"
 }
@@ -344,20 +347,27 @@ dialog_yesno() {
             # All retries exhausted by phantom ESC — fallback to plain prompt
             _gum_drain_tty
             stty echo </dev/tty 2>/dev/null || true
-            local _key=""
-            while true; do
+            local _key="" _answer="" _seq
+            while [[ -z "${_answer}" ]]; do
                 if [[ "${default}" == "defaultno" ]]; then
-                    printf '  [y]es / [N]o: ' >/dev/tty
+                    printf '  [y]es / [N]o (ESC to go back): ' >/dev/tty
                 else
-                    printf '  [Y]es / [N]o: ' >/dev/tty
+                    printf '  [Y]es / [n]o (ESC to go back): ' >/dev/tty
                 fi
                 _key=$(_read_key)
                 echo "" >/dev/tty
                 case "${_key}" in
-                    [Yy]) stty -echo </dev/tty 2>/dev/null || true; return 0 ;;
-                    [Nn]|$'\e'|"") stty -echo </dev/tty 2>/dev/null || true; return 1 ;;
+                    [Yy]) _answer=0 ;;
+                    [Nn]) _answer=1 ;;
+                    "")   if [[ "${default}" == "defaultno" ]]; then _answer=1; else _answer=0; fi ;;
+                    # As in dialog_msgbox: with more bytes behind it, it is not the key
+                    $'\e') _seq=""
+                           read -rsn20 -t 0.05 _seq </dev/tty 2>/dev/null || true
+                           if [[ -z "${_seq}" ]]; then _answer=128; fi ;;
                 esac
             done
+            stty -echo </dev/tty 2>/dev/null || true
+            return "${_answer}"
         fi
         # ESC/Ctrl+C/abort → return 128 (distinguishable from No=1)
         [[ ${_gum_rc} -ne 0 ]] && return 128

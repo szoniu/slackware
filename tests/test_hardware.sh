@@ -59,6 +59,14 @@ for m in / /run/initramfs/live /run/archiso/bootmnt /cdrom; do
     assert_eq "nośnik działającego systemu (${m})" "holds the running live system" \
         "$(_problem "PATH=\"/dev/x\" TYPE=\"disk\" RO=\"0\" MOUNTPOINT=\"\"\nPATH=\"/dev/x1\" TYPE=\"part\" RO=\"0\" MOUNTPOINT=\"${m}\"\n")"
 done
+# lsblk podaje w MOUNTPOINT tylko jeden z punktów, a / i /home to na btrfs ta sama partycja
+assert_eq "działający system, gdy pierwszy z punktów montowania to co innego" "holds the running live system" \
+    "$( lsblk() { echo 'PATH="/dev/x" TYPE="disk" RO="0" MOUNTPOINT=""'
+                  if [[ "$*" == *MOUNTPOINTS* ]]; then echo 'PATH="/dev/x2" TYPE="part" RO="0" MOUNTPOINTS="/var/lib/docker\x0a/home\x0a/"'; else echo 'PATH="/dev/x2" TYPE="part" RO="0" MOUNTPOINT="/var/lib/docker"'; fi; }; disk_problem /dev/x )"
+assert_eq "starszy lsblk nie zna MOUNTPOINTS: pytany po staremu" "holds the running live system" \
+    "$( lsblk() { [[ "$*" != *MOUNTPOINTS* ]] || return 1; printf '%s\n' 'PATH="/dev/x" TYPE="disk" RO="0" MOUNTPOINT="/"'; }; disk_problem /dev/x )"
+assert_contains "zawartość dysku: wszystkie punkty" "mounted at /home /" \
+    "$( lsblk() { printf '%s\n' 'PATH="/dev/x" TYPE="disk" SIZE="1T" FSTYPE="" LABEL="" MOUNTPOINTS=""' 'PATH="/dev/x2" TYPE="part" SIZE="1T" FSTYPE="btrfs" LABEL="" MOUNTPOINTS="/home\x0a/"'; }; disk_contents /dev/x )"
 assert_eq "nie da się sprawdzić" "cannot be examined" "$( lsblk() { return 1; }; disk_problem /dev/x )"
 unset -f lsblk
 
@@ -83,8 +91,33 @@ assert_eq "bez zmiennych firmware'u: nie wiadomo, więc nie zatrzymuje" "nie" "$
 _preflight() { ( eval "$(sed -n '/^preflight_checks() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
     is_root() { :; }; is_supported_arch() { :; }; is_efi() { :; }; is_efi_32bit() { return 1; }; is_secure_boot() { :; }
     ensure_dns() { echo DALEJ; exit 0; }; DRY_RUN=0 FORCE="$1"; preflight_checks 2>&1 ) || true; }
+# Trzy odmowy, po których dysk zostaje nietknięty; --force żadnej nie omija
+for odmowa in "is_efi() { return 1; }|UEFI boot mode required" "is_efi_32bit() { return 0; }|32-bit UEFI" "is_supported_arch() { return 1; }|Only x86_64"; do
+    out=$( ( eval "$(sed -n '/^preflight_checks() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+             is_root() { :; }; is_supported_arch() { :; }; is_efi() { :; }; is_efi_32bit() { return 1; }; is_secure_boot() { return 1; }
+             ensure_dns() { echo DALEJ; exit 0; }; eval "${odmowa%%|*}"; DRY_RUN=0 FORCE=1; preflight_checks ) 2>&1 || true )
+    assert_contains "odmowa: ${odmowa#*|}" "${odmowa#*|}" "${out}"
+    assert_not_contains "…i dalej nie idzie" "DALEJ" "${out}"
+done
 assert_contains "instalacja z pliku staje przed dyskiem" "Secure Boot is on" "$(_preflight 0)"
 assert_contains "…a --force przepuszcza" "DALEJ" "$(_preflight 1)"
+
+echo "=== Preflight bez sieci i bez zegara ==="
+# _bez_sieci <co leży na dysku: "" albo started> — czy wznowienie może iść dalej
+_bez_sieci() { ( eval "$(sed -n '/^preflight_checks() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+    for f in is_root is_supported_arch is_efi ensure_dns; do eval "${f}() { :; }"; done; is_efi_32bit() { return 1; }; is_secure_boot() { return 1; }
+    has_network() { return 1; }; mountpoint() { return 0; }; pgrep() { return 1; }; missing_live_tools() { :; }; pkg_probe() { echo SERWER; }
+    command() { [[ "$*" != *chronyc ]] && [[ "$*" == *ntpdate || "$*" != "-v "* ]]; }; ntpdate() { return 1; }
+    MOUNTPOINT="${T}/bez-sieci"; rm -rf "${MOUNTPOINT}"; mkdir -p "$(_pkg_dir)"; [[ -z "$1" ]] || touch "$(_pkg_dir)/$1"
+    DRY_RUN=0 FORCE=0 NON_INTERACTIVE=1; preflight_checks ) 2>&1 || echo STOP; }
+source "${LIB_DIR}/pkg.sh"
+out=$(_bez_sieci started)
+assert_contains "komplet pakietów na dysku: --resume idzie dalej bez sieci" "going on with the packages" "${out}"
+assert_contains "…a nieudane ustawienie zegara nie zatrzymuje instalacji bez obsługi" "Preflight checks passed" "${out}"
+assert_contains "…tylko mówi o tym" "Could not sync the clock" "${out}"
+out=$(_bez_sieci "")
+assert_contains "pakietów jeszcze nie ma: stop" "Network connectivity required" "${out}"
+assert_contains "…naprawdę" "STOP" "${out}"
 
 echo "=== Karty graficzne ==="
 _gpu() { ( GPUS="$1"; lspci() { printf '%s\n' "${GPUS}"; }
@@ -136,9 +169,12 @@ assert_not_contains "przy ext4 narzędzia btrfs też nie" "btrfs" "${out}"
 echo "=== Szukanie innych systemów niczego nie zapisuje ==="
 out=$( mkdir -p "${T}/obce"; TMPDIR="${T}"
        lsblk() { printf '%s\n' '/dev/sdb1 ext4' '/dev/sdb2 xfs' '/dev/sdb3 btrfs'; }; findmnt() { return 1; }; umount() { :; }
+       blockdev() { if [[ "$1" == --getro ]]; then echo 0; else echo "$1" >> "${T}/obce/opcje"; fi; }
        mount() { echo "$2 $3" >> "${T}/obce/opcje"; return 32; }
        detect_installed_oses >/dev/null 2>&1; paste -sd'|' "${T}/obce/opcje" )
-assert_eq "bez odtwarzania dziennika cudzego systemu" \
-    "ro,noload /dev/sdb1|ro,norecovery /dev/sdb2|ro,rescue=nologreplay /dev/sdb3|ro,rescue=nologreplay,subvol=@ /dev/sdb3" "${out}"
+assert_eq "bez odtwarzania dziennika cudzego systemu, a na czas montowania samo urządzenie tylko do odczytu" \
+    "--setro|ro,noload /dev/sdb1|--setrw|--setro|ro,norecovery /dev/sdb2|--setrw|--setro|ro,rescue=nologreplay /dev/sdb3|--setrw|--setro|ro,rescue=nologreplay,subvol=@ /dev/sdb3|--setrw" "${out}"
+out=$( blockdev() { if [[ "$1" == --getro ]]; then echo 1; else echo "$1"; fi; }; mount() { :; }; mount_untouched /dev/x ext4 /m )
+assert_eq "urządzenie, które już było tylko do odczytu, takie zostaje" "" "${out}"
 
 finish

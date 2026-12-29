@@ -67,7 +67,9 @@ echo "=== Zacznij od nowa czyści oba miejsca ==="
 _reset
 mkdir -p "${TARGET}"; touch "${TARGET}/users"
 checkpoint_set "users" 2>/dev/null
+echo "stara uwaga" > "${SKIPPED_LOG}"
 checkpoint_clear 2>/dev/null
+assert_false "uwagi z porzuconej próby nie trafią do podsumowania nowej" test -e "${SKIPPED_LOG}"
 assert_eq "dysk wyczyszczony" "brak" "$(_has "${TARGET}" users)"
 assert_false "kopia robocza też" checkpoint_reached users
 

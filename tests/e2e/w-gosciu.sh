@@ -110,6 +110,11 @@ obcy_dysk() {
     sync
     # Już po zapisie całości: to jest tylko w dzienniku, gdy zgaśnie światło
     for p in /obcy/2 /obcy/3 /obcy/4/@; do mkdir "${p}/ostatni"; echo x > "${p}/ostatni/plik"; sync "${p}/ostatni/plik" "${p}/ostatni"; done
+    # Plik skasowany, ale otwarty: ext4 dokańcza to przy montowaniu, także tylko do odczytu.
+    # Zamrożenie wypycha listę takich plików do superbloku.
+    exec 8<> "/obcy/2/home/ktos/otwarty"; head -c 1M /dev/urandom >&8; sync; rm "/obcy/2/home/ktos/otwarty"; sync
+    fsfreeze -f /obcy/2; fsfreeze -u /obcy/2
+    dumpe2fs -h "${d}2" 2>/dev/null | grep -i 'orphan inode'
     echo "obcy dysk: ${d}"
 }
 suma_obcego() { sha256sum < "$(dysk_o_numerze OBCY-DYSK)" | cut -d' ' -f1; }

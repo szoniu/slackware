@@ -3,11 +3,15 @@
 source "${LIB_DIR}/protection.sh"
 
 screen_user_config() {
+    # Typed here, read by the installed system. Unlike the passphrase of the disk,
+    # which GRUB always reads as US, these follow the keyboard chosen a moment ago.
+    local keyboard="Typed on the keyboard of this live medium. The installed\nsystem will use '${KEYMAP:-us}': if that is a different one, take\ncharacters that sit on the same keys on both."
+
     # Root password
     local root_pass1 root_pass2
     while true; do
         root_pass1=$(dialog_passwordbox "Root Password" \
-            "Enter root password:") || return "${TUI_BACK}"
+            "Enter root password:\n\n${keyboard}") || return "${TUI_BACK}"
 
         if [[ -z "${root_pass1}" ]]; then
             dialog_msgbox "Error" "Password cannot be empty."
@@ -52,7 +56,7 @@ screen_user_config() {
     local user_pass1 user_pass2
     while true; do
         user_pass1=$(dialog_passwordbox "User Password" \
-            "Enter password for ${USERNAME}:") || return "${TUI_BACK}"
+            "Enter password for ${USERNAME}:\n\n${keyboard}") || return "${TUI_BACK}"
 
         if [[ -z "${user_pass1}" ]]; then
             dialog_msgbox "Error" "Password cannot be empty."

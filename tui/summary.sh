@@ -88,6 +88,18 @@ Type 'YES' in the next dialog to confirm." || return "${TUI_BACK}"
 
     # Countdown
     einfo "Installation starting in ${COUNTDOWN_DEFAULT} seconds..."
+    # whiptail turns Ctrl+C off for as long as its window is open, and this is the
+    # last chance to use it
+    if [[ "${DIALOG_CMD}" != "gum" ]]; then
+        local left
+        printf '\033[H\033[2J' >/dev/tty
+        for (( left = COUNTDOWN_DEFAULT; left > 0; left-- )); do
+            printf '\r  Installation will begin in %2d seconds. Press Ctrl+C to abort. ' "${left}" >/dev/tty
+            sleep 1
+        done
+        echo "" >/dev/tty
+        return "${TUI_NEXT}"
+    fi
     (
         local i
         for (( i = COUNTDOWN_DEFAULT; i > 0; i-- )); do

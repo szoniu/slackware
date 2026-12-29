@@ -67,8 +67,19 @@ modules=""
 for m in $MODULES; do
     if [ -f "$R/usr/lib64/grub/x86_64-efi/$m.mod" ]; then modules="$modules $m"; fi
 done
-grub-install --target=x86_64-efi --efi-directory="$ESP" --bootloader-id="$ID" --recheck \
-    --modules="${modules# }" || fail "grub-install failed; the spare loader $SPARE still works"
+put_loader() {
+    grub-install --target=x86_64-efi --efi-directory="$ESP" --bootloader-id="$ID" --recheck \
+        --modules="${modules# }" "$@"
+}
+# Some firmware takes no boot entries (full, read-only, or it wants EFI/BOOT only).
+# grub-install then fails with the loader in place and no copy in EFI/BOOT yet.
+if ! put_loader; then
+    echo "grub-install failed - once more, without a boot entry in the firmware" >&2
+    put_loader --no-nvram || {
+        if [ -s "$SPARE" ]; then fail "grub-install failed; the spare loader $SPARE still works"; fi
+        fail "grub-install failed and there is no spare loader"
+    }
+fi
 sync
 [ -s "$LOADER" ] || fail "grub-install left no $LOADER"
 echo "$(loader_sum) $BOOT_ID" > "$RECORD" || fail "cannot write $RECORD"

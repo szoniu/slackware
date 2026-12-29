@@ -25,6 +25,12 @@ _save_config_to_target() {
     [[ "${DRY_RUN:-0}" == "1" ]] || config_save "${CONFIG_FILE}"
     if [[ -n "${MOUNTPOINT:-}" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
         config_save "${MOUNTPOINT}${CONFIG_ON_TARGET}"
+        # A laptop with nothing but Wi-Fi: after a power cut /tmp is empty, and the
+        # installed system would come up without the network it was installed over
+        local wifi="${WIFI_PROFILE_STAGE:-/tmp/slackware-installer-wifi.nmconnection}"
+        if [[ -f "${wifi}" && "${DRY_RUN:-0}" != "1" ]]; then
+            install -m 600 "${wifi}" "${MOUNTPOINT}${WIFI_ON_TARGET}" || ewarn "The Wi-Fi network was not saved for --resume"
+        fi
     fi
 }
 
@@ -87,12 +93,18 @@ _detect_and_handle_resume() {
 # first one still mounted and goes on with it. That config knows no partitions:
 # fstab would come out without a root (28.12.2026, in the test machine).
 _assert_config_matches_target() {
-    if [[ "${_KEEP_DISK}" != "1" || "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    if [[ "${_KEEP_DISK}" != "1" ]]; then return 0; fi
+    _assert_root_is_mounted "Nothing was changed. Continue with ./install.sh --resume, or unmount it (umount -R ${MOUNTPOINT}) to start over."
+}
+
+# _assert_root_is_mounted <what to do> — The mount point has our root, nobody else's
+_assert_root_is_mounted() {
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
     local mounted
     mounted=$(findmnt -nro SOURCE "${MOUNTPOINT}" 2>/dev/null | head -1) || mounted=""
     mounted="${mounted%%\[*}"
     same_device "${mounted}" "${ROOT_PARTITION:-}" || \
-        die "${MOUNTPOINT} holds an interrupted installation (${mounted:-unknown device}), but the configuration says the root is '${ROOT_PARTITION:-unset}'. Nothing was changed. Continue with ./install.sh --resume, or unmount it (umount -R ${MOUNTPOINT}) to start over."
+        die "${MOUNTPOINT} holds ${mounted:-an unknown device}, but the configuration says the root is '${ROOT_PARTITION:-unset}'. $1"
 }
 
 # _validate_and_clean_checkpoints — Validate each checkpoint, remove invalid ones
@@ -156,6 +168,8 @@ screen_progress() {
        [[ -z "${_LUKS_PASSPHRASE:-}" || "${NON_INTERACTIVE:-0}" == "1" ]]; then
         luks_prompt_passphrase || die "Encryption is on, but no passphrase was given. Nothing was changed."
     fi
+
+    stay_awake
 
     # Redirect stderr to log file so log messages don't bleed through dialog
     exec 4>&2
@@ -295,9 +309,14 @@ _execute_phase() {
             if [[ "${_KEEP_DISK}" == "1" ]]; then
                 ewarn "Resuming: keeping the partitions of ${TARGET_DISK}, only mounting them"
             else
+                # --install comes here without the wizard, which does this, too: with
+                # something else still mounted there, TARGET_DISK would be formatted
+                # and the packages would go to that other disk
+                release_other_target
                 disk_execute_plan
             fi
             mount_filesystems
+            _assert_root_is_mounted "Something else is still mounted there. Unmount it (umount -R ${MOUNTPOINT}) and start again."
             if [[ "${_KEEP_DISK}" != "1" ]]; then luks_ensure_keyfile; fi
             checkpoint_migrate_to_target
             _save_config_to_target

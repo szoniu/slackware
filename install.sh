@@ -494,7 +494,10 @@ preflight_checks() {
             die "Secure Boot is on, and Slackware does not start with it. Turn it off in the firmware settings - nothing was changed."
         fi
         ensure_dns
-        has_network || die "Network connectivity required"
+        if ! has_network; then
+            pkg_all_on_disk || die "Network connectivity required"
+            ewarn "No network - going on with the packages that are already on the disk"
+        fi
     fi
 
     # Sync clock (skip if NTP daemon already running). A wrong clock makes
@@ -508,9 +511,9 @@ preflight_checks() {
             chronyc makestep &>/dev/null || chronyd -q &>/dev/null || true
             einfo "Clock synced via chrony"
         elif command -v ntpdate &>/dev/null; then
-            try "Syncing system clock" ntpdate pool.ntp.org || true
+            ntpdate pool.ntp.org >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
         elif command -v ntpd &>/dev/null; then
-            try "Syncing system clock" ntpd -q -g || true
+            ntpd -q -g >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
         else
             ewarn "No NTP client found - cannot sync clock automatically"
         fi
@@ -542,6 +545,18 @@ preflight_checks() {
     if [[ "${DRY_RUN}" != "1" ]]; then pkg_probe; fi
 
     einfo "Preflight checks passed"
+}
+
+# offer_network — Wi-Fi for --install and --resume, which skip the wizard
+#
+# After a power cut the live medium has forgotten the network, and a laptop may have
+# no other. Going back from the screen means another try, three at the most.
+offer_network() {
+    local _
+    if [[ "${NON_INTERACTIVE}" == "1" || "${DRY_RUN}" == "1" ]]; then return 0; fi
+    for _ in 1 2 3; do
+        if screen_wifi_config; then return 0; fi
+    done
 }
 
 # _adopt_found_installation — Tie the recovered settings to this boot, or stop
@@ -612,6 +627,7 @@ main() {
             assert_phases_implemented
             deserialize_detected_oses
             init_dialog
+            offer_network
             screen_progress
             run_post_install
             ;;
@@ -619,6 +635,7 @@ main() {
             local resume_rc=0
             # First, because an encrypted disk needs its passphrase
             init_dialog
+            offer_network
             try_resume_from_disk || resume_rc=$?
 
             case ${resume_rc} in

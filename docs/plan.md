@@ -178,6 +178,18 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Podgląd cudzych partycji przez `mount -o ro` odtwarza dziennik ext4, xfs i btrfs, czyli zapisuje | kreator i `--resume` zmieniają inne dyski w komputerze; pod zahibernowanym systemem niszczy to jego pliki | `test_hardware`, `test_resume`, `dwa-dyski.sh` | tak, ten sam kod |
 | Prąd odcięty zaraz po `useradd`: konto jest już na dysku, `/home/<konto>` (osobny subwolumen) jeszcze nie, a `--resume` uznaje konto za gotowe | instalacja kończy się sukcesem, użytkownik nie ma katalogu domowego (wyszło w maszynie, `fazy.sh`) | `test_system` | tak, ten sam kod |
 | `ntpd` ze źródłem `127.127.1.0` z pakietu po pięciu minutach bez sieci zużywa na nie jedyną dużą poprawkę | laptop po Windows, który łączy się z Wi-Fi po zalogowaniu: `ntpd` kończy pracę, zegar zostaje przesunięty o godzinę (#12) | `test_clock`, próba w maszynie | nie dotyczy |
+| `--install`, gdy pod `/mnt/slackware` wisi inny system | wybrany dysk sformatowany, a Slackware instaluje się na tym drugim, bez zgody | `test_progress` | tak samo zbudowane, niesprawdzone |
+| `lsblk` podaje w `MOUNTPOINT` jeden z kilku punktów montowania | dysk z działającym systemem na btrfs przechodzi jako cel | `test_hardware` | prawdopodobnie |
+| `tar` live ISO ustala właścicieli plików po nazwie, według własnego `/etc/passwd` | po instalacji z Fedory albo Debiana pliki `polkitd` i `messagebus` należą do nikogo; na Voidzie prawie nie widać | `test_pkg` | nie dotyczy (`xbps`) |
+| `--resume` wymaga sieci, choć wszystkie pakiety są na dysku, i nie ma jak ustawić Wi-Fi; profil sieci ginie razem z `/tmp` | laptop z samym Wi-Fi nie dokończy instalacji po odcięciu prądu | `test_hardware`, `test_install`, `test_progress` | niesprawdzone |
+| Firmware nie przyjmuje wpisu EFI | instalacja staje przed skopiowaniem GRUB-a do `EFI/BOOT`, skąd ruszyłby sam | `test_snapshots`, `test_bootloader` | nie dotyczy |
+| Hasła kont wpisywane na klawiaturze live ISO, a czytane na wybranej | przy innym układzie nie da się zalogować; kreator teraz o tym mówi | brak, to tekst | tak |
+| Esc przy migawkach i w pytaniu zapasowym znaczy „nie”, a ext4 po drodze zmienia odpowiedź domyślną | system bez migawek albo bez szyfrowania, choć nikt tego nie wybrał | `test_preset_wizard`, `test_gum` | częściowo |
+| `whiptail` wyłącza Ctrl+C w odliczaniu i ucina długie okna | nie działa ostatnie wyjście przed skasowaniem dysku | `test_gum` | tak |
+| Sieć Wi-Fi wpisana ręcznie nie jest oznaczana jako ukryta | nie łączy się ani live ISO, ani zainstalowany system | `test_wifi` | tak |
+| „Start fresh” zostawia wartości z wczytanego presetu | na przykład krótka lista pakietów, której żaden ekran nie pokazuje | `test_preset_wizard` | tak |
+| initrd budowany przez pakiet jądra w połowie aktualizacji | mieszanka starych programów i nowych bibliotek; teraz na końcu powstaje jeszcze raz | `test_snapshots` | nie dotyczy |
+| Własny wpis w menu albo drugi zaszyfrowany dysk przed systemowym | fałszywe „THE SYSTEM MAY NOT START” po dobrej aktualizacji | `test_snapshots` | nie dotyczy |
 | Partycja zamontowana przez `/dev/disk/by-*` i wymiana pod nazwą `dm-N` nierozpoznane przy zwalnianiu dysku (#11) | tablica partycji zapisana na zajętym dysku | `test_disk` | tak |
 | Nieudany odczyt subwolumenów brany za ich brak (#11) | instalacja idzie dalej w innym miejscu niż istniejące `@` | `test_disk` | tak |
 

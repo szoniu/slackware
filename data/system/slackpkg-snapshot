@@ -202,9 +202,13 @@ prune() {
 
 # --- The GRUB menu ---
 
-# first_entry <grub.cfg> - kernel and initrd of the entry that starts by itself
+# first_entry <grub.cfg> - kernel and initrd of the first entry of this system. One the
+# owner has put before it (another system, a kernel of their own) is not ours to judge.
 first_entry() {
-    awk '/^[[:space:]]*(menuentry|submenu) / { if (seen++) exit }
+    awk -v skip="$(grep -c '^### BEGIN /etc/grub.d/10_linux ###' "$1" 2>/dev/null)" '
+         /^### BEGIN \/etc\/grub.d\/10_linux ###/ { skip = 0 }
+         skip > 0 { next }
+         /^[[:space:]]*(menuentry|submenu) / { if (seen++) exit }
          seen && ($1 == "linux" || $1 == "initrd") { print $1, $NF == "" ? "" : ($1 == "initrd" ? $NF : $2) }' "$1" 2>/dev/null
 }
 
@@ -233,7 +237,7 @@ half_upgraded() { command ls -1 "${PACKAGES}" 2>/dev/null | sed -n 's/-upgraded-
 
 # initrd_problem - what is wrong with the initrd of the present kernel, or nothing
 initrd_problem() {
-    local version image list key item
+    local version image list key item device
     version=$(kernel_of "${R}")
     if [[ -z "${version}" || ! -s "${R}/boot/vmlinuz-${version}" ]]; then echo "there is no kernel in /boot"; return; fi
     if [[ ! -d "${R}/lib/modules/${version}" ]]; then echo "there are no modules for Linux ${version}"; return; fi
@@ -246,8 +250,10 @@ initrd_problem() {
         echo "${image} is incomplete"
         return
     fi
-    if [[ "$(_device)" != /dev/mapper/* || ! -s "${R}/etc/crypttab" ]]; then return; fi
-    key=$(awk '$3 ~ /^\// { print $3; exit }' "${R}/etc/crypttab")
+    device=$(_device)
+    if [[ "${device}" != /dev/mapper/* || ! -s "${R}/etc/crypttab" ]]; then return; fi
+    # Of the disk with the system. The owner may have others, with keys of their own
+    key=$(awk -v name="${device##*/}" '$1 == name && $3 ~ /^\// { print $3; exit }' "${R}/etc/crypttab")
     for item in sbin/cryptroot-ask sbin/cryptsetup etc/crypttab ${key:+"${key#/}"}; do
         if ! grep -qE " (usr/)?${item}( |\$)" <<< "${list}"; then
             echo "${image} has no ${item} for the encrypted disk"
@@ -302,6 +308,11 @@ make_startable() {
     if [[ -n "${problem}" ]]; then PROBLEMS+=("new packages are not complete on the disk ($(free_mib) MiB free), for example: ${problem}"); fi
 
     problem=$(initrd_problem)
+    # The package of the kernel has built one, but in the middle of the upgrade: with
+    # programs from before it and libraries from after it, or the other way round
+    if [[ -z "${problem}" ]] && grep -q '^GENERATOR=dracut' "${R}/etc/default/geninitrd" 2>/dev/null && LC_ALL=C comm -13 <(printf '%s\n' "$1") <(package_list) | grep '^kernel-generic-' >/dev/null; then
+        problem="the kernel is new and all packages are in place now"
+    fi
     if [[ -n "${problem}" ]]; then
         say "${problem} - building the initrd again"
         geninitrd >> "${LOG}" 2>&1 9>&-

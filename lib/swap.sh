@@ -4,7 +4,7 @@ source "${LIB_DIR}/protection.sh"
 
 # swap_setup — Configure swap based on SWAP_TYPE
 swap_setup() {
-    local swap_type="${SWAP_TYPE:-none}"
+    local swap_type="${SWAP_TYPE:-zram}"    # what the summary says, too
 
     if [[ "${swap_type}" == "zram" ]]; then _set_zram 1; else _set_zram 0; fi
 

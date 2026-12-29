@@ -60,7 +60,7 @@ A USB ethernet adapter or USB tethering from a phone also works."
     # Scan and let the user pick an SSID (or type a hidden one).
     # _wifi_pick_ssid draws dialogs, so it returns via _WIFI_SSID rather than
     # stdout — capturing it in $() would swallow the UI along with the value.
-    _WIFI_SSID=""
+    _WIFI_SSID="" _WIFI_HIDDEN=0
     local pick_rc=0
     _wifi_pick_ssid "${iface}" || pick_rc=$?
     case ${pick_rc} in
@@ -206,7 +206,9 @@ _wifi_pick_ssid() {
 
     case "${choice}" in
         skip)   return 2 ;;
-        manual) _WIFI_SSID=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1 ;;
+        # Such a network answers only when it is asked for by name
+        manual) _WIFI_SSID=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1
+                _WIFI_HIDDEN=1 ;;
         *)      _WIFI_SSID="${ssids[choice - 1]}" ;;
     esac
     return 0
@@ -263,6 +265,7 @@ _wifi_connect() {
         # As hex: wpa_supplicant knows no escaping inside quotes, and the name is
         # whatever the access point sends.
         printf '    ssid=%s\n' "$(printf '%s' "${ssid}" | od -An -v -tx1 | tr -d ' \n')"
+        if [[ "${_WIFI_HIDDEN:-0}" == "1" ]]; then echo "    scan_ssid=1"; fi
         if [[ "${open_network}" == "1" ]]; then
             echo "    key_mgmt=NONE"
         else
@@ -391,6 +394,7 @@ _wifi_write_nm_keyfile() {
         echo "mode=infrastructure"
         # As a list of bytes, for the same reason as in _wifi_connect
         echo "ssid=$(printf '%s' "${ssid}" | od -An -v -tu1 | tr -s ' \n' ';' | sed 's/^;//')"
+        if [[ "${_WIFI_HIDDEN:-0}" == "1" ]]; then echo "hidden=true"; fi
         if [[ "${open_network}" != "1" ]]; then
             echo ""
             echo "[wifi-security]"

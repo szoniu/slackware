@@ -71,6 +71,38 @@ _key() {
         timeout 40 script -qefc "bash '${T}/pick.sh' $(printf '%q ' "$@")" "${OUT}.ekran" > /dev/null 2>&1 || true
 }
 
+echo "=== gum, który od razu się zamyka: zwykłe pytanie ==="
+# Zamiast niego jedno pytanie w wierszu. Enter to odpowiedź domyślna, a Esc cofa: dotąd oba
+# znaczyły "nie", więc na ekranie LUKS wyłączały szyfrowanie (przegląd etapu 7).
+PRAWDZIWY="${GUMBIN}/gum"; mkdir "${T}/gumbin2"
+printf '#!/bin/sh\n[ "$1" = choose ] && exit 1\nexec "%s" "$@"\n' "${PRAWDZIWY}" > "${T}/gumbin2/gum"; chmod +x "${T}/gumbin2/gum"
+_key_wiersz() {   # jak _key, ale czeka na pytanie w wierszu
+    export OUT="${T}/$1"; local key="$2"; shift 2
+    ( for _ in {1..100}; do if grep -aF 'o go back): ' "${OUT}.ekran" >/dev/null 2>&1; then break; fi; sleep 0.2; done
+      for _ in {1..6}; do sleep 0.4; [[ -s "${OUT}.rc" ]] && break; printf '%b' "${key}"; sleep 1; done ) | \
+        PATH="${T}/gumbin2:${PATH}" TERM=xterm-256color COLORFGBG="15;0" \
+        timeout 40 script -qefc "bash '${T}/pick.sh' $(printf '%q ' "$@")" "${OUT}.ekran" > /dev/null 2>&1 || true
+}
+_key_wiersz z_enter '\r' dialog_yesno "Test" "Szyfrować?" &
+_key_wiersz z_enter_no '\r' dialog_yesno "Test" "TRIM?" defaultno &
+_key_wiersz z_esc '\e' dialog_yesno "Test" "Szyfrować?" &
+_key_wiersz z_n 'n' dialog_yesno "Test" "Szyfrować?" &
+# Odliczanie przed skasowaniem dysku: okno whiptail wyłączało Ctrl+C
+cat > "${T}/odlicz.sh" <<'ODLICZ'
+for m in constants logging utils dialog; do source "${LIB_DIR}/${m}.sh"; done; source "${TUI_DIR}/summary.sh"
+DIALOG_CMD=whiptail; TARGET_DISK=/dev/x
+validate_config() { :; }; disk_contents() { :; }; dialog_msgbox() { :; }; dialog_inputbox() { echo YES; }
+screen_summary; echo DALEJ > "${OUT}.rc"
+ODLICZ
+( export OUT="${T}/ctrlc"; ( for _ in {1..50}; do if grep -aF 'Ctrl+C to abort' "${OUT}.ekran" >/dev/null 2>&1; then break; fi; sleep 0.2; done; sleep 1; printf '\003'; sleep 2 ) | \
+    timeout 30 script -qefc "bash '${T}/odlicz.sh'" "${OUT}.ekran" > /dev/null 2>&1 || true ) &
+wait
+assert_eq "Enter: odpowiedź domyślna" "0 1" "$(cat "${T}/z_enter.rc" 2>/dev/null)$(tr -d ' ' < "${T}/z_enter_no.rc" 2>/dev/null)"
+assert_eq "Esc: wstecz, a nie 'nie'" "128 " "$(cat "${T}/z_esc.rc" 2>/dev/null)"
+assert_eq "n: nie" "1 " "$(cat "${T}/z_n.rc" 2>/dev/null)"
+assert_contains "whiptail: odliczanie widać" "Installation will begin in" "$(cat "${T}/ctrlc.ekran" 2>/dev/null)"
+assert_false "…i Ctrl+C je przerywa" test -e "${T}/ctrlc.rc"
+
 echo "=== Klawisze ==="
 _key esc '\e' dialog_yesno "Test" "Zapisać?" &
 _key no '\e[B\r' dialog_yesno "Test" "Zapisać?" &

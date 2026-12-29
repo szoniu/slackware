@@ -319,6 +319,12 @@ _pkg_pending() {
     }
 }
 
+# pkg_all_on_disk — Is an interrupted installation past the point where it needs a server?
+# pkg_install starts only after every file has been downloaded.
+pkg_all_on_disk() {
+    mountpoint -q "${MOUNTPOINT}" 2>/dev/null && [[ -f "$(_pkg_dir)/started" ]]
+}
+
 # pkg_index — Phase: the signed list on the target disk
 pkg_index() {
     local dir
@@ -526,10 +532,14 @@ _pkg_make_markers() {
 # installpkg throws away the errors of tar and exits with 0 on a full disk, so
 # the result is checked here: the file list in the database is written after the
 # files, and there has to be space left.
+#
+# TAR_OPTIONS: the tar of the live medium would look the names of the owners up in ITS
+# /etc/passwd. Fedora or Debian have a polkitd and a messagebus, too, under other
+# numbers, and the installed system would find files that belong to nobody.
 _pkg_install_one() {
     local file="$1" short="$2" lines free
     env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
-        INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" \
+        INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" TAR_OPTIONS=--numeric-owner \
         "${_PKG_TOOLS}/sbin/installpkg" --root "${MOUNTPOINT}" --terse --terselength 78 "${file}" \
         < /dev/null || return 1
     lines=$(sed -n '/^FILE LIST:/,$p' "${MOUNTPOINT}/var/lib/pkgtools/packages/${short}" 2>/dev/null | wc -l)

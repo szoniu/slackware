@@ -15,15 +15,35 @@ btrfs_root_on_subvolume() {
 #
 # "ro" alone does write: after an unclean shutdown ext4, xfs and btrfs replay their
 # journal first, read-only mount or not. Under a system that is only hibernated that
-# destroys the filesystem.
+# destroys the filesystem. ext4 also finishes deleting files that were still open, with
+# "noload" as well; only a device that is read-only itself keeps it from doing so. That
+# happens while mounting, so the device can be given back right after it.
 mount_untouched() {
-    local opts="ro"
+    local opts="ro" was=1 rc=0
     case "$2" in
         ext3|ext4) opts+=",noload" ;;
         xfs)       opts+=",norecovery" ;;
         btrfs)     opts+=",rescue=nologreplay" ;;
     esac
-    mount -o "${opts}${4:+,subvol=$4}" "$1" "$3" 2>/dev/null
+    was=$(blockdev --getro "$1" 2>/dev/null) || was=1
+    if [[ "${was}" == "0" ]]; then blockdev --setro "$1" 2>/dev/null || return 1; fi
+    mount -o "${opts}${4:+,subvol=$4}" "$1" "$3" 2>/dev/null || rc=$?
+    if [[ "${was}" == "0" ]]; then blockdev --setrw "$1" 2>/dev/null || true; fi
+    return "${rc}"
+}
+
+# stay_awake — No sleep while the installer works, for as long as this process lives
+# A live medium with a desktop puts an idle laptop to sleep, and after that the USB
+# stick it runs from may be gone.
+stay_awake() {
+    local tool
+    if [[ "${DRY_RUN:-0}" == "1" ]]; then return 0; fi
+    for tool in systemd-inhibit elogind-inhibit; do
+        command -v "${tool}" >/dev/null 2>&1 || continue
+        "${tool}" --mode=block --what=sleep:idle:handle-lid-switch --who=slackware-installer \
+            --why="Slackware is being installed" tail --pid=$$ -f /dev/null > /dev/null 2>&1 < /dev/null &
+        return 0
+    done
 }
 
 # feature_wanted — is an optional part of the system selected?
@@ -373,6 +393,8 @@ checkpoint_forget() {
 # checkpoint_clear — Remove all checkpoints, on the target disk as well
 checkpoint_clear() {
     rm -rf "${CHECKPOINT_DIR}" "$(_target_checkpoint_dir)"
+    # Notes of the attempt that is given up; they would turn up in the next summary
+    rm -f "${SKIPPED_LOG}"
     einfo "All checkpoints cleared"
 }
 

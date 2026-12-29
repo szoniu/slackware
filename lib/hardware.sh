@@ -265,6 +265,20 @@ lsblk_field() {
     if [[ "$2" =~ ${re} ]]; then printf '%s' "${BASH_REMATCH[2]}"; fi
 }
 
+# _lsblk_mounted <columns> <device> — lsblk pairs with ALL the places it is mounted at
+# MOUNTPOINT is just one of them. On btrfs / and /home are one partition, and the
+# running system was not recognised when that one was /home or /var/lib/docker.
+_lsblk_mounted() {
+    lsblk -Pno "$1,MOUNTPOINTS" "$2" 2>/dev/null || lsblk -Pno "$1,MOUNTPOINT" "$2" 2>/dev/null    # util-linux before 2.37
+}
+
+# _mounts_in <line of the above> — one per line
+_mounts_in() {
+    local all
+    all=$(lsblk_field MOUNTPOINTS "$1")
+    printf '%b\n' "${all:-$(lsblk_field MOUNTPOINT "$1")}"
+}
+
 # detect_disks — List disks the system could be installed on
 # Populates AVAILABLE_DISKS array: "device|size|model|transport"
 detect_disks() {
@@ -300,7 +314,7 @@ detect_disks() {
 # look" must not be the same answer: the first one lets Enter confirm the wipe.
 disk_contents() {
     local listing line type path fstype label mpoint text
-    listing=$(lsblk -Pno PATH,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINT "$1" 2>/dev/null) || return 1
+    listing=$(_lsblk_mounted PATH,TYPE,SIZE,FSTYPE,LABEL "$1") || return 1
     [[ -n "${listing}" ]] || return 1    # the disk itself is always listed
 
     while IFS= read -r line; do
@@ -309,7 +323,7 @@ disk_contents() {
         fstype=$(lsblk_field FSTYPE "${line}")
         [[ "${type}" == "disk" && -z "${fstype}" ]] && continue
         label=$(lsblk_field LABEL "${line}")
-        mpoint=$(lsblk_field MOUNTPOINT "${line}")
+        mpoint=$(_mounts_in "${line}" | paste -sd' ' -)
         text="${path}: $(lsblk_field SIZE "${line}") ${fstype:-unknown contents}"
         if [[ -n "${label}" ]]; then text+=" \"${label}\""; fi
         if [[ -n "${mpoint}" ]]; then text+=" (IN USE, mounted at ${mpoint})"; fi
@@ -326,18 +340,20 @@ disk_contents() {
 # anything. sfdisk --force would write a partition table into /dev/sda1 too, or
 # over the USB stick this system is running from.
 disk_problem() {
-    local listing line first=1
-    listing=$(lsblk -Pno PATH,TYPE,RO,MOUNTPOINT "$1" 2>/dev/null) || { echo "cannot be examined"; return 0; }
+    local listing line mpoint first=1
+    listing=$(_lsblk_mounted PATH,TYPE,RO "$1") || { echo "cannot be examined"; return 0; }
     while IFS= read -r line; do
         if [[ ${first} -eq 1 ]]; then
             first=0
             [[ "$(lsblk_field TYPE "${line}")" == "disk" ]] || { echo "is not a whole disk"; return 0; }
             [[ "$(lsblk_field RO "${line}")" != "1" ]] || { echo "is read-only"; return 0; }
         fi
-        case "$(lsblk_field MOUNTPOINT "${line}")" in
-            /|/usr|/nix|/nix/*|/iso|/cdrom|/run/initramfs/*|/run/archiso/*|/run/live/*|/lib/live/*|/usr/lib/live/*|/run/rootfsbase)
-                echo "holds the running live system"; return 0 ;;
-        esac
+        while IFS= read -r mpoint; do
+            case "${mpoint}" in
+                /|/usr|/nix|/nix/*|/iso|/cdrom|/run/initramfs/*|/run/archiso/*|/run/live/*|/lib/live/*|/usr/lib/live/*|/run/rootfsbase)
+                    echo "holds the running live system"; return 0 ;;
+            esac
+        done < <(_mounts_in "${line}")
     done <<< "${listing}"
 }
 

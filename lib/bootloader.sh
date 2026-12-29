@@ -134,14 +134,17 @@ _ensure_efi_entry() {
     guid=$(blkid -s PARTUUID -o value "${ESP_PARTITION:-}" 2>/dev/null) || guid=""
     if [[ -n "${guid}" ]] && ! _efi_entry_exists "${guid}"; then
         ewarn "No EFI boot entry for ${ESP_PARTITION} yet - adding one"
-        try "Adding the EFI boot entry" \
-            efibootmgr --create --disk "$(partition_to_disk "${ESP_PARTITION}")" --part "${ESP_PARTITION##*[!0-9]}" \
-            --label "${EFI_BOOTLOADER_ID}" --loader "\\EFI\\${EFI_BOOTLOADER_ID}\\grubx64.efi"
+        # Not try: a firmware that takes no entries is no reason to stop, the loader
+        # is in EFI/BOOT as well. The check below reports it.
+        efibootmgr --create --disk "$(partition_to_disk "${ESP_PARTITION}")" --part "${ESP_PARTITION##*[!0-9]}" \
+            --label "${EFI_BOOTLOADER_ID}" --loader "\\EFI\\${EFI_BOOTLOADER_ID}\\grubx64.efi" >> "${LOG_FILE}" 2>&1 || ewarn "efibootmgr could not add the entry"
     fi
     elog "EFI boot entries:"$'\n'"$(efibootmgr -v 2>&1 || true)"
 
     if _efi_entry_exists "${guid}"; then
         einfo "EFI boot entry present: ${EFI_BOOTLOADER_ID} on ${ESP_PARTITION}"
+    elif [[ ! -s "${SYS_ROOT:-}/boot/efi/EFI/BOOT/BOOTX64.EFI" ]]; then
+        die "The firmware has no boot entry for ${ESP_PARTITION:-the EFI partition} and there is no loader in EFI/BOOT either - the machine would not start from this disk"
     else
         record_problem "The firmware has no boot entry for ${ESP_PARTITION:-the EFI partition} - the machine may not start from this disk (see efibootmgr)"
     fi

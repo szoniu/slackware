@@ -273,6 +273,16 @@ assert_contains "PATH ma katalogi sbin" "/usr/sbin:/sbin" "${env_in}"
 assert_contains "wypisywanie na żywo przechodzi" "LIVE_OUTPUT=1" "${env_in}"
 unset -f chroot
 
+echo "=== Wi-Fi także poza kreatorem ==="
+_oferta() { ( eval "$(sed -n '/^offer_network() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"; NON_INTERACTIVE="$1" DRY_RUN=0; n=0
+              eval "screen_wifi_config() { n=\$(( n + 1 )); [[ \${n} -ge $2 ]]; }"
+              offer_network && echo "${n}" ); }
+assert_eq "od razu się udaje" "1" "$(_oferta 0 1)"
+assert_eq "złe hasło: jeszcze raz" "2" "$(_oferta 0 2)"
+assert_eq "najwyżej trzy razy, dalej rozstrzyga preflight" "3" "$(_oferta 0 9)"
+assert_eq "bez obsługi nie pyta" "0" "$(_oferta 1 1)"
+assert_eq "--install i --resume pytają, zanim ruszą fazy" "2" "$(sed -n '/^main() {/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c '^            offer_network$')"
+
 echo "=== Opcje docierają do chroota ==="
 # install.sh bez ostatniej linii (main) i z chroot_exec, który wypisuje argumenty
 { sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'chroot_exec() { echo "CHROOT $*"; }; run_chroot_phase'; } > "${K}/install.sh"

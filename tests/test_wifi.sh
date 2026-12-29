@@ -56,6 +56,14 @@ assert_eq "trzecia z listy" "0 Dom" "$(_pick 3)"
 assert_eq "nazwa wpisana ręcznie" "0 ukryta" "$(_pick manual)"
 assert_eq "pominięcie" "2 " "$(_pick skip)"
 
+echo "=== Sieć ukryta ==="
+_ukryta() { ( _WIFI_HIDDEN="$1"; _wifi_write_nm_keyfile "${T}/u.nm" Dom "$(printf 'a%.0s' {1..64})" 0; grep -c '^hidden=true$' "${T}/u.nm" || true
+              wpa_supplicant() { cat "${*: -1}" > "${T}/u.wpa"; return 1; }; _wifi_stop_supplicants() { :; }
+              _wifi_connect wlan0 Dom "$(printf 'a%.0s' {1..64})" 0 || true; grep -c 'scan_ssid=1' "${T}/u.wpa" || true ) 2>/dev/null | paste -sd' ' -; }
+assert_eq "nazwa wpisana ręcznie: pytana wprost, na live ISO i w systemie" "1 1" "$(_ukryta 1)"
+assert_eq "z listy: zwyczajnie" "0 0" "$(_ukryta 0)"
+assert_eq "wybór ręczny to sieć ukryta" "1" "$( dialog_menu() { echo manual; }; dialog_inputbox() { echo x; }; _WIFI_HIDDEN=0; _wifi_pick_ssid wlan0; echo "${_WIFI_HIDDEN}" )"
+
 echo "=== Hasło ==="
 source "${TUI_DIR}/wifi_config.sh"
 # Atrapa liczy skrót z nazwy i hasła, a na wyjściu ma też jawne hasło, jak prawdziwa.

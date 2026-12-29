@@ -857,7 +857,10 @@ unmount_filesystems() {
         swapoff "${SWAP_PARTITION}" 2>/dev/null || true
     fi
 
+    # "umount -l" comes back at once, and the next thing may be the power button
+    sync
     _unmount_target
+    sync
 
     # Close the LUKS container last — it can only go once nothing is mounted
     # on top of it.

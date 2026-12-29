@@ -35,7 +35,8 @@ _atrapa grub-mkconfig <<'ATRAPA'
 echo "menu${SLACKPKG_SNAPSHOT_SKIP:+ bez ${SLACKPKG_SNAPSHOT_SKIP}}" >> "${S}.log"
 [[ -z "${ZLE_MENU:-}" || $(grep -c ^menu "${S}.log") -lt ${ZLE_MENU} ]] || exit 1
 v=$(readlink "${S}/boot/vmlinuz-generic")
-{ if [[ -e "${S}/boot/${v}" ]]; then
+{ if [[ -n "${OBCY_WPIS:-}" ]]; then printf "menuentry 'Windows' {\n\tchainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\n### BEGIN /etc/grub.d/10_linux ###\n"; fi
+  if [[ -e "${S}/boot/${v}" ]]; then
       printf "menuentry 'x' {\n\tlinux\t/@/boot/%s root=UUID=1 ro\n\tinitrd\t/@/boot/initrd-%s.img\n}\n" "${v}" "${v#vmlinuz-}"
   fi
   GRUB_FS=btrfs GRUB_DEVICE_UUID=1 GRUB_DEVICE=/dev/x pkgdatadir="${S}.lib" sh "${S}/etc/grub.d/43_slackpkg-snapshot" 2>/dev/null; } > "$2"
@@ -178,7 +179,7 @@ echo "=== Udana aktualizacja ==="
 _system "jadro bash"; _snap --yes
 assert_eq "kod 0" "0" "${KOD}"
 assert_eq "kolejność: listy, próba, migawka, menu, pakiety, kontrola" \
-    "slackpkg update (próba)|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|btrfs snapshot|menu|slackpkg install-new|slackpkg upgrade-all|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|menu" \
+    "slackpkg update (próba)|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|btrfs snapshot|menu|slackpkg install-new|slackpkg upgrade-all|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|geninitrd|menu" \
     "$(sed 's/^\(btrfs snapshot\).*/\1/' "${S}.log" | paste -sd'|' -)"
 M=$(_nazwy)
 assert_true "w migawce stare jądro z initrd" test -s "${S}/.snapshots/${M}/boot/initrd-7.2.11.img"
@@ -193,6 +194,15 @@ assert_eq "ustawienia pakietów przywrócone, zanim nowe jądro zbuduje initrd" 
 assert_contains "w trakcie komputer nie zaśnie ani się nie wyłączy z pulpitu" "--mode=block --what=sleep:idle:shutdown:handle-lid-switch" "$(cat "${S}.czuwa")"
 sleep 1.5; assert_false "…a prośba kończy się razem z poleceniem" kill -0 "$(cat "${S}.czuwa-pid")"
 kill "$(cat "${S}.czuwa-pid")" 2>/dev/null || true    # gdy test padł, nic po nim nie zostaje
+
+echo "=== To, co właściciel dodał sam ==="
+# Pakiet jądra buduje initrd w połowie wymiany, z mieszanki starych i nowych bibliotek
+_system "bash"; _snap --yes
+assert_eq "jądro bez zmian: initrd nie jest budowany bez potrzeby" "0 0" "${KOD} $(_ile geninitrd)"
+_system "jadro"; OBCY_WPIS=1 _snap --yes
+assert_eq "własny wpis w menu przed systemem: aktualizacja przechodzi" "0 nie" "${KOD} $(_znacznik)"
+_system "jadro"; printf 'dane UUID=2 /root/dane.key luks\ncryptroot UUID=1 /boot/luks-keyfile luks\n' > "${S}/etc/crypttab"; _snap --yes
+assert_eq "drugi zaszyfrowany dysk w crypttab przed systemowym: jego klucza w initrd nie szuka" "0 nie" "${KOD} $(_znacznik)"
 
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
@@ -551,6 +561,7 @@ ATRAPA
 _atrapa grub-install <<'ATRAPA'
 echo "$*" >> "${S}.log"; e="${S}/boot/efi/EFI"
 echo "zapas przy wymianie: $(cat "${e}/BOOT/BOOTX64.EFI" 2>/dev/null)" >> "${S}.log"
+if [[ -n "${BEZ_WPISOW:-}" && "$*" != *--no-nvram* ]]; then mkdir -p "${e}/Slackware"; echo nowy > "${e}/Slackware/grubx64.efi"; exit 1; fi
 [[ -z "${GRUB_ODMAWIA:-}" ]] || { : > "${e}/Slackware/grubx64.efi"; exit 1; }
 mkdir -p "${e}/Slackware"; echo nowy > "${e}/Slackware/grubx64.efi"
 ATRAPA
@@ -572,6 +583,8 @@ assert_contains "moduły menu są w samym programie, ale tylko te, które GRUB m
 assert_eq "grub-install czyta to ustawienie tylko stąd" "1" "$(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 assert_eq "wpis EFI jest: bez nowego" "0" "$(_ile '^wpis')"
 assert_eq "zapisane, co i w którym uruchomieniu zainstalowano" "$(echo nowy | sha256sum | cut -d' ' -f1) ten-start" "$(cat "${S}/boot/grub/x86_64-efi/slackware-loader")"
+export BEZ_WPISOW=1; _hak ""; unset BEZ_WPISOW
+assert_eq "firmware nie przyjmuje wpisów: GRUB jest na miejscu i w EFI/BOOT, skąd ruszy sam" "0 nowy" "${KOD} ${ZAPAS}"
 KIEDY=ten-start _hak nowszy dobry
 assert_eq "program wymieniony w tym samym uruchomieniu jeszcze niczego nie uruchomił: zapas zostaje" "0 dobry" "${KOD} ${ZAPAS}"
 export Z_WPISU=0007; _hak stary dobry; unset Z_WPISU

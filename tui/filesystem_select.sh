@@ -33,7 +33,7 @@ screen_filesystem_select() {
         unset BTRFS_SUBVOLUMES
     fi
 
-    _screen_snapshots_prompt
+    _screen_snapshots_prompt || return "${TUI_BACK}"
     _screen_luks_prompt || return "${TUI_BACK}"
 
     einfo "Filesystem: ${FILESYSTEM}, LUKS: ${LUKS_ENABLED:-no}"
@@ -86,12 +86,15 @@ Leave empty to install without subvolumes (no snapshots)." \
 # previous ones and a rollback could not work.
 _screen_snapshots_prompt() {
     if [[ "${FILESYSTEM:-}" != "btrfs" ]]; then
+        # Not an answer: back on btrfs the question starts with Yes again
+        if [[ "${ENABLE_SNAPSHOTS:-yes}" != "no" ]]; then _SNAPSHOTS_NOT_ASKED=1; fi
         ENABLE_SNAPSHOTS="no"
         export ENABLE_SNAPSHOTS
         return 0
     fi
 
     if [[ ":${BTRFS_SUBVOLUMES:-}:" != *":@snapshots:/.snapshots:"* ]]; then
+        if [[ "${ENABLE_SNAPSHOTS:-yes}" != "no" ]]; then _SNAPSHOTS_NOT_ASKED=1; fi
         ENABLE_SNAPSHOTS="no"
         export ENABLE_SNAPSHOTS
         einfo "No @snapshots subvolume in the layout - snapshots not offered"
@@ -100,14 +103,19 @@ _screen_snapshots_prompt() {
 
     # Keep what a preset said under the cursor
     local default=""
-    [[ "${ENABLE_SNAPSHOTS:-yes}" == "no" ]] && default="defaultno"
+    if [[ "${ENABLE_SNAPSHOTS:-yes}" == "no" && "${_SNAPSHOTS_NOT_ASKED:-0}" != "1" ]]; then default="defaultno"; fi
 
-    if dialog_yesno "Btrfs Snapshots" \
+    # Esc goes back, as with encryption below
+    local answer=0
+    dialog_yesno "Btrfs Snapshots" \
         "Set up snapshots of the system?\n\n\
   - 'slackpkg-snapshot' takes one before every upgrade\n\
   - it lands in the GRUB menu, kernel included\n\n\
 Slackware -current replaces its only kernel on upgrade, so\n\
-this is the way back when an upgrade goes wrong." "${default}"; then
+this is the way back when an upgrade goes wrong." "${default}" || answer=$?
+    if [[ ${answer} -gt 1 ]]; then return 1; fi
+    _SNAPSHOTS_NOT_ASKED=0
+    if [[ ${answer} -eq 0 ]]; then
         ENABLE_SNAPSHOTS="yes"
     else
         ENABLE_SNAPSHOTS="no"

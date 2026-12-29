@@ -63,6 +63,7 @@ echo "PACKAGE NAME: ${n}" > "${db}/${n}"
 echo "${n} INSIDE=${INSIDE_INSTALLER:-} OBCE=${OBCE_ZMIENNE:-}" >> "@T@/kolejnosc"
 ls @T@/live/usr/lib/setup/setup @T@/live/etc/slack-installer >/dev/null 2>&1 || echo "${n} bez znacznikow" >> "@T@/kolejnosc"
 [[ ! -e "@T@/zabij-przy-${n}" ]] || { mkdir -p "${root}/installpkg-abc"; kill -9 $PPID $(cat @T@/pid); }
+echo "${TAR_OPTIONS:-po-nazwach}" >> "@T@/wlasciciele"
 killall --ns $$ /usr/bin/pulseaudio; pkill -x kscreenlocker_greet    # tak robią skrypty pakietów
 [[ ! -e "@T@/cichy-blad-${n}" ]] || exit 0
 echo "FILE LIST:" >> "${db}/${n}"
@@ -267,6 +268,8 @@ assert_eq "wznowienie z kompletem na dysku nie potrzebuje serwera" "0" "$(_KEEP_
 assert_false "…ani jednego żądania" test -e "${T}/zadania"
 
 assert_false "skrypty pakietów nie kończą programów live ISO" test -e "${T}/zabite"
+# polkitd ma na Fedorze i Debianie inny numer niż w Slackware (przegląd etapu 7)
+assert_eq "właściciele plików według numerów z pakietu, nie nazw z live ISO" "--numeric-owner" "$(sort -u "${T}/wlasciciele")"
 
 echo "=== installpkg kończy się zerem, choć nic nie rozpakował ==="
 _od_nowa; touch "${T}/cichy-blad-grub-2-x86_64-1"

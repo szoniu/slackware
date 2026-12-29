@@ -7,6 +7,9 @@ source "${LIB_DIR}/protection.sh"
 # saved under that name and --resume never found it.
 readonly CONFIG_ON_TARGET="${TARGET_STATE_DIR}/config"
 
+# The Wi-Fi network of the wizard, kept there for the same reason
+readonly WIFI_ON_TARGET="${TARGET_STATE_DIR}/wifi.nmconnection"
+
 # Results of the scan
 RESUME_FOUND_PARTITION=""
 RESUME_FOUND_FSTYPE=""
@@ -91,6 +94,11 @@ _copy_resume_data() {
         rm -f "${CONFIG_FILE}"
         ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
         RESUME_HAS_CONFIG=1
+    fi
+    # Not over one that was set up just now
+    local wifi="${WIFI_PROFILE_STAGE:-/tmp/slackware-installer-wifi.nmconnection}"
+    if [[ -f "${root}${WIFI_ON_TARGET}" && ! -L "${root}${WIFI_ON_TARGET}" && ! -e "${wifi}" ]]; then
+        ( umask 077; cp "${root}${WIFI_ON_TARGET}" "${wifi}" ) || ewarn "The Wi-Fi network of the interrupted installation cannot be read"
     fi
     return 0
 }
