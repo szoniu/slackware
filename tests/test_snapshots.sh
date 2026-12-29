@@ -293,8 +293,8 @@ assert_contains "…i droga powrotu" "THE UPGRADE WAS CUT OFF" "${WY}"
 : > "${S}.log"; _snap --yes
 assert_eq "…ponowienie odmawia" "1 " "${KOD} $(_log)"
 for kod in 130 0; do
-    _system "bash"; export CTRLC_PRZY_ZNACZNIKU="${kod}"; _snap --yes; unset CTRLC_PRZY_ZNACZNIKU
-    assert_eq "Ctrl+C przy zapisie znacznika (sync: ${kod}): ani znacznika, ani migawki, ani zmian" "1  nie 0" "${KOD} $(_migawki) $(_znacznik) $(_ile 'upgrade-all$')"
+    _system "bash"; echo gra-1-x-1.txz > "${S}.nowe"; export CTRLC_PRZY_ZNACZNIKU="${kod}"; _snap --yes; unset CTRLC_PRZY_ZNACZNIKU
+    assert_eq "Ctrl+C przy zapisie znacznika (sync: ${kod}): ani znacznika, ani migawki, ani zmian" "1  nie 0 0" "${KOD} $(_migawki) $(_znacznik) $(_ile 'install-new$') $(_ile 'upgrade-all$')"
 done
 _system "bash jadro"; setsid --wait "${S}/usr/local/sbin/slackpkg-snapshot" --yes 2>&1 < /dev/null | sed '/^== slackpkg install-new/q' > /dev/null || true
 for _ in {1..50}; do if [[ "$(_znacznik)" == nie && $(_ile 'upgrade-all$') -gt 0 ]]; then break; fi; sleep 0.1; done
