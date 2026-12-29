@@ -5,11 +5,15 @@
 # Wszystko idzie tak jak u człowieka: klawiszami i myszą maszyny. Wynik czyta SSH.
 #   pulpit.sh sddm [zrzut.png]        ekran logowania: jest, ma kolor i polską klawiaturę
 #   pulpit.sh zaloguj [zrzut.png]     jan przez SDDM do domyślnej sesji
-#   pulpit.sh sesja                   Wayland, elogind, D-Bus, dźwięk, polkit, klawiatura, kolor (w-sesji.sh)
-#   pulpit.sh siec [katalog]          rozłączenie i połączenie z apletu sieci
+#   pulpit.sh sesja                   Wayland, elogind, D-Bus, dźwięk, klawiatura, kolor (po-zalogowaniu.sh)
+#   pulpit.sh siec [zrzut.png]        rozłączenie i połączenie z apletu sieci
+#   pulpit.sh uprawnienia [zrzut.png] okno polkit przyjmuje hasło użytkownika z wheel
 #   pulpit.sh blokada [zrzut.png]     blokada, złe hasło, dobre hasło
-#   pulpit.sh wylacz                  wyłączenie z menu programów
+#   pulpit.sh wylacz [zrzut.png]      wyłączenie z menu programów
 #   pulpit.sh calosc <dysk> <katalog zrzutów>    zimny start i wszystko po kolei
+#
+# Miejsca kliknięć są z ekranu 1920x1080 i Plasmy 6.7. Po większej zmianie wyglądu
+# trzeba je odczytać ze zrzutów od nowa.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
@@ -49,8 +53,74 @@ zaloguj() {
     [[ $# -eq 0 ]] || vm shot "$1"
 }
 
+sesja() { vm ssh 'bash -s' < "${HERE}/po-zalogowaniu.sh"; }
+
+siec() {
+    vm qmp click 1725,1049; sleep 3
+    [[ $# -eq 0 ]] || vm shot "$1"
+    vm qmp click 1838,701; sleep 4
+    # Maszynę widać tylko przez tę sieć, więc rozłączenie poznajemy po ciszy
+    if timeout 8 bash "${HERE}/vm.sh" ssh true 2>/dev/null; then die "po rozłączeniu w aplecie sieć dalej działa"; fi
+    echo "  OK   aplet rozłącza sieć"
+    vm qmp click 1838,701
+    czekaj_az 30 "sieć po połączeniu w aplecie" vm ssh true
+    echo "  OK   aplet łączy z powrotem, bez pytania o hasło"
+    vm qmp key esc; sleep 1
+}
+
+uprawnienia() {
+    vm ssh 'rm -f /tmp/pkexec-wynik'
+    vm qmp key ctrl-alt-t; sleep 5
+    vm qmp type "pkexec sh -c 'id -u > /tmp/pkexec-wynik'\\n"; sleep 4
+    [[ $# -eq 0 ]] || vm shot "$1"
+    vm qmp type "${HASLO}\\n"; sleep 3
+    ok "program z okna polkit działa jako root, po haśle jana" "0" "$(vm ssh 'cat /tmp/pkexec-wynik 2>/dev/null')"
+    vm qmp type 'exit\n'; sleep 1
+}
+
+zablokowany() { w_sesji gdbus call --session --dest org.freedesktop.ScreenSaver --object-path /ScreenSaver --method org.freedesktop.ScreenSaver.GetActive; }
+blokada() {
+    vm qmp key meta_l-l; sleep 5
+    ok "Meta+L blokuje" "(true,)" "$(zablokowany)"
+    ok "kolor blokady" "${KOLOR} ${KOLOR}" "$(vm ekran kolor 30,30 1880,1050)"
+    [[ $# -eq 0 ]] || vm shot "$1"
+    vm qmp key shift; sleep 2
+    vm qmp type 'zle-haslo\n'; sleep 4
+    ok "złe hasło nie odblokowuje" "(true,)" "$(zablokowany)"
+    vm qmp type "${HASLO}\\n"; sleep 4
+    ok "dobre hasło odblokowuje" "(false,)" "$(zablokowany)"
+}
+
+wylacz() {
+    vm qmp key meta_l; sleep 2
+    [[ $# -eq 0 ]] || vm shot "$1"
+    vm qmp click 560,994; sleep 3
+    vm qmp key ret
+    local i
+    for i in $(seq 1 60); do
+        if ! vm stan >/dev/null; then echo "  OK   menu wyłącza maszynę (po ${i} s)"; return 0; fi
+        sleep 1
+    done
+    vm shot "${VM_DIR}/pulpit-blad.png"; die "maszyna działa minutę po wyłączeniu z menu"
+}
+
+calosc() {
+    local dysk="$1" z="$2"
+    mkdir -p "${z}"
+    vm stop >/dev/null; inst start_z_dysku "${dysk}"
+    echo "== Ekran logowania"; sddm "${z}/1-logowanie.png"
+    echo "== Logowanie"; zaloguj "${z}/2-pulpit.png"
+    ok "kolor pulpitu" "${KOLOR} ${KOLOR}" "$(vm ekran kolor 960,300 1500,800)"
+    sesja
+    echo "== Sieć z apletu"; siec "${z}/3-siec.png"
+    echo "== Uprawnienia"; uprawnienia "${z}/4-uprawnienia.png"
+    echo "== Blokada"; blokada "${z}/5-blokada.png"
+    echo "== Wyłączenie"; wylacz "${z}/6-menu.png"
+    echo "PULPIT OK"
+}
+
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    sddm|zaloguj|sesja|siec|blokada|wylacz|calosc) "${cmd}" "$@" ;;
-    *) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|calosc) "${cmd}" "$@" ;;
+    *) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

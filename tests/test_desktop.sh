@@ -9,7 +9,7 @@ DRY_RUN=0
 # _system — każde wywołanie to nowy katalog
 _system() {
     R=$(mktemp -d "${T:?}/sys.XXXXXX"); export SYS_ROOT="${R}"
-    mkdir -p "${R}"/{etc/{rc.d,polkit-1/rules.d},usr/bin,usr/lib64,usr/share/{wayland-sessions,xkeyboard-config-2/rules,sddm/themes/breeze}} \
+    mkdir -p "${R}"/{etc/{rc.d,polkit-1/rules.d},var/lib/sddm,usr/bin,usr/lib64,usr/share/{wayland-sessions,xkeyboard-config-2/rules,sddm/themes/breeze}} \
         "${R}/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates"
     touch "${R}"/etc/rc.d/rc.4 "${R}"/usr/bin/{sddm,X,startplasma-wayland} "${R}/usr/lib64/libgallium-26.3.3.so" \
         "${R}/usr/share/wayland-sessions/plasma.desktop"
@@ -24,6 +24,8 @@ echo "=== Komplet: logowanie graficzne ==="
 _system; KEYMAP=pl; desktop_install >/dev/null 2>&1
 assert_eq "bez uwag" "" "$(cat "${SKIPPED_LOG}")"
 assert_eq "poziom 4, dokładnie jeden wpis" "4" "$(_domyslny)"
+assert_eq "pierwsze logowanie idzie do Plasmy na Waylandzie, nie na X11" "/usr/share/wayland-sessions/plasma.desktop" \
+    "$(sed -n '/^\[Last\]/,$ s/^Session=//p' "${R}/var/lib/sddm/state.conf")"
 assert_eq "reszta inittab bez zmian" "x1:4:respawn:/etc/rc.d/rc.4" "$(tail -1 "${R}/etc/inittab")"
 desktop_install >/dev/null 2>&1
 assert_eq "drugi przebieg niczego nie psuje" "4 " "$(_domyslny) $(cat "${SKIPPED_LOG}")"

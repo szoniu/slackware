@@ -152,7 +152,7 @@ RULES
 _desktop_login() {
     local root="${SYS_ROOT:-}" file missing=""
     for file in etc/rc.d/rc.4 usr/bin/sddm usr/bin/X usr/bin/startplasma-wayland \
-                usr/share/wayland-sessions/plasma.desktop "usr/lib64/libgallium-*.so"; do
+                usr/share/wayland-sessions/plasma.desktop var/lib/sddm "usr/lib64/libgallium-*.so"; do
         if ! compgen -G "${root}/${file}" >/dev/null; then missing+=" /${file}"; fi
     done
     if [[ -n "${missing}" ]]; then
@@ -164,5 +164,8 @@ _desktop_login() {
         record_problem "/etc/inittab has no default runlevel - the system starts to the console"
         return 0
     fi
+    # SDDM lists the X11 sessions first, so the first login would be Plasma on X11.
+    # What it preselects is the last session used; from then on it writes this itself.
+    printf '[Last]\nSession=/usr/share/wayland-sessions/plasma.desktop\n' > "${root}/var/lib/sddm/state.conf"
     einfo "Graphical login: SDDM, runlevel 4"
 }

@@ -214,7 +214,7 @@ most() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    live|czysc|konf|start|czekaj|w_gosciu|zimny|otworz|kdf|pomylka|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
+    live|czysc|konf|start|czekaj|w_gosciu|zimny|start_z_dysku|otworz|kdf|pomylka|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
     calosc) dysk="$1"; shift; live "${dysk}"; konf "$@"; start; czekaj
             if szyfrowany; then w_gosciu tajemnice; fi
             zimny "${dysk}"; sprawdz

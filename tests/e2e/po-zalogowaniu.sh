@@ -10,7 +10,7 @@ zmienna() { w printenv "$1"; }
 
 echo "== Sesja"
 s=$(loginctl list-sessions --no-legend | awk '$3 == "jan" && $4 == "seat0" { print $1 }' | head -1)
-ok "sesja jana w elogind" "wayland user yes sddm" "$(loginctl show-session "${s}" -p Type -p Class -p Active -p Service --value 2>/dev/null | paste -sd' ' - | awk '{ print }')"
+ok "sesja jana w elogind" "sddm wayland user yes" "$(for p in Service Type Class Active; do loginctl show-session "${s}" -p "${p}" --value 2>/dev/null; done | paste -sd' ' -)"
 ok "pulpit" "KDE wayland" "$(zmienna XDG_CURRENT_DESKTOP) $(zmienna XDG_SESSION_TYPE)"
 ok "język z ustawień systemu" "pl_PL.UTF-8" "$(zmienna LANG)"
 ok "katalog sesji" "/run/user/1000 jan 700" "$(zmienna XDG_RUNTIME_DIR) $(stat -c '%U %a' /run/user/1000)"
@@ -22,7 +22,7 @@ echo "  grafika: $(w qdbus6 org.kde.KWin /KWin supportInformation | sed -n 's/^O
 echo "== Dźwięk"
 w wpctl status | sed -n '/^Audio/,/Sources/p' | sed 's/^/  /'
 tak "jest wyjście dźwięku, nie zaślepka" bash -c '/root/w-sesji.sh wpctl inspect @DEFAULT_AUDIO_SINK@ | grep "alsa_output"'
-ok "programy PulseAudio grają przez PipeWire" "PipeWire" "$(w pactl info | sed -n 's/^Server Name:.*on \(PipeWire\).*/\1/p')"
+ok "programy PulseAudio grają przez PipeWire" "PipeWire" "$(w env LC_ALL=C pactl info | sed -n 's/^Server Name:.*on \(PipeWire\).*/\1/p')"
 echo "== Klawiatura i kolor"
 ok "układ w Plasmie" "pl" "$(w gdbus call --session --dest org.kde.keyboard --object-path /Layouts --method org.kde.KeyboardLayouts.getLayoutsList | sed "s/^(\[('\([^']*\)'.*/\1/")"
 ok "kolor w ustawieniach konta, tło gładkie" "org.kde.color 70,130,180" "$(w cat /home/jan/.config/plasma-org.kde.plasma.desktop-appletsrc | sed -n 's/^wallpaperplugin=\(org.kde.color\)/\1/p; s/^Color=//p' | paste -sd' ' -)"
