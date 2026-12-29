@@ -45,3 +45,29 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Zegar sprzętowy i `ntpd` (#12) | nie było | |
 | Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | |
 | Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | |
+
+## Czego maszyna wirtualna nie sprawdzi
+
+| Rzecz | Dlaczego nie tutaj | Co się stanie, gdy zawiedzie |
+|---|---|---|
+| Pamięć dla GRUB-a na Argon2id | firmware laptopa dzieli pamięć inaczej niż OVMF | GRUB nie otworzy dysku mimo dobrego hasła; ratunek bez reinstalacji: PBKDF2 z live ISO ([`luks.md`](luks.md)) |
+| Karta Wi-Fi i jej firmware | w maszynie działa tylko wirtualny nadajnik | instalacja po kablu albo telefonie USB; system bez sieci do czasu dogrania firmware |
+| Bateria, usypianie, wybudzanie, klapa | maszyna ich nie ma | praca do rozładowania, zawieszenie po wybudzeniu |
+| Prawdziwa karta graficzna, jasność, dwa monitory | sprawdzone tylko virtio z 3D, zwykły VGA i brak sterownika | w najgorszym razie logowanie tekstowe zamiast czarnego ekranu |
+| Wpis startowy w firmware | OVMF przyjmuje każdy; część laptopów gubi wpisy albo startuje tylko `EFI/BOOT` | kopia programu GRUB-a leży w `EFI/BOOT/BOOTX64.EFI` od pierwszej aktualizacji GRUB-a |
+| Dysk, który przy braku prądu gubi własną pamięć podręczną | dysk maszyny zapisuje wszystko, co dostał | niepełne pliki mimo `sync`; wykryje je `fazy.sh zgodnosc`, nie baza pakietów |
+| Bluetooth z prawdziwym urządzeniem, kamera, czytnik linii papilarnych | brak w maszynie | brak funkcji, system działa |
+| Klawisze funkcyjne i mikrofon | brak w maszynie | jak wyżej |
+
+## Co zebrać z wybranego komputera przed instalacją
+
+Z live ISO na tym komputerze, bez zapisu na dysk:
+
+1. **Model i firmware:** `dmidecode -t system -t bios -t baseboard`, tryb startu (`ls /sys/firmware/efi`, `cat /sys/firmware/efi/fw_platform_size`), stan Secure Bootu (`mokutil --sb-state`).
+2. **Wpisy startowe:** `efibootmgr -v`, przed i po próbie dodania wpisu z pendrive'a.
+3. **Dyski:** `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,ROTA,DISC-GRAN,PHY-SEC,LOG-SEC,FSTYPE,LABEL`. Co na nich jest i czy jest kopia. Dysk jest kasowany w całości.
+4. **Karty:** `lspci -nnk` i `lsusb`, osobno sieć, grafika, dźwięk. Do tego `dmesg | grep -iE 'firmware|error|failed'` z live ISO z nowym jądrem.
+5. **Pamięć:** `free -h`, a przy GRUB-ie próba z pendrive'a: mały kontener LUKS2 z Argon2id 256 MB, otwarcie z menu GRUB-a na tym firmware.
+6. **Zasilanie:** `cat /sys/power/state /sys/power/mem_sleep`, `upower -d`, czy klapa i przycisk zgłaszają zdarzenia (`acpi_listen`).
+7. **Zegar:** czy był tam Windows (`hwclock -r` a prawdziwa godzina).
+8. **Wi-Fi:** czy karta widzi sieć domową, w tym 5 i 6 GHz, i czy sieć wymaga WPA3. Kreator zna WPA2 i sieci otwarte.
