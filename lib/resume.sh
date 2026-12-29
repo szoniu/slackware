@@ -16,15 +16,24 @@ RESUME_LOCKED=""
 
 # _mount_installed_root — Mount the root of an installed system read-only
 #
+# Untouched first: this looks at every disk of the computer, and most of what is
+# there belongs to others. Only an interrupted installation of ours is mounted again
+# with its journal replayed, because after a power cut part of it is still in there.
+# Its directory is found without that: checkpoint_set writes it out with sync.
+#
 # btrfs: subvol=@ FIRST. Mounting the top level of the filesystem always
 # succeeds, so trying it first never got to @, and an installation living in @
 # was invisible to --resume (void#36).
 _mount_installed_root() {
-    local part="$1" fstype="$2" mp="$3"
-    if [[ "${fstype}" == "btrfs" ]] && mount -o ro,subvol=@ "${part}" "${mp}" 2>/dev/null; then
-        return 0
+    local part="$1" fstype="$2" mp="$3" subvol=""
+    if [[ "${fstype}" == "btrfs" ]] && mount_untouched "${part}" "${fstype}" "${mp}" @; then
+        subvol="@"
+    else
+        mount_untouched "${part}" "${fstype}" "${mp}" || return 1
     fi
-    mount -o ro "${part}" "${mp}" 2>/dev/null
+    [[ -d "${mp}${TARGET_STATE_DIR}" ]] || return 0
+    umount "${mp}" 2>/dev/null || return 1
+    mount -o "ro${subvol:+,subvol=${subvol}}" "${part}" "${mp}" 2>/dev/null
 }
 
 # with_installed_root — Run a function with the root directory of a partition

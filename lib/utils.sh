@@ -10,6 +10,22 @@ btrfs_root_on_subvolume() {
     [[ "${FILESYSTEM:-}" == "btrfs" && -n "${BTRFS_SUBVOLUMES-@}" ]]
 }
 
+# mount_untouched <partition> <fstype> <dir> [subvolume] — Look at a filesystem of
+# somebody else without writing to it
+#
+# "ro" alone does write: after an unclean shutdown ext4, xfs and btrfs replay their
+# journal first, read-only mount or not. Under a system that is only hibernated that
+# destroys the filesystem.
+mount_untouched() {
+    local opts="ro"
+    case "$2" in
+        ext3|ext4) opts+=",noload" ;;
+        xfs)       opts+=",norecovery" ;;
+        btrfs)     opts+=",rescue=nologreplay" ;;
+    esac
+    mount -o "${opts}${4:+,subvol=$4}" "$1" "$3" 2>/dev/null
+}
+
 # feature_wanted — is an optional part of the system selected?
 # "desktop" is everything but the short package list for tests.
 feature_wanted() {

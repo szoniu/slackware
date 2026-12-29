@@ -17,6 +17,7 @@ findmnt() { [[ -n "${MOUNTED:-}" && "${*: -1}" == "${MOUNTED%%=*}" ]] && echo "$
 mount() {
     local opts="$2" src="${DEV}/${3##*/}"
     [[ "${opts}" == *ro* ]] || { echo "MONTOWANIE DO ZAPISU: $*" >> "${T}/mount.log"; return 1; }
+    echo "$2 $3" >> "${T}/opcje.log"
     [[ "${opts}" == *subvol=@* ]] && src+="/@"
     [[ -d "${src}" ]] || return 32
     cp -a "${src}/." "$4/"
@@ -67,6 +68,18 @@ assert_eq "btrfs bez subwolumenów też" "0" "$(_resume)"
 # Live ISO z pulpitem samo montuje dyski, i to od najwyższego poziomu.
 _reset; _part sda2 btrfs /@ 1; MOUNTED="/dev/sda2=${DEV}/sda2"
 assert_eq "góra btrfs już zamontowana przez live ISO" "0" "$(_resume)"
+
+echo "=== Cudze systemy plików bez odtwarzania dziennika ==="
+# Sam "ro" po nagłym wyłączeniu zapisuje na dysku: dziennik jest odtwarzany mimo to
+_reset; PARTS="/dev/sda1 ext4"$'\n'"/dev/sda2 xfs"$'\n'"/dev/sda3 btrfs"$'\n'"/dev/sda4 btrfs"$'\n'
+mkdir -p "${DEV}"/sda1/etc "${DEV}"/sda2/etc "${DEV}"/sda3/@/etc "${DEV}"/sda4/etc; : > "${T}/opcje.log"
+assert_eq "cudze dyski: nic do wznowienia" "2" "$(_resume)"
+assert_eq "…i żaden dziennik nie jest odtwarzany" \
+    "ro,noload /dev/sda1|ro,norecovery /dev/sda2|ro,rescue=nologreplay,subvol=@ /dev/sda3|ro,rescue=nologreplay,subvol=@ /dev/sda4|ro,rescue=nologreplay /dev/sda4" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; _part sda1 ext4 "" 1; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "nasza przerwana: drugi raz, z dziennikiem, bo po awarii część danych jest tylko w nim" "ro,noload /dev/sda1|ro /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; _part sda2 btrfs /@ 1; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "…tak samo w @" "ro,rescue=nologreplay,subvol=@ /dev/sda2|ro,subvol=@ /dev/sda2" "$(paste -sd'|' "${T}/opcje.log")"
 
 echo "=== Skan niczego nie zmienia ==="
 assert_false "żadnego montowania do zapisu" test -e "${T}/mount.log"

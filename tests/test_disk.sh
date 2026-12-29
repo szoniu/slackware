@@ -100,6 +100,18 @@ assert_eq "wymiana, potem montowania od najgłębszych, na końcu kontenery; inn
 assert_eq "aktywny LVM: stop przed zapisem" "stop" "$(_cleanup '/dev/mapper/vg-root lvm')"
 assert_contains "…z nazwą tego, co trzyma dysk" "/dev/mapper/vg-root (lvm)" "$(cat "${T}/err")"
 
+# Ta sama partycja pod inną nazwą: /proc pokazuje tę, pod którą ją zamontowano (#11)
+mkdir -p "${T}/dev/by-uuid"; touch "${T}/dev/sda1" "${T}/dev/dm-0" "${T}/dev/sdb1"
+ln -s ../sda1 "${T}/dev/by-uuid/AAAA"; ln -s dm-0 "${T}/dev/cryptroot"; ln -s ../sdb1 "${T}/dev/by-uuid/BBBB"
+out=$( DRY_RUN=0 TARGET_DISK="${T}/dev/sda" PROC_MOUNTS="${T}/mounts-uuid" PROC_SWAPS="${T}/swaps-dm"
+       printf '%s\n' "${T}/dev/by-uuid/AAAA /mnt/uuid ext4 rw 0 0" "${T}/dev/by-uuid/BBBB /mnt/inny ext4 rw 0 0" "tmpfs /tmp tmpfs rw 0 0" > "${PROC_MOUNTS}"
+       printf 'Filename\n%s partition 1 0 -2\n' "${T}/dev/dm-0" > "${PROC_SWAPS}"
+       eval "$(declare -f cleanup_target_disk | sed "s#/dev/\\*#${T}/dev/*#")"
+       lsblk() { case "$*" in *TYPE*) echo "${T}/dev/sda disk" ;; *) printf '%s\n' "${T}/dev/sda" "${T}/dev/sda1" "${T}/dev/cryptroot" ;; esac; }
+       umount() { echo "umount:${*: -1}"; }; swapoff() { echo "swapoff:${1##*/}"; }
+       cleanup_target_disk 2>/dev/null | grep -E '^(umount|swapoff)' | paste -sd' ' - )
+assert_eq "zamontowane przez by-uuid i wymiana pod nazwą dm: zwolnione, cudzy dysk nie" "swapoff:dm-0 umount:/mnt/uuid" "${out}"
+
 echo "=== Jądro musi znać nową tablicę ==="
 # _sees <początek i rozmiar sda2 w sysfs> <rozmiar sektora>
 _sees() {
@@ -187,6 +199,17 @@ assert_contains "kropka w nazwie subwolumenu to kropka, nie dowolny znak" "creat
         mountpoint() { return 1; }; mount() { :; }; umount() { :; }; try() { shift; "$@"; }
         btrfs() { case "$2" in list) echo "ID 256 gen 9 top level 5 path @"; echo "ID 257 gen 9 top level 5 path @axb" ;; create) echo "create ${3##*/}" ;; esac; }
         mount_filesystems 2>/dev/null )"
+
+# Nieudany odczyt to nie to samo co brak subwolumenów (#11)
+_bez_listy() {
+    ( BTRFS_SUBVOLUMES="$1" DRY_RUN=0 FILESYSTEM=btrfs ROOT_PARTITION=/dev/f2 ESP_PARTITION=/dev/f1 SWAP_TYPE=zram MOUNTPOINT="${T}/bez-listy"
+      mountpoint() { return 1; }; mount() { echo "mount $*"; }; umount() { echo umount; }; try() { shift; "$@"; }
+      btrfs() { case "$2" in list) return 1 ;; create) echo UTWORZONY ;; esac; }
+      mount_filesystems 2>/dev/null | grep -vF 'INFO' ) || true
+}
+for uklad in "" "@:/"; do
+    assert_eq "subwolumenów nie da się odczytać (układ '${uklad}'): stop, odmontowane, nic nie powstaje" "mount /dev/f2 ${T}/bez-listy umount" "$(_bez_listy "${uklad}" | paste -sd' ' -)"
+done
 
 echo "=== Odmontowanie na koniec wyłącza plik wymiany ==="
 out=$( DRY_RUN=0 SWAP_TYPE=file LUKS_ENABLED=yes PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"

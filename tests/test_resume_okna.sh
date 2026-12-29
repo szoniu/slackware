@@ -52,7 +52,7 @@ esac
 A
 _atrapa mount <<'A'
 echo "$*" >> "${STAN}/mount"
-[[ "$2" == ro,subvol=@ && "$3" == "/dev/mapper/${LUKS_NAME}" ]] || exit 32
+[[ "$2" == ro,*subvol=@ && "$3" == "/dev/mapper/${LUKS_NAME}" ]] || exit 32
 cp -a "${DYSK}/@/." "$4/"
 A
 _atrapa umount <<'A'

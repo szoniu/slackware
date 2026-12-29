@@ -53,9 +53,10 @@ def main():
         time.sleep(1)
     k.czekaj(b"login:", 60)
     k.pisz(user)
-    k.czekaj(b"assword:", 20)
-    k.pisz(haslo)
-    k.czekaj(b"# ", 20)
+    if haslo:
+        k.czekaj(b"assword:", 20)
+        k.pisz(haslo)
+    k.czekaj(b"# ", 30)
     # Znacznik rozcięty cudzysłowem: echo wpisywanego polecenia go nie zawiera
     k.pisz('mkdir -p /root/.ssh && chmod 700 /root/.ssh && echo "%s" > /root/.ssh/authorized_keys; '
            'if [ -d /etc/sv/sshd ]; then ln -sf /etc/sv/sshd /var/service/; '

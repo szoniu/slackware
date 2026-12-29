@@ -407,10 +407,7 @@ _detect_linux_on_partition() {
     else
         tmp_mount=$(mktemp -d /tmp/os-detect-XXXXXX)
 
-        local mount_opts="-o ro"
-        [[ -n "${subvol}" ]] && mount_opts="-o ro,subvol=${subvol}"
-
-        if ! mount ${mount_opts} "${part}" "${tmp_mount}" 2>/dev/null; then
+        if ! mount_untouched "${part}" "${fstype}" "${tmp_mount}" "${subvol}"; then
             rmdir "${tmp_mount}" 2>/dev/null || true
             return
         fi

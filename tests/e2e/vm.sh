@@ -41,16 +41,27 @@ DISK_SERIAL="SLACKWARE-TEST"
 GUEST_MEM="${GUEST_MEM:-5G}"         # mniej: czy GRUB ma dość pamięci na Argon2id
 LIMITS=(-p MemoryMax=6G -p MemorySwapMax=0 -p "CPUQuota=$(( CPUS * 100 ))%" -p CPUWeight=20)
 
-LIVE_URL="https://repo-default.voidlinux.org/live/current"
-LIVE_ISO="void-live-x86_64-20250202-base.iso"
+# VM_LIVE=fedora: drugie live ISO, z innej rodziny (systemd, dnf, SELinux, zaostrzona
+# polityka kryptograficzna). Tak samo trzeba je najpierw pobrać: VM_LIVE=fedora vm.sh setup
+VM_LIVE="${VM_LIVE:-void}"
 DVD_URL="https://slackware.nl/slackware/slackware64-current-iso"
 DVD_ISO="slackware64-current-install-dvd.iso"
 # Lustro, które stanęło 19.10.2026: jądro 7.2.11, GRUB 2.16-4, starsze pkgtools
 # i slackpkg. Komplet z podpisaną listą, więc instalator przyjmuje go jak każde inne.
 OLD_URL="${OLD_URL:-http://mirror.datacenter.by/pub/slackware}"
 IMAGE="vm-slackware"
-LIVE_USER="root" LIVE_PASS="voidlinux"
-LIVE_CMDLINE="root=live:CDLABEL=VOID_LIVE ro init=/sbin/init rd.luks=0 rd.md=0 rd.dm=0 loglevel=4 vconsole.keymap=us locale.LANG=en_US.UTF-8 rd.live.overlay.overlayfs=1 console=tty0 console=ttyS0,115200"
+LIVE_USER="root"
+case "${VM_LIVE}" in
+    void)   LIVE_URL="https://repo-default.voidlinux.org/live/current" LIVE_SUMS="sha256sum.txt"
+            LIVE_ISO="void-live-x86_64-20250202-base.iso" LIVE_PASS="voidlinux"
+            LIVE_KERNEL="/boot/vmlinuz" LIVE_INITRD="/boot/initrd" LIVE_BOOT=""
+            LIVE_CMDLINE="root=live:CDLABEL=VOID_LIVE ro init=/sbin/init rd.luks=0 rd.md=0 rd.dm=0 loglevel=4 vconsole.keymap=us locale.LANG=en_US.UTF-8 rd.live.overlay.overlayfs=1 console=tty0 console=ttyS0,115200" ;;
+    fedora) LIVE_URL="https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Spins/x86_64/iso" LIVE_SUMS="Fedora-Spins-45-1.4-x86_64-CHECKSUM"
+            LIVE_ISO="Fedora-i3-Live-45-1.4.x86_64.iso" LIVE_PASS=""
+            LIVE_KERNEL="/boot/x86_64/loader/linux" LIVE_INITRD="/boot/x86_64/loader/initrd" LIVE_BOOT="fedora-"
+            LIVE_CMDLINE="root=live:CDLABEL=Fedora-i3-Live-45 rd.live.image console=tty0 console=ttyS0,115200" ;;
+    *)      echo "vm.sh: VM_LIVE: void albo fedora" >&2; exit 1 ;;
+esac
 
 die() { echo "vm.sh: $*" >&2; exit 1; }
 
@@ -91,15 +102,15 @@ setup() {
     mkdir -p "${VM_DIR}"; cd "${VM_DIR}"
     if [[ ! -f "${LIVE_ISO}" ]]; then
         local sum
-        curl -fsSL -o sha256sum.txt "${LIVE_URL}/sha256sum.txt"
+        curl -fsSL -o sha256sum.txt "${LIVE_URL}/${LIVE_SUMS}"
         sum=$(sed -n "s/^SHA256 (${LIVE_ISO}) = //p" sha256sum.txt)
         [[ -n "${sum}" ]] || die "brak sumy dla ${LIVE_ISO}"
         curl -fsSL -C - -o "${LIVE_ISO}.part" "${LIVE_URL}/${LIVE_ISO}"
         echo "${sum}  ${LIVE_ISO}.part" | sha256sum -c - || die "zła suma ${LIVE_ISO}.part"
         mv "${LIVE_ISO}.part" "${LIVE_ISO}"
     fi
-    [[ -f vmlinuz ]] || python3 "${HERE}/iso.py" "${LIVE_ISO}" /boot/vmlinuz vmlinuz
-    [[ -f initrd ]]  || python3 "${HERE}/iso.py" "${LIVE_ISO}" /boot/initrd initrd
+    [[ -f "${LIVE_BOOT}vmlinuz" ]] || python3 "${HERE}/iso.py" "${LIVE_ISO}" "${LIVE_KERNEL}" "${LIVE_BOOT}vmlinuz"
+    [[ -f "${LIVE_BOOT}initrd" ]]  || python3 "${HERE}/iso.py" "${LIVE_ISO}" "${LIVE_INITRD}" "${LIVE_BOOT}initrd"
     [[ -f id_vm ]]   || ssh-keygen -q -t ed25519 -N "" -C "${NAME}" -f id_vm
     [[ -f serwer.crt ]] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
         -subj "/CN=${NAME}" -addext "subjectAltName=IP:10.0.2.2" -keyout serwer.key -out serwer.crt 2>/dev/null
@@ -161,7 +172,7 @@ start() {   # live|disk <dysk> [GB]
         *)   die "VM_GPU: std albo 3d" ;;
     esac
     if [[ "${mode}" == "live" ]]; then
-        q+=(-cdrom "${VM_DIR}/${LIVE_ISO}" -kernel "${VM_DIR}/vmlinuz" -initrd "${VM_DIR}/initrd" -append "${LIVE_CMDLINE}")
+        q+=(-cdrom "${VM_DIR}/${LIVE_ISO}" -kernel "${VM_DIR}/${LIVE_BOOT}vmlinuz" -initrd "${VM_DIR}/${LIVE_BOOT}initrd" -append "${LIVE_CMDLINE}")
     fi
 
     rm -f qmp.sock serial.sock serial.log

@@ -133,4 +133,12 @@ out=$(_missing)
 assert_not_contains "bez szyfrowania cryptsetup nie jest wymagany" "cryptsetup" "${out}"
 assert_not_contains "przy ext4 narzędzia btrfs też nie" "btrfs" "${out}"
 
+echo "=== Szukanie innych systemów niczego nie zapisuje ==="
+out=$( mkdir -p "${T}/obce"; TMPDIR="${T}"
+       lsblk() { printf '%s\n' '/dev/sdb1 ext4' '/dev/sdb2 xfs' '/dev/sdb3 btrfs'; }; findmnt() { return 1; }; umount() { :; }
+       mount() { echo "$2 $3" >> "${T}/obce/opcje"; return 32; }
+       detect_installed_oses >/dev/null 2>&1; paste -sd'|' "${T}/obce/opcje" )
+assert_eq "bez odtwarzania dziennika cudzego systemu" \
+    "ro,noload /dev/sdb1|ro,norecovery /dev/sdb2|ro,rescue=nologreplay /dev/sdb3|ro,rescue=nologreplay,subvol=@ /dev/sdb3" "${out}"
+
 finish
