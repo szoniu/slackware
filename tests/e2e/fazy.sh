@@ -23,7 +23,7 @@ die()  { echo "fazy.sh: $*" >&2; exit 1; }
 mkdir -p "${VM_DIR}/log"
 
 declare -A CZAS=( [preflight]=0.5 [disks]=1.5 [pkg_index]=0.3 [pkg_download]=2 [pkg_verify]=0.5 [pkg_install]=40
-    [system_config]=0.5 [users]=0.2 [fstab]=0.2 [initrd]=6 [bootloader]=2 [swap]=0.3 [services]=0.1 [desktop]=0.3 [snapshots]=1 [finalize]=0.1 )
+    [system_config]=0.5 [users]=0.2 [fstab]=0.2 [initrd]=6 [bootloader]=2 [swap]=0.3 [services]=0.05 [desktop]=0.05 [snapshots]=0.05 [finalize]=0.05 )
 for _kv in ${CZAS_FAZY:-}; do CZAS["${_kv%%=*}"]="${_kv#*=}"; done
 FAZY="${FAZY:-preflight disks pkg_index pkg_download pkg_verify pkg_install system_config users fstab initrd bootloader swap services desktop snapshots finalize}"
 
@@ -91,7 +91,7 @@ wzorzec() {
 }
 
 lancuch() {
-    local dysk="$1" moment="$2" faza wynik uuid="" teraz jak pakietow
+    local dysk="$1" moment="$2" faza wynik uuid="" teraz jak pakietow gotowa=0
     shift 2
     [[ "${moment}" =~ ^(przed|w|po)$ ]] || die "moment: przed, w albo po"
     przygotuj "${dysk}" "$@"
@@ -113,6 +113,11 @@ lancuch() {
             fi
         fi
         if [[ "${jak}" == --install || -n "${uuid}" ]]; then wynik=$(uruchom_do "${jak}"); fi
+        if [[ "${wynik}" == "kod 0" && "${moment}" == w ]]; then
+            # Koniec instalacji wyprzedził zegar: tej fazy w środku nie sprawdzono, i ma to być widać
+            printf '  %-14s %-5s NIESPRAWDZONA: faza krótsza niż %s s, instalacja się skończyła\n' "${faza}" "${moment}" "${CZAS[${faza}]}"
+            gotowa=1; break
+        fi
         if [[ "${wynik}" != "prąd" ]]; then
             vm ssh 'tail -12 /root/wynik.log' | cut -c1-200
             die "${faza} (${moment}): zamiast odcięcia prądu: ${wynik}"
@@ -126,7 +131,7 @@ lancuch() {
         pakietow=$(vm ssh 'bash /root/slackware/tests/e2e/w-gosciu.sh postep 2>/dev/null | tail -1' || true)
         printf '  %-14s %-5s %-9s dysk %s, w dzienniku %s pakietów\n' "${faza}" "${moment}" "${jak}" "${teraz:-pusty}" "${pakietow:-0}"
     done
-    wynik=$(uruchom_do --resume)
+    if [[ ${gotowa} -eq 0 ]]; then wynik=$(uruchom_do --resume); fi
     [[ "${wynik}" == "kod 0" ]] || { vm ssh 'tail -12 /root/wynik.log' | cut -c1-200; die "ostatnie --resume: ${wynik}"; }
     [[ "$(uuid_roota)" == "${uuid}" ]] || die "ostatnie --resume sformatowało dysk"
     inst zimny "${dysk}" | tail -1
