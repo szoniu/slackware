@@ -182,6 +182,15 @@ _gum_drain_tty() {
     while read -t 0.1 -rsn 1 _ </dev/tty 2>/dev/null; do :; done
 }
 
+# _read_key — One key from the terminal, not shown. Call it as $(_read_key): after
+# Ctrl+C read puts the terminal back as IT found it, without echo, and in the main
+# shell that comes after restore_terminal.
+_read_key() {
+    local key=""
+    read -rsn1 key </dev/tty
+    printf '%s' "${key}"
+}
+
 # An answer given sooner than this (ms) after gum had started was not an answer to
 # what the window says: nobody reads that fast.
 _GUM_TOO_FAST_MS=300
@@ -288,7 +297,7 @@ dialog_msgbox() {
         # Read keypress, filtering out terminal escape responses (OSC 11, CPR)
         while true; do
             local _key=""
-            read -rsn1 _key </dev/tty
+            _key=$(_read_key)
             if [[ "${_key}" == $'\e' ]]; then
                 # Check if more bytes follow (= escape sequence, not standalone ESC)
                 local _seq=""
@@ -341,7 +350,7 @@ dialog_yesno() {
                 else
                     printf '  [Y]es / [N]o: ' >/dev/tty
                 fi
-                read -rsn1 _key </dev/tty
+                _key=$(_read_key)
                 echo "" >/dev/tty
                 case "${_key}" in
                     [Yy]) stty -echo </dev/tty 2>/dev/null || true; return 0 ;;
