@@ -136,7 +136,9 @@ awaria() {
     local koniec=$(( SECONDS + 900 ))
     while [[ ${SECONDS} -lt ${koniec} ]]; do
         if [[ "$(vm ssh "[ -e /boot/vmlinuz-${stare} ] || echo znikło" 2>/dev/null)" == znikło ]]; then break; fi
-        [[ "$(vm ssh 'tail -1 /root/akt.log' 2>/dev/null)" != KOD ]] || die "aktualizacja skończyła się przed awarią"
+        if [[ "$(vm ssh 'tail -1 /root/akt.log' 2>/dev/null)" == KOD ]]; then
+            vm ssh 'tail -15 /root/akt.log'; die "aktualizacja skończyła się przed awarią (wyżej koniec dziennika)"
+        fi
         sleep 0.2
     done
     [[ "$(vm ssh "[ -e /boot/vmlinuz-${stare} ] || echo znikło")" == znikło ]] || die "stare jądro nadal jest, próba niczego by nie dowiodła"
