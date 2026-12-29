@@ -88,4 +88,6 @@ Domyślnie wyłączony, kreator pyta wprost. Po zgodzie `cryptroot` ma `allow_di
 | `/etc/default/grub` | `GRUB_ENABLE_CRYPTODISK=y` | `grub-install` odmawia z komunikatem, system nadal startuje |
 | `/etc/default/geninitrd` | `GENERATOR=dracut` | initrd następnego jądra robi `mkinitrd`: drugie pytanie o hasło i brak TRIM, po cichu |
 
-Naprawa drugiego: przywrócić linię i uruchomić `geninitrd`. Obie wynikają z czytania skryptów pakietów, nie z próby; etap 3 ma tego pilnować po każdej aktualizacji.
+Od etapu 3 obu pilnuje `/etc/geninitrd.d/pre-install/10-slackware-installer.sh`, wołany przed każdym initrd ([`aktualizacja.md`](aktualizacja.md)).
+
+**Nasz plik dla dracuta musi być ostatni.** Nazywa się `/etc/dracut.conf.d/zz-luks.conf`, bo `elogind.conf` z dracuta 112 przypisuje `install_items=` zamiast dopisywać i kasuje wszystko, co dodały pliki przed nim. Z nazwą `10-luks.conf` klucza nie było w initrd (29.12.2026, instalacja ze starszego `-current`; wykryła to kontrola initrd).

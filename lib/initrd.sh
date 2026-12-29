@@ -11,6 +11,9 @@ initrd_build() {
     conf="${root}/etc/default/geninitrd"
     [[ -f "${conf}" ]] || die "${conf} is missing - the mkinitrd package is not installed"
 
+    # Sets the same again before every initrd, should the file ever be replaced
+    install_system_file keep-settings.sh /etc/geninitrd.d/pre-install/10-slackware-installer.sh
+
     # The file has no drop-in directory; everything else in it stays
     sed -i 's/^[[:space:]]*GENERATOR=.*/GENERATOR=dracut/' "${conf}"
     if ! grep -q '^GENERATOR=dracut$' "${conf}"; then echo 'GENERATOR=dracut' >> "${conf}"; fi

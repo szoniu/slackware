@@ -187,7 +187,8 @@ _validate_subvolumes() {
 
     local -a parts
     IFS=':' read -ra parts <<< "${layout}"
-    if (( ${#parts[@]} % 2 != 0 )); then
+    # read drops an empty field at the end, so a colon too many would go unnoticed
+    if (( ${#parts[@]} % 2 != 0 )) || [[ "${layout}" == *: ]]; then
         echo "BTRFS_SUBVOLUMES='${layout}' - must be name:mountpoint pairs"
         return 0
     fi
@@ -212,6 +213,22 @@ _validate_subvolumes() {
     if [[ ${root_ok} -eq 0 ]]; then
         echo "BTRFS_SUBVOLUMES='${layout}' - the root has to be @:/"
     fi
+}
+
+# _unsnapshotable <layout> — the first mount point that has to go back together with
+# the system: kernel, programs, settings. /usr/local is the owner's.
+_unsnapshotable() {
+    local -a parts
+    local i
+    IFS=':' read -ra parts <<< "$1"
+    for (( i = 1; i < ${#parts[@]}; i += 2 )); do
+        case "${parts[i]}" in
+            /usr/local|/usr/local/*) ;;
+            /boot|/boot/*|/usr|/usr/*|/etc|/etc/*|/lib|/lib/*|/lib64|/lib64/*|/bin|/sbin)
+                echo "${parts[i]}"
+                return 0 ;;
+        esac
+    done
 }
 
 # validate_config — Check configuration consistency before installation
@@ -298,11 +315,10 @@ validate_config() {
     if [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]]; then
         if [[ "${FILESYSTEM:-}" != "btrfs" ]]; then
             errors+=("ENABLE_SNAPSHOTS=yes requires FILESYSTEM=btrfs (got '${FILESYSTEM:-unset}')")
-        elif [[ "${layout}" != *"@snapshots:"* ]]; then
-            errors+=("ENABLE_SNAPSHOTS=yes requires a @snapshots subvolume in BTRFS_SUBVOLUMES")
-        elif [[ "${SWAP_TYPE:-}" == "file" ]]; then
-            # btrfs refuses to snapshot a subvolume holding an active swap file.
-            errors+=("SWAP_TYPE=file does not work with snapshots - choose zram, a partition or none")
+        elif problem=$(_unsnapshotable "${layout}"); [[ -n "${problem}" ]]; then
+            errors+=("ENABLE_SNAPSHOTS=yes, but ${problem} has a subvolume of its own - a snapshot of the system would not contain it")
+        elif [[ ":${layout}:" != *":@snapshots:/.snapshots:"* ]]; then
+            errors+=("ENABLE_SNAPSHOTS=yes requires @snapshots:/.snapshots in BTRFS_SUBVOLUMES")
         fi
     fi
 

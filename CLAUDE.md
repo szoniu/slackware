@@ -1,9 +1,10 @@
 # Instalator Slackware: kontekst dla Claude Code
 
-Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje system konsolowy z krótkiej listy pakietów (`PACKAGE_SET=minimal`, także z LUKS), a pełny zestaw, pulpit i migawki blokuje bramka.
+Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje system konsolowy z krótkiej listy pakietów (`PACKAGE_SET=minimal`, także z LUKS i migawkami), a pełny zestaw i pulpit blokuje bramka.
 
 - Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
 - Szyfrowanie: co zmierzono, GRUB, klawiatura, klucz, ratunek: `docs/luks.md`.
+- Aktualizacja i cofanie na zainstalowanym systemie: `docs/aktualizacja.md`.
 - Etapy, lista usterek z testami, maszyna testowa, handoff: `docs/plan.md`. **Zacznij od sekcji „Handoff”.**
 - Zadania: [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues), kod na GitHubie.
 
@@ -28,6 +29,7 @@ Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w histo
 | `lib/resume.sh` | szukanie przerwanej instalacji, odczyt ustawień z dysku |
 | `lib/disk.sh` | plan i wykonanie partycjonowania, LUKS, montowanie |
 | `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | nazwa, język, konta, fstab, wymiana, crypttab, GRUB i wpis EFI |
+| `lib/snapshots.sh`, `data/system/` | to, co zostaje w systemie: `slackpkg-snapshot`, migawki w menu, wymiana GRUB-a, pilnowanie ustawień |
 | `lib/dialog.sh`, `tui/` | okna (`gum` z repo, zapasowo `dialog` i `whiptail`), ekrany kreatora |
 | `tests/` | testy jednostkowe; `tests/e2e/` maszyna wirtualna |
 
@@ -48,6 +50,11 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Postęp instalacji pakietów mówi dziennik `packages/installed`, nie baza `pkgtools`: `installpkg` wpisuje pakiet przed rozpakowaniem i ukrywa błędy `tar`.
 - Od startu `pkg_install` (plik `packages/started`) lista jest zamrożona, a wznowienie nie pyta serwera. Wszystkie pliki idą z jednego serwera, bo `mirrors.slackware.com` część żądań przekierowuje.
 - Kod wyjścia `geninitrd` i `grub-install` niczego nie dowodzi. Sprawdzasz plik initrd i to, czy wpis EFI wskazuje **naszą** partycję ESP. Gdy kontrola końcowa pada, cofa punkty faz, które ma powtórzyć `--resume`.
+- Skrypty z `data/system` działają po instalacji, bez instalatora: nie wczytują `lib/`. Pakiety są ruszane dopiero, gdy migawka jest w `grub.cfg`. Menu powstaje obok i wchodzi przez `mv`, a cofnięcie to jedno `mv --exchange`.
+- `slackpkg` kończy się z 0 także przy braku serwera, złym podpisie, cudzej blokadzie i po Ctrl+C; 20 to „nic do zrobienia”, 50 „wymieniłem sam siebie”. Sukces poznajesz po zdaniu, które wypisuje, nigdy po braku błędu. Po przerwanym `upgradepkg` proponuje usunąć obie wersje pakietu, więc droga jest jedna: `rollback`.
+- Usługi uruchamiane przez skrypty pakietów dziedziczą deskryptory: blokada nie może iść do `slackpkg` (`9>&-`).
+- Pliki w `/etc/dracut.conf.d` pakietów potrafią przypisać `install_items=`. Nasz ma nazwę `zz-…`, żeby był ostatni.
+- Plik wymiany na btrfs leży na `@swap`: przy aktywnym w `@` migawki się nie da zrobić.
 - Ekran kreatora pokazuje wartość już ustawioną: samo Enter niczego nie zmienia.
 - Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają. Próba na sucho ma własny katalog na punkty kontrolne, konfigurację i `MOUNTPOINT`.
 - Przed zapisem tablicy partycji nic nie może trzymać dysku, a po nim jądro musi znać nowe granice. Sama nazwa `/dev/sda2` niczego nie dowodzi.
@@ -64,6 +71,7 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Bez `grep -q` w potoku: kończy po pierwszym trafieniu, a `pipefail` robi z „jest” „nie ma”. Pisz `grep … >/dev/null`.
 - `$(dialog_yesno …)` łapie też samo okno; odpowiedzią jest kod wyjścia. Esc to 128 albo 255, nie „nie”.
 - `HOSTNAME` ustawia sam bash; `constants.sh` ją kasuje.
+- Test ze ścieżką `${S}/boot` zaczyna zaślepki od `: "${S:?}"`: pusta zmienna to prawdziwe `/boot`.
 
 ## Testy
 
@@ -93,6 +101,17 @@ instalacja.sh most proba                            # podmieniony pakiet i lista
 instalacja.sh calosc proba LUKS_ENABLED=yes         # to samo na zaszyfrowanym dysku
 instalacja.sh pomylka proba                         # złe hasło w GRUB-ie, potem dobre
 ```
+
+Aktualizacja i cofanie, ze starszego podpisanego drzewa do nowszego:
+
+```bash
+vm.sh starsze                                       # raz: pakiety krótkiej listy, 250 MB
+aktualizacja.sh stary proba LUKS_ENABLED=yes        # instalacja i wzorcowa kopia dysku
+aktualizacja.sh calosc proba                        # w przód, start z migawki, cofnięcie, w przód
+aktualizacja.sh awaria proba && aktualizacja.sh initrd proba && aktualizacja.sh zapas proba
+```
+
+Gospodarz bez systemd (Void): raz `vm.sh obraz`, dalej tak samo, w kontenerze Dockera z tym samym limitem.
 
 Między przebiegami na tym samym dysku `instalacja.sh czysc`, nigdy samo `wipefs`: zamontowany cel instalator bierze za przerwaną instalację.
 

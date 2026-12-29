@@ -360,7 +360,8 @@ _infer_from_keymap() {
 # Slackware enables zram out of the box, so the file is looked for first.
 _infer_swap_type() {
     [[ -z "${SWAP_TYPE:-}" ]] || return 0
-    if [[ -f "$1/var/swapfile" ]]; then
+    # /swap is a subvolume of its own and not mounted here, so fstab has to do
+    if [[ -f "$1/var/swapfile" ]] || grep -qE '^/swap/swapfile[[:space:]]' "$1/etc/fstab" 2>/dev/null; then
         SWAP_TYPE="file"
     elif grep -q '^[[:space:]]*ZRAM_ENABLE=1' "$1/etc/default/zram" 2>/dev/null; then
         SWAP_TYPE="zram"

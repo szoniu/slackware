@@ -91,11 +91,18 @@ for m in /../../etc /home/../var /./var /var/ //var /home/..; do
 done
 _bad "subwolumin o nazwie .." "bad name or mount point" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:..:/home
 _ok  "/.snapshots z kropką na początku" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@snapshots:/.snapshots
+_bad "dwukropek na końcu układu" "name:mountpoint pairs" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@home:/home:
 _ok  "/var/log osobno" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@log:/var/log
 _ok  "jawnie bez subwolumenów" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=
 _bad "migawki bez btrfs" "FILESYSTEM=btrfs" ENABLE_SNAPSHOTS=yes
 _bad "migawki bez @snapshots" "@snapshots" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes BTRFS_SUBVOLUMES=@:/
-_bad "migawki z plikiem wymiany w @" "SWAP_TYPE=file" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes SWAP_TYPE=file SWAP_SIZE_MIB=4096
+_bad "@snapshots zamontowane gdzie indziej" "@snapshots:/.snapshots" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes BTRFS_SUBVOLUMES=@:/:@snapshots:/srv
+for m in /boot /usr /usr/lib64 /etc /lib; do
+    _bad "migawki, a ${m} osobno: nie byłoby go w migawce" "${m} has a subvolume of its own" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes "BTRFS_SUBVOLUMES=@:/:@snapshots:/.snapshots:@x:${m}"
+done
+_ok  "/usr/local i /srv osobno, z migawkami" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes BTRFS_SUBVOLUMES=@:/:@snapshots:/.snapshots:@l:/usr/local:@s:/srv
+_ok  "/boot osobno bez migawek" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=no BTRFS_SUBVOLUMES=@:/:@b:/boot
+_ok  "migawki z plikiem wymiany (ma własny subwolumen)" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes SWAP_TYPE=file SWAP_SIZE_MIB=4096
 
 echo "=== Dysk ==="
 _bad "nieistniejące urządzenie" "does not exist" DRY_RUN=0 TARGET_DISK=/dev/nie-ma

@@ -1,0 +1,73 @@
+#!/bin/sh
+# /etc/grub.d/43_slackpkg-snapshot - snapshots of the system in the GRUB menu
+#
+# Each entry starts the kernel and the initrd from inside the snapshot, with the
+# snapshot as the root. So it works even when the upgrade has removed that kernel
+# from the system, or broken the initrd of the new one.
+#
+# Never fails: an error here would stop grub-mkconfig, and the new kernel would
+# not get into the menu either.
+. "${pkgdatadir:-/usr/share/grub}/grub-mkconfig_lib"
+
+DIR="${SLACKPKG_SNAPSHOT_ROOT:-}/.snapshots"
+[ "x$GRUB_FS" = xbtrfs ] && [ -d "$DIR" ] || exit 0
+
+root="UUID=$GRUB_DEVICE_UUID"
+[ -n "$GRUB_DEVICE_UUID" ] || root="$GRUB_DEVICE"
+access=""
+
+# describe <name> - "2026-12-29 01:30, before an upgrade"
+describe() {
+    case "$1" in
+        *-upgrade)         what="before an upgrade" ;;
+        *-before-rollback) what="replaced by a rollback" ;;
+        *)                 what="made by hand" ;;
+    esac
+    echo "$1" | sed "s/^\([0-9-]*\)_\([0-9][0-9]\)\([0-9][0-9]\).*/\1 \2:\3, $what/"
+}
+
+entry() {
+    name="$1" boot="$DIR/$1/boot"
+    kernel=$(readlink "$boot/vmlinuz-generic") || kernel=""
+    kernel="${kernel##*/}"
+    version="${kernel#vmlinuz-}"
+    if [ -z "$kernel" ] || [ ! -s "$boot/$kernel" ] || [ ! -s "$boot/initrd-$version.img" ]; then
+        echo "Snapshot $name has no kernel with its initrd - not in the menu" >&2
+        return 0
+    fi
+    path=$(make_system_path_relative_to_its_root "$boot") || return 0
+    subvol="${path%/boot}"
+    early=""
+    for i in $GRUB_EARLY_INITRD_LINUX_STOCK $GRUB_EARLY_INITRD_LINUX_CUSTOM; do
+        if [ -e "$boot/$i" ]; then early="$early$path/$i "; fi
+    done
+    if [ -z "$access" ]; then access=$(prepare_grub_to_access_device "$GRUB_DEVICE" | sed 's/^/\t\t/'); fi
+    echo "Found snapshot: $name (Linux $version)" >&2
+    # rootflags last: the last one counts, and the settings may carry their own
+    cat <<EOF
+	menuentry '$(describe "$name") - Linux $version' --class slackware --class gnu-linux --class os {
+		load_video
+		set gfxpayload=${GRUB_GFXPAYLOAD_LINUX:-keep}
+		insmod gzio
+$access
+		echo	'Loading Linux $version from the snapshot $name ...'
+		linux	$path/$kernel root=$root ro $GRUB_CMDLINE_LINUX $GRUB_CMDLINE_LINUX_DEFAULT rootflags=subvol=${subvol#/}
+		echo	'Loading initial ramdisk ...'
+		initrd	$early$path/initrd-$version.img
+	}
+EOF
+}
+
+entries=$(
+    for name in $(cd "$DIR" && printf '%s\n' [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]-[a-z]* | sort -r); do
+        case " $SLACKPKG_SNAPSHOT_SKIP " in *" $name "*) continue ;; esac
+        # A rollback has not finished this copy
+        if [ -e "$DIR/$name/var/lib/slackpkg-snapshot/restoring" ]; then continue; fi
+        entry "$name"
+    done
+)
+[ -n "$entries" ] || exit 0
+echo "submenu 'Snapshots of the system' --class slackware {"
+printf '%s\n' "$entries"
+echo "}"
+exit 0

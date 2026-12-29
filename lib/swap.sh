@@ -73,10 +73,29 @@ _setup_swap_partition() {
     try "Activating swap partition" swapon "${swap_part}"
 }
 
+# swap_file_path — on its own subvolume when the layout has one (add_swap_subvolume).
+# An installation begun by an older version has none and keeps the old place.
+swap_file_path() {
+    if btrfs_root_on_subvolume && [[ ":${BTRFS_SUBVOLUMES:-}:" == *":/swap:"* ]]; then echo "/swap/swapfile"; else echo "/var/swapfile"; fi
+}
+
+# add_swap_subvolume — Complete the btrfs layout before the disk is formatted
+#
+# From here on it is an ordinary part of the layout: created, mounted and written
+# to fstab with the others. A layout that already has something at /swap stays.
+add_swap_subvolume() {
+    [[ "${SWAP_TYPE:-}" == "file" ]] && btrfs_root_on_subvolume || return 0
+    BTRFS_SUBVOLUMES="${BTRFS_SUBVOLUMES-${BTRFS_DEFAULT_SUBVOLUMES}}"
+    if [[ ":${BTRFS_SUBVOLUMES}:" != *":/swap:"* ]]; then
+        BTRFS_SUBVOLUMES+=":${BTRFS_SWAP_SUBVOLUME}"
+    fi
+    export BTRFS_SUBVOLUMES
+}
+
 # _setup_swap_file — Create and enable swap file
 _setup_swap_file() {
-    local size_mib="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}"
-    local swap_file="/var/swapfile"
+    local size_mib="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}" swap_file
+    swap_file=$(swap_file_path)
 
     if swap_is_active "${swap_file}"; then
         einfo "Swap file ${swap_file} is already active"

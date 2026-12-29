@@ -4,17 +4,12 @@ source "${LIB_DIR}/protection.sh"
 
 screen_swap_config() {
     # A swap partition next to an encrypted root would hold memory pages in the
-    # clear, and btrfs cannot snapshot a subvolume with an active swap file —
-    # so neither is offered where validate_config would reject it.
-    local allow_partition=1 allow_file=1
+    # clear, so it is not offered where validate_config would reject it.
+    local allow_partition=1
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then allow_partition=0; fi
-    if [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]]; then allow_file=0; fi
 
     local current="${SWAP_TYPE:-zram}"
-    if [[ "${current}" == "partition" && ${allow_partition} -eq 0 ]] || \
-       [[ "${current}" == "file" && ${allow_file} -eq 0 ]]; then
-        current="zram"
-    fi
+    if [[ "${current}" == "partition" && ${allow_partition} -eq 0 ]]; then current="zram"; fi
     local on_zram="off" on_partition="off" on_file="off" on_none="off"
     case "${current}" in
         zram)      on_zram="on" ;;
@@ -27,9 +22,7 @@ screen_swap_config() {
     if [[ ${allow_partition} -eq 1 ]]; then
         items+=("partition" "separate partition, needed for hibernation" "${on_partition}")
     fi
-    if [[ ${allow_file} -eq 1 ]]; then
-        items+=("file" "file on the root filesystem" "${on_file}")
-    fi
+    items+=("file" "file on the root filesystem" "${on_file}")
     items+=("none" "not recommended for low-RAM systems" "${on_none}")
 
     local choice

@@ -8,11 +8,15 @@
 #   vm.sh ssh [polecenie]    root w maszynie
 #   vm.sh wgraj              skopiuj instalator do /root/slackware w maszynie
 #   vm.sh drzewo             kopia -current z obrazu DVD (5,5 GB) dla serwera pakietów
+#   vm.sh starsze [adres]    pakiety krótkiej listy z lustra, które stanęło na starszym -current
 #   vm.sh shot <plik.png>    zrzut ekranu; vm.sh qmp … — klawisze (qmp.py)
 #   vm.sh stan | stop        czy działa | wyłącz
+#   vm.sh odetnij            odcięcie zasilania: gość nie dopisze już niczego na dysk
+#   vm.sh obraz              raz, na gospodarzu bez systemd: obraz Dockera z QEMU
 #
 # Obok QEMU działa serwer.py: maszyna widzi go jako https://10.0.2.2:$HTTPS_PORT
-# (na gospodarzu 127.0.0.1). Oba w jednej jednostce systemd i pod jednym limitem.
+# (na gospodarzu 127.0.0.1). Oba w jednej jednostce systemd i pod jednym limitem,
+# a tam, gdzie systemd nie ma, w jednym kontenerze Dockera o tej samej nazwie.
 #
 # Wszystko leży w $VM_DIR (dyski w plikach) i słucha tylko na 127.0.0.1. Sieć
 # gospodarza bez zmian: QEMU w trybie użytkownika. Partycjonowanie zawsze w
@@ -37,6 +41,10 @@ LIVE_URL="https://repo-default.voidlinux.org/live/current"
 LIVE_ISO="void-live-x86_64-20250202-base.iso"
 DVD_URL="https://slackware.nl/slackware/slackware64-current-iso"
 DVD_ISO="slackware64-current-install-dvd.iso"
+# Lustro, które stanęło 19.10.2026: jądro 7.2.11, GRUB 2.16-4, starsze pkgtools
+# i slackpkg. Komplet z podpisaną listą, więc instalator przyjmuje go jak każde inne.
+OLD_URL="http://mirror.datacenter.by/pub/slackware"
+IMAGE="vm-slackware"
 LIVE_USER="root" LIVE_PASS="voidlinux"
 LIVE_CMDLINE="root=live:CDLABEL=VOID_LIVE ro init=/sbin/init rd.luks=0 rd.md=0 rd.dm=0 loglevel=4 vconsole.keymap=us locale.LANG=en_US.UTF-8 rd.live.overlay.overlayfs=1 console=tty0 console=ttyS0,115200"
 
@@ -52,6 +60,7 @@ find_qemu() {
 
 find_ovmf() {   # CODE|VARS
     local f
+    if [[ ${DOCKER} -eq 1 ]]; then echo "/usr/share/edk2/ovmf/OVMF_$1.fd"; return 0; fi
     for f in /usr/share/edk2/ovmf/OVMF_"$1".fd /usr/share/OVMF/OVMF_"$1".fd \
              /usr/share/edk2/x64/OVMF_"$1".4m.fd /usr/share/OVMF/OVMF_"$1"_4M.fd; do
         if [[ -f "${f}" ]]; then echo "${f}"; return 0; fi
@@ -59,8 +68,17 @@ find_ovmf() {   # CODE|VARS
     die "brak OVMF_$1.fd"
 }
 
-# Tylko nasza maszyna: jednostka systemd o naszej nazwie, nie dopasowanie po "qemu"
-is_running() { systemctl --user is-active --quiet "${NAME}.service"; }
+if command -v systemctl >/dev/null; then DOCKER=0; else DOCKER=1; fi
+# Tylko nasza maszyna: jednostka albo kontener o naszej nazwie, nie dopasowanie po "qemu"
+is_running() {
+    if [[ ${DOCKER} -eq 1 ]]; then [[ "$(docker inspect -f '{{.State.Running}}' "${NAME}" 2>/dev/null)" == true ]]
+    else systemctl --user is-active --quiet "${NAME}.service"; fi
+}
+# w_obrazie <polecenie…> — narzędzia QEMU: z gospodarza albo z obrazu
+w_obrazie() {
+    if [[ ${DOCKER} -eq 0 ]]; then "$@"; return; fi
+    docker run --rm --network none --user "$(id -u):$(id -g)" -v "${VM_DIR}:${VM_DIR}" -w "${VM_DIR}" "${IMAGE}" "$@"
+}
 
 # nazwa dysku trafia do ścieżki i do opcji QEMU, gdzie przecinek rozdziela pola
 disk_name() { [[ "${1:-}" =~ ^[A-Za-z0-9_-]+$ ]] || die "nazwa dysku: litery, cyfry, - i _"; echo "$1"; }
@@ -102,13 +120,14 @@ start() {   # live|disk <dysk> [GB]
     disk=$(disk_name "${2:-}")
     cd "${VM_DIR}" 2>/dev/null || die "najpierw: vm.sh setup"
     is_running && die "maszyna już działa — jedna naraz (vm.sh stop)"
-    [[ -w /dev/kvm ]] || die "brak dostępu do /dev/kvm"
+    # W Dockerze dostęp daje --group-add, na gospodarzu konto nie musi go mieć
+    [[ -w /dev/kvm || ( ${DOCKER} -eq 1 && -c /dev/kvm ) ]] || die "brak dostępu do /dev/kvm"
 
     if [[ ! -f "${disk}.qcow2" ]]; then
         [[ "${mode}" == "live" ]] || die "nie ma dysku ${disk}.qcow2"
-        qemu-img create -q -f qcow2 "${disk}.qcow2" "${size}G"
+        w_obrazie qemu-img create -q -f qcow2 "${disk}.qcow2" "${size}G"
     fi
-    [[ -f "${disk}.vars.fd" ]] || cp "$(find_ovmf VARS)" "${disk}.vars.fd"
+    [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf VARS)" > "${disk}.vars.fd"
     chmod u+w "${disk}.vars.fd"
 
     # shellcheck disable=SC2054  # przecinki należą do opcji QEMU
@@ -131,14 +150,25 @@ start() {   # live|disk <dysk> [GB]
     fi
 
     rm -f qmp.sock serial.sock serial.log
-    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-    systemctl --user reset-failed "${NAME}.service" 2>/dev/null || true
     # shellcheck disable=SC2016  # rozwija wewnętrzny bash
-    systemd-run --user --quiet --collect --unit="${NAME}" "${LIMITS[@]}" -- \
-        bash -c 'if [[ -f "$2/serwer.crt" ]]; then python3 "$1" "$2" "$3" & fi; shift 3; exec "$@"' _ \
-        "${HERE}/serwer.py" "${VM_DIR}" "${HTTPS_PORT}" "$(find_qemu)" "${q[@]}"
+    local -a run=(bash -c 'if [[ -f "$2/serwer.crt" ]]; then python3 "$1" "$2" "$3" & fi; shift 3; exec "$@"' _
+        "${HERE}/serwer.py" "${VM_DIR}" "${HTTPS_PORT}")
+    if [[ ${DOCKER} -eq 1 ]]; then
+        docker rm "${NAME}" >/dev/null 2>&1 || true
+        # Sieć gospodarza, bo wszystko i tak słucha na 127.0.0.1; niczego w niej nie zmienia
+        docker run -d --init --name "${NAME}" --network host --user "$(id -u):$(id -g)" --group-add "$(stat -c %g /dev/kvm)" \
+            --device /dev/kvm --cpus "${CPUS}" --cpu-shares 200 --memory 6g --memory-swap 6g \
+            -v "${VM_DIR}:${VM_DIR}" -v "${HERE}:${HERE}:ro" -w "${VM_DIR}" "${IMAGE}" "${run[@]}" qemu-system-x86_64 "${q[@]}" >/dev/null
+    else
+        export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+        systemctl --user reset-failed "${NAME}.service" 2>/dev/null || true
+        systemd-run --user --quiet --collect --unit="${NAME}" "${LIMITS[@]}" -- "${run[@]}" "$(find_qemu)" "${q[@]}"
+    fi
     sleep 2
-    is_running || { journalctl --user -u "${NAME}" -n 20 --no-pager >&2; die "QEMU nie wystartował"; }
+    if ! is_running; then
+        if [[ ${DOCKER} -eq 1 ]]; then docker logs --tail 20 "${NAME}" >&2; else journalctl --user -u "${NAME}" -n 20 --no-pager >&2; fi
+        die "QEMU nie wystartował"
+    fi
     echo "start: ${mode} ${disk} (ssh 127.0.0.1:${SSH_PORT}, vnc 127.0.0.1:$(( 5900 + VNC_DISPLAY )))"
 }
 
@@ -166,8 +196,42 @@ upload() {
 }
 
 stop() {
-    if is_running; then systemctl --user stop "${NAME}.service"; fi
+    if is_running; then
+        if [[ ${DOCKER} -eq 1 ]]; then docker stop -t 5 "${NAME}" >/dev/null; else systemctl --user stop "${NAME}.service"; fi
+    fi
+    if [[ ${DOCKER} -eq 1 ]]; then docker rm "${NAME}" >/dev/null 2>&1 || true; fi
     echo "zatrzymana"
+}
+
+cut_power() {
+    if [[ ${DOCKER} -eq 1 ]]; then docker kill -s KILL "${NAME}" >/dev/null; else systemctl --user kill --signal=SIGKILL "${NAME}.service"; fi
+    while is_running; do sleep 1; done
+    echo "zasilanie odcięte"
+}
+
+image() {
+    [[ ${DOCKER} -eq 1 ]] || die "tu jest systemd, wystarczy QEMU z pakietu"
+    docker build -q -t "${IMAGE}" -f "${HERE}/Containerfile" "${HERE}"
+}
+
+# Tylko pakiety krótkiej listy: 250 MB zamiast całego drzewa
+older() {
+    local url="${1:-${OLD_URL}}/slackware64-current" names="${HERE}/../../data/packages-minimal.txt"
+    mkdir -p "${VM_DIR}"; cd "${VM_DIR}"
+    [[ ! -d starsze ]] || die "${VM_DIR}/starsze już jest"
+    rm -rf starsze.nowe; mkdir starsze.nowe; cd starsze.nowe
+    curl -fsS --remote-name-all "${url}"/{CHECKSUMS.md5,CHECKSUMS.md5.asc,PACKAGES.TXT,FILELIST.TXT,ChangeLog.txt,GPG-KEY}
+    curl -fsS --create-dirs -o slackware64/PACKAGES.TXT "${url}/slackware64/PACKAGES.TXT"    # z tego są rozmiary
+    sed 's/#.*//' "${names}" | tr -s ' \t' '\n\n' | awk '
+        FILENAME == "-" { if ($1 != "") want[$1] = 1; next }
+        $2 ~ /^\.\/slackware64\/.*\.txz(\.asc)?$/ {
+            name = $2; sub(/^.*\//, "", name); sub(/\.asc$/, "", name); sub(/-[^-]+-[^-]+-[^-]+$/, "", name)
+            if (name in want) print }' - CHECKSUMS.md5 > sumy.txt
+    awk -v url="${url}" '{ sub(/^\.\//, "", $2); printf "url = \"%s/%s\"\noutput = \"%s\"\n", url, $2, $2 }' sumy.txt |
+        curl -fsS --create-dirs --parallel --parallel-max 4 --retry 3 -K -
+    md5sum -c --quiet sumy.txt || die "pakiety niezgodne z listą"
+    cd ..; mv starsze.nowe starsze
+    echo "starsze drzewo z $(head -1 starsze/ChangeLog.txt): ${VM_DIR}/starsze"
 }
 
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
@@ -177,14 +241,18 @@ if [[ $# -gt 0 ]]; then shift; fi
 case "${cmd}" in
     setup) setup ;;
     drzewo) tree ;;
+    starsze) older "$@" ;;
+    obraz) image ;;
     live)  start live "$@" ;;
     disk)  start disk "$@" ;;
     wpusc) let_in ;;
     ssh)   vm_ssh "$@" ;;
     wgraj) upload ;;
-    shot)  python3 "${HERE}/qmp.py" shot "$(realpath -m "${1:?plik}")" ;;
+    # Plik zapisuje QEMU, a z kontenera widzi ono tylko $VM_DIR
+    shot)  python3 "${HERE}/qmp.py" shot "${VM_DIR}/zrzut-ekranu.png" && mv "${VM_DIR}/zrzut-ekranu.png" "${1:?plik}" ;;
     qmp)   python3 "${HERE}/qmp.py" "$@" ;;
     stan)  if is_running; then echo "działa"; else echo "nie działa"; exit 1; fi ;;
     stop)  stop ;;
-    *)     sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    odetnij) cut_power ;;
+    *)     sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

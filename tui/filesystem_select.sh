@@ -91,7 +91,7 @@ _screen_snapshots_prompt() {
         return 0
     fi
 
-    if [[ "${BTRFS_SUBVOLUMES:-}" != *"@snapshots"* ]]; then
+    if [[ ":${BTRFS_SUBVOLUMES:-}:" != *":@snapshots:/.snapshots:"* ]]; then
         ENABLE_SNAPSHOTS="no"
         export ENABLE_SNAPSHOTS
         einfo "No @snapshots subvolume in the layout - snapshots not offered"

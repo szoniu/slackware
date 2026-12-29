@@ -248,6 +248,10 @@ assert_eq "ESP" "/dev/sda1" "${ESP_PARTITION}"
 assert_eq "układ btrfs w kolejności z fstab" "@:/:@home:/home:@snapshots:/.snapshots" "${BTRFS_SUBVOLUMES}"
 assert_eq "partycja wymiany" "partition /dev/sda2" "${SWAP_TYPE} ${SWAP_PARTITION}"
 _etc; _forget
+printf 'UUID=AAAA / btrfs subvol=@ 0 1\nUUID=AAAA /swap btrfs subvol=@swap 0 2\n/swap/swapfile    none    swap    sw    0 0\n' > "${R}/etc/fstab"
+_infer_all "${R}" 2>/dev/null
+assert_eq "plik wymiany z fstab, bo jego subwolumen nie jest zamontowany" "file @:/:@swap:/swap" "${SWAP_TYPE} ${BTRFS_SUBVOLUMES}"
+_etc; _forget
 printf 'UUID=AAAA / btrfs compress=zstd 0 1' > "${R}/etc/fstab"
 _infer_all "${R}" 2>/dev/null
 assert_eq "btrfs bez subwolumenów: układ jawnie pusty" "[]" "[${BTRFS_SUBVOLUMES-brak}]"
