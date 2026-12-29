@@ -72,6 +72,10 @@ ok "grupy" "audio cdrom floppy input jan lp netdev plugdev power scanner video w
 tak "gpg bez demona kluczy" test ! -e /root/.gnupg/common.conf
 ok "właściciel /home/jan" "jan" "$(stat -c %U /home/jan)"
 tak "jan może użyć sudo" bash -c 'sudo -l -U jan | grep -q "(ALL"'
+# Pakiety rozpakowuje tar z live ISO; po nazwach dałby plikom numery kont stamtąd
+ok "pomocnik D-Bus: grupa messagebus ze Slackware" "0:81" "$(stat -c %u:%g /usr/libexec/dbus-daemon-launch-helper 2>/dev/null)"
+[[ ! -d /etc/polkit-1/rules.d ]] || ok "reguły polkit: grupa polkitd" "0:87" "$(stat -c %u:%g /etc/polkit-1/rules.d)"
+ok "pliki bez właściciela albo grupy" "" "$(find / -xdev \( -nouser -o -nogroup \) -print 2>/dev/null | head -5 | paste -sd' ' -)"
 echo "== Usługi i sieć"
 for p in dbus-daemon elogind-daemon NetworkManager syslogd crond sshd udevd; do tak "działa ${p}" pgrep -x "${p:0:15}"; done
 ok "NetworkManager" "connected" "$(nmcli -t -f STATE general 2>/dev/null)"
