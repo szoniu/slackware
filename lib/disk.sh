@@ -87,6 +87,7 @@ disk_plan_auto() {
     local swap_size="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}"
 
     disk_plan_reset
+    add_swap_subvolume
 
     # Leftovers from an earlier config are not in this plan
     SWAP_PARTITION=""
@@ -810,9 +811,12 @@ mount_filesystems() {
 _unmount_target() {
     # Turned on inside the chroot; while it is active the root filesystem stays
     # busy behind a lazy unmount and the LUKS container cannot be closed
-    if swap_is_active "${MOUNTPOINT}/var/swapfile"; then
-        swapoff "${MOUNTPOINT}/var/swapfile" 2>/dev/null || ewarn "Could not turn off the swap file"
-    fi
+    local file
+    for file in "${MOUNTPOINT}/swap/swapfile" "${MOUNTPOINT}/var/swapfile"; do
+        if swap_is_active "${file}"; then
+            swapoff "${file}" 2>/dev/null || ewarn "Could not turn off the swap file"
+        fi
+    done
 
     # In reverse order: nested mounts first
     local -a mounts

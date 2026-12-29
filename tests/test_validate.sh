@@ -95,7 +95,8 @@ _ok  "/var/log osobno" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@log:/var/log
 _ok  "jawnie bez subwolumenów" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=
 _bad "migawki bez btrfs" "FILESYSTEM=btrfs" ENABLE_SNAPSHOTS=yes
 _bad "migawki bez @snapshots" "@snapshots" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes BTRFS_SUBVOLUMES=@:/
-_bad "migawki z plikiem wymiany w @" "SWAP_TYPE=file" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes SWAP_TYPE=file SWAP_SIZE_MIB=4096
+_bad "@snapshots zamontowane gdzie indziej" "@snapshots:/.snapshots" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes BTRFS_SUBVOLUMES=@:/:@snapshots:/srv
+_ok  "migawki z plikiem wymiany (ma własny subwolumen)" FILESYSTEM=btrfs ENABLE_SNAPSHOTS=yes SWAP_TYPE=file SWAP_SIZE_MIB=4096
 
 echo "=== Dysk ==="
 _bad "nieistniejące urządzenie" "does not exist" DRY_RUN=0 TARGET_DISK=/dev/nie-ma

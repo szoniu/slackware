@@ -44,7 +44,7 @@ out=$(_brama)
 assert_not_contains "mały zestaw przechodzi przez bramkę" "NOT finished yet" "${out}"
 assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not exist" "${out}"
 assert_not_contains "…z LUKS też" "NOT finished yet" "$(_brama "LUKS_ENABLED='yes'")"
-assert_contains "migawki bez kodu etapu 3: odmowa" "snapshots_setup (snapshots, stage 3)" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
+assert_not_contains "…z migawkami też" "NOT finished yet" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
 cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
 

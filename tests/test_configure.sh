@@ -50,6 +50,8 @@ assert_eq "…i dla csh" "1" "$(grep -c '^setenv LANG pl_PL.UTF-8$' "${R}/etc/pr
 assert_true "rc.keymap wykonywalny" test -x "${R}/etc/rc.d/rc.keymap"
 assert_true "…i poprawny dla sh" sh -n "${R}/etc/rc.d/rc.keymap"
 assert_eq "slackpkg: dokładnie jeden serwer" "https://serwer.example.org/slackware/slackware64-current/" "$(grep -E '^[a-z]' "${R}/etc/slackpkg/mirrors")"
+assert_eq "slackpkg nie rusza pakietów ze znacznikiem instalatora, także po drugim przebiegu" "1 mango" \
+    "$(system_configure >/dev/null 2>&1; grep -c sinst "${R}/etc/slackpkg/blacklist") $(echo "mango 1_sinst" | grep -E "$(grep sinst "${R}/etc/slackpkg/blacklist")" | cut -d' ' -f1)"
 assert_true "slackpkg nie zapyta o -current" test -f "${R}/var/lib/slackpkg/current"
 assert_contains "klucz w zbiorze roota systemu" "${R}/root --batch --import ${DATA_DIR}/slackware-key.asc" "$(cat "${T}/gpg.log")"
 assert_contains "demony gpg nie zostają w chroocie" "gpgconf --kill all" "$(cat "${T}/gpg.log")"
@@ -102,6 +104,11 @@ _initrd() {  # <polecenie atrapy geninitrd; \$IMG to plik initrd> <co wypisuje l
 DOBRY='-rwxr-xr-x 1 root root 1 Jan 1 init\nusr/lib/dracut/hooks/mount/99-mount-root.sh\n'
 _initrd 'echo nowy > "$IMG"' "${DOBRY}"
 assert_eq "dobry initrd" "ok" "${WYNIK}"
+PILNUJ="${R}/etc/geninitrd.d/pre-install/10-slackware-installer.sh"
+printf 'KERNEL=/boot/vmlinuz-generic\n  GENERATOR="mkinitrd"\n' > "${T}/geninitrd.new"
+assert_eq "nowy plik z pakietu nie zmieni generatora: geninitrd woła przedtem ten skrypt" "GENERATOR=dracut GENERATOR=dracut" \
+    "$( cp "${R}/etc/default/geninitrd" "${T}/kopia"; cp "${T}/geninitrd.new" "${R}/etc/default/geninitrd"
+        for _ in 1 2; do SLACKPKG_SNAPSHOT_ROOT="${R}" "${PILNUJ}" >/dev/null; grep GENERATOR "${R}/etc/default/geninitrd"; done | paste -sd' ' -; cp "${T}/kopia" "${R}/etc/default/geninitrd" )"
 assert_eq "generatorem jest dracut, reszta pliku bez zmian" "KERNEL=/boot/vmlinuz-generic GENERATOR=dracut AUTO_UPDATE_GRUB=true" "$(grep -v '^#' "${R}/etc/default/geninitrd" | paste -sd' ' -)"
 _initrd 'exit 0' "${DOBRY}"
 assert_eq "kod 0, ale bez pliku: stop (stary plik nie uchodzi za nowy)" "stop" "${WYNIK}"

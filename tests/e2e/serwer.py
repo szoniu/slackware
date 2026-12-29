@@ -2,6 +2,7 @@
 """serwer.py katalog port — serwer pakietów dla maszyny testowej (HTTPS, 127.0.0.1).
 
   https://10.0.2.2:PORT/dobre/slackware64-current/...       -> katalog/drzewo/...
+  https://10.0.2.2:PORT/starsze/slackware64-current/...     -> katalog/starsze/... (vm.sh starsze)
   https://10.0.2.2:PORT/<nazwa>/slackware64-current/...     -> katalog/nakladki/<nazwa>/...,
                                                               a gdy pliku tam nie ma, katalog/drzewo/...
 
@@ -23,7 +24,9 @@ class Obsluga(http.server.BaseHTTPRequestHandler):
         m = re.fullmatch(r"/([a-z0-9-]+)/slackware64-current/([A-Za-z0-9_+./-]+)", self.path)
         if not m or ".." in m.group(2):
             return None
-        for baza in (os.path.join("nakladki", m.group(1)), "drzewo"):
+        # Starsze drzewo jest osobne: brakujący plik nie może przyjść z nowszego
+        bazy = ["starsze"] if m.group(1) == "starsze" else [os.path.join("nakladki", m.group(1)), "drzewo"]
+        for baza in bazy:
             p = os.path.join(baza, m.group(2))
             if os.path.isfile(p):
                 return p

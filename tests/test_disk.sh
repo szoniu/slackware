@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/test_disk.sh — plan partycjonowania, czekanie na węzły, montowanie btrfs
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
-load_libs constants logging utils resume dialog config hardware disk
+load_libs constants logging utils resume dialog config hardware disk swap
 
 _plan() { printf '%s\n' "${DISK_ACTIONS[@]%%|||*}" | paste -sd'|' -; }
 
@@ -194,6 +194,21 @@ out=$( DRY_RUN=0 SWAP_TYPE=file LUKS_ENABLED=yes PROC_SWAPS="${T}/swaps2" MOUNTP
        swapoff() { echo "swapoff"; }; luks_close() { echo "luks_close"; }; umount() { :; }
        unmount_filesystems 2>/dev/null | paste -sd' ' - )
 assert_eq "przed zamknięciem kontenera" "swapoff luks_close" "${out}"
+out=$( DRY_RUN=0 SWAP_TYPE=file PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"
+       printf 'Filename\n%s\n' "${T}/cel/swap/swapfile file 1 0 -2" > "${PROC_SWAPS}"
+       swapoff() { echo "swapoff ${1#"${T}/cel"}"; }; umount() { :; }
+       unmount_filesystems 2>/dev/null )
+assert_eq "także z własnego subwolumenu" "swapoff /swap/swapfile" "${out}"
+
+echo "=== Plik wymiany dostaje własny subwolumen ==="
+_uklad() { ( export DRY_RUN=1 TARGET_DISK=/dev/sdz FILESYSTEM="$1" SWAP_TYPE="$2"; if [[ "$3" == brak ]]; then unset BTRFS_SUBVOLUMES; else BTRFS_SUBVOLUMES="$3"; fi
+             disk_plan_auto >/dev/null 2>&1; disk_plan_auto >/dev/null 2>&1; echo "${BTRFS_SUBVOLUMES-brak} $(swap_file_path)" ); }
+assert_eq "układ domyślny, dwa razy" "${BTRFS_DEFAULT_SUBVOLUMES}:@swap:/swap /swap/swapfile" "$(_uklad btrfs file brak)"
+assert_eq "własny układ" "@:/:@swap:/swap /swap/swapfile" "$(_uklad btrfs file "@:/")"
+assert_eq "coś już jest w /swap" "@:/:@w:/swap /swap/swapfile" "$(_uklad btrfs file "@:/:@w:/swap")"
+assert_eq "bez subwolumenów: zwykły plik" " /var/swapfile" "$(_uklad btrfs file "")"
+assert_eq "zram: układ bez zmian" "@:/ /swap/swapfile" "$(_uklad btrfs zram "@:/")"
+assert_eq "ext4: bez subwolumenów" "brak /var/swapfile" "$(_uklad ext4 file brak)"
 
 echo "=== Ponowne montowanie nie włącza drugi raz aktywnej wymiany ==="
 _remount_swap() {

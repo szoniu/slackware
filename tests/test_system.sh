@@ -82,6 +82,15 @@ assert_eq "inny wybór wyłącza zram, który Slackware ma włączony" "0 1" "$(
 assert_eq "linia w komentarzu" "1 1" "$(_zram zram '#ZRAM_ENABLE=0\n')"
 assert_eq "plik bez tej linii" "0 1" "$(_zram none 'X=1\n')"
 
+echo "=== Plik wymiany na własnym subwolumenie ==="
+_plik() { ( export PATH="${BIN}:${PATH}" PROC_SWAPS="${T}/swaps" ZRAM_ROOT="${T}/z"; : > "${T}/swap.log"; echo Filename > "${PROC_SWAPS}"
+            btrfs() { echo "btrfs ${*: -1}" >> "${T}/swap.log"; }; dd() { echo "dd $1 $2" >> "${T}/swap.log"; }; install() { :; }; rm() { :; }; grep() { return 0; }
+            FILESYSTEM="$1" BTRFS_SUBVOLUMES="$2" SWAP_TYPE=file SWAP_SIZE_MIB=64
+            swap_setup >/dev/null 2>&1; paste -sd'|' "${T}/swap.log" ); }
+assert_eq "btrfs z @: poza @, którego migawki inaczej się nie da zrobić" "btrfs /swap/swapfile|swapon /swap/swapfile" "$(_plik btrfs "@:/:@swap:/swap")"
+assert_eq "btrfs bez subwolumenów" "btrfs /var/swapfile|swapon /var/swapfile" "$(_plik btrfs "")"
+assert_eq "ext4" "dd if=/dev/zero of=/var/swapfile|mkswap /var/swapfile|swapon /var/swapfile" "$(_plik ext4 "")"
+
 echo "=== Cotygodniowy TRIM ==="
 _trim() { ( export TRIM_ROOT="${T}/t"; rm -rf "${TRIM_ROOT}"; mkdir -p "${TRIM_ROOT}/sys/block/sda/queue"
             echo "$1" > "${TRIM_ROOT}/sys/block/sda/queue/rotational"

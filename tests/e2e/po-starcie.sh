@@ -43,7 +43,7 @@ if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
         ok "jan nie przeczyta ${p}" "nie" "$(su jan -c "head -c1 ${p}" >/dev/null 2>&1 && echo tak || echo nie)"
     done
     ok "/boot w kontenerze" "/dev/mapper/cryptroot" "$(findmnt -nro SOURCE -T /boot | sed 's/\[.*//')"
-    ok "na jawnej partycji EFI tylko GRUB" "/boot/efi/EFI/Slackware/grubx64.efi" "$(find /boot/efi -type f | paste -sd' ' -)"
+    ok "na jawnej partycji EFI tylko GRUB i jego kopia zapasowa" "/boot/efi/EFI/BOOT/BOOTX64.EFI /boot/efi/EFI/Slackware/grubx64.efi" "$(find /boot/efi -type f | sort | paste -sd' ' -)"
     echo "  crypttab: $(cat /etc/crypttab)"
     echo "  crypttab w initrd: $(lsinitrd -f etc/crypttab "${obraz}")"
     ok "TRIM w kontenerze" "${LUKS_ALLOW_DISCARDS:-no}" "$(if dmsetup table cryptroot | grep allow_discards >/dev/null; then echo yes; else echo no; fi)"
@@ -72,7 +72,8 @@ echo "== Pakiety"
 echo "  pakietów: $(command ls /var/lib/pkgtools/packages | wc -l), zajęte: $(df -h / | awk 'NR==2{print $3}')"
 braki=$(find /bin /sbin /usr/bin /usr/sbin /lib64 /usr/libexec -maxdepth 1 -type f -perm -u+x -exec ldd {} + 2>/dev/null | awk '/^\//{f=$1} /not found/{print f, $1}' | sort -u)
 if [[ -n "${braki}" ]]; then echo "  programy bez bibliotek (krótka lista, część celowo):"; sed 's/^/    /' <<< "${braki}" | head -40; fi
-ok "pliki .new" "" "$(find /etc -name '*.new' | paste -sd' ' -)"
+# Po aktualizacji są normalne; polecenie je wypisuje, a decyduje właściciel
+[[ -d /var/lib/slackpkg-snapshot ]] || ok "pliki .new" "" "$(find /etc -name '*.new' | paste -sd' ' -)"
 echo "== Po instalatorze"
 tak "bez katalogu instalatora" test ! -e /var/lib/slackware-installer
 ok "hashy haseł nie ma w logach" "" "$(grep -rlF '$6$' /var/log /tmp 2>/dev/null)"
@@ -80,7 +81,7 @@ tak "bez pominiętych kroków" test ! -s /var/log/slackware-installer-skipped.lo
 echo "== slackpkg"
 if grep -q 10.0.2.2 /etc/slackpkg/mirrors; then update-ca-certificates >/dev/null 2>&1; fi
 # Kod wyjścia to za mało: gdy działa inny slackpkg, ten kończy się od razu z kodem 0
-command rm -f /var/lib/slackpkg/pkglist /var/lib/slackpkg/CHECKSUMS.md5
+command rm -f /var/lib/slackpkg/pkglist /var/lib/slackpkg/CHECKSUMS.md5*
 out=$(slackpkg -batch=on -default_answer=n update 2>&1 < /dev/null); kod=$?
 ok "slackpkg update" "0" "${kod}"
 tak "…pobrał listę sum" test -s /var/lib/slackpkg/CHECKSUMS.md5

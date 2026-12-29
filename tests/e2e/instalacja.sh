@@ -160,10 +160,8 @@ awaria() {
         ! vm ssh 'grep -q ^KOD /root/wynik.log' || die "instalacja skończyła się przed awarią"
     done
     vm ssh "${ZAPIS}" | paste -sd' ' | tee "${VM_DIR}/przed-awaria.txt"
-    # SIGKILL dla QEMU: gość nie ma szansy niczego dopisać na dysk
-    systemctl --user kill --signal=SIGKILL vm-slackware.service
-    while vm stan >/dev/null; do sleep 1; done
-    echo "zasilanie odcięte (UUID, wpisy w bazie, dziennik: wyżej)"
+    vm odetnij
+    echo "(UUID, wpisy w bazie, dziennik: wyżej)"
 }
 
 wznow() {

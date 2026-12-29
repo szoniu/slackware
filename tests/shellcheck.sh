@@ -8,7 +8,7 @@ if ! command -v shellcheck &>/dev/null; then
     exit 1
 fi
 
-mapfile -d '' files < <(find . -name '*.sh' -not -path './.git/*' -print0 | sort -z)
+mapfile -d '' files < <(find . \( -name '*.sh' -o -path './data/system/*' -type f \) -not -path './.git/*' -print0 | sort -z)
 echo "Plików: ${#files[@]}"
 # Moduły są wczytywane przez install.sh, stąd wyłączenia o nieznanych źródłach
 # (1090, 1091) i zmiennych z innych plików (2034, 2154).

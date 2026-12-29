@@ -434,16 +434,26 @@ fi
 # dracut's crypt module only copies /etc/crypttab into the image when hostonly is
 # on — without an explicit install_items it could be missing at boot.
 dracut_conf=$(
-    LUKS_DRACUT_CONF="${T}/dr/10-luks.conf" LUKS_KEYFILE_TARGET="${T}/klucz"
+    LUKS_DRACUT_CONF="${T}/dr/luks.conf" LUKS_KEYFILE_TARGET="${T}/klucz"
     : > "${T}/klucz"
     _luks_write_dracut_conf >/dev/null 2>&1
-    cat "${T}/dr/10-luks.conf"
+    cat "${T}/dr/luks.conf"
 )
 assert_contains "dracut config pulls /etc/crypttab into the image" \
     'install_items+=" /etc/crypttab "' "${dracut_conf}"
 assert_contains "…and still adds the crypt module" \
     'add_dracutmodules+=" crypt "' "${dracut_conf}"
 assert_contains "…and the keyfile" "${T}/klucz" "${dracut_conf}"
+# dracut reads the files in the order of their names. elogind.conf of dracut 112
+# assigns install_items, so a file before it loses everything it has added.
+_ostatni() {
+    local d="${T}/kolejnosc" f install_items=""; rm -rf "${d}"; mkdir -p "${d}"
+    echo 'install_items=" /lib64/elogind/elogind-uaccess-command "' > "${d}/elogind.conf"
+    printf '%s\n' "${dracut_conf}" > "${d}/$1"
+    for f in "${d}"/*.conf; do source "${f}"; done
+    if [[ "${install_items}" == *klucz* ]]; then echo jest; else echo nie; fi
+}
+assert_eq "a file of the distribution cannot take the key out again" "jest" "$(_ostatni "${LUKS_DRACUT_CONF##*/}")"
 
 # --- the default really is "no" ---
 #
@@ -686,6 +696,7 @@ echo "=== GRUB: cryptodisk configured before grub-install ==="
 _bootloader() {
     (
         GRUB_DROPIN="${T}/grub.d/i.cfg" GRUB_CFG="${T}/grub.cfg" GRUB_DEFAULTS="${T}/grub-defaults"
+        SYS_ROOT="${T}/grub-sys"
         rm -rf "${T}/grub.d"; : > "${GRUB_CFG}"
         printf '#GRUB_ENABLE_CRYPTODISK=y\nGRUB_ENABLE_CRYPTODISK=n\nGRUB_TIMEOUT=10' > "${GRUB_DEFAULTS}"
         get_uuid() { echo "${FAKE_UUID-1234abcd}"; }
@@ -694,7 +705,8 @@ _bootloader() {
             shift
             case "$1" in
                 # The real one sources this file only and does not know the drop-ins
-                grub-install)  echo "install:$( source "${GRUB_DEFAULTS}"; if [[ "${GRUB_ENABLE_CRYPTODISK}" == y ]]; then echo 1; else echo 0; fi )" ;;
+                "${GRUB_HOOK}") [[ -x "${SYS_ROOT}${GRUB_HOOK}" ]] || echo "no script"
+                               echo "install:$( source "${GRUB_DEFAULTS}"; if [[ "${GRUB_ENABLE_CRYPTODISK}" == y ]]; then echo 1; else echo 0; fi )" ;;
                 grub-mkconfig) echo "mkconfig" ;;
             esac >> "${T}/grub.steps"
         }

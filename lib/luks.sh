@@ -22,7 +22,10 @@ source "${LIB_DIR}/protection.sh"
 
 # Overridable so the writers can be exercised outside a real chroot.
 : "${LUKS_CRYPTTAB:=/etc/crypttab}"
-: "${LUKS_DRACUT_CONF:=/etc/dracut.conf.d/10-luks.conf}"
+# Read last, hence the name: a file after it that says install_items="..." instead
+# of += takes the key out of the initrd. elogind.conf of dracut 112 does (found
+# 29.12.2026 while installing an older -current).
+: "${LUKS_DRACUT_CONF:=/etc/dracut.conf.d/zz-luks.conf}"
 
 # luks_configure_system — Entry point for the chroot phase.
 luks_configure_system() {
@@ -102,7 +105,7 @@ verify_luks_discards() {
         echo "To fix it by hand on the installed system:"
         echo "  1. /etc/crypttab options field must read: luks,allow-discards"
         echo "     (dracut ignores systemd's 'discard' spelling)"
-        echo "  2. /etc/dracut.conf.d/10-luks.conf must contain:"
+        echo "  2. ${LUKS_DRACUT_CONF} must contain:"
         echo "     install_items+=\" /etc/crypttab \""
         echo "  3. GRUB_CMDLINE_LINUX in ${GRUB_DROPIN:-/etc/default/grub.d} must contain:"
         echo "     rd.luks.allow-discards"

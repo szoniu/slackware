@@ -29,6 +29,14 @@ record_problem() {
         >> "${SKIPPED_LOG}"; } 2>/dev/null || true
 }
 
+# install_system_file <name in data/system> <path on the system> [mode]
+# Programs the installed system keeps. SYS_ROOT is empty in production.
+install_system_file() {
+    local target="${SYS_ROOT:-}$2"
+    mkdir -p "${target%/*}" && install -m "${3:-755}" "${DATA_DIR}/system/$1" "${target}" || \
+        die "Cannot write ${target}"
+}
+
 # try_must — try() without the "skip this step" answer
 # For steps an installation cannot do without. A failed VERIFICATION does not
 # belong here either: that ends in die, with no menu at all.

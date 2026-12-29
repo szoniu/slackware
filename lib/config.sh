@@ -298,11 +298,8 @@ validate_config() {
     if [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]]; then
         if [[ "${FILESYSTEM:-}" != "btrfs" ]]; then
             errors+=("ENABLE_SNAPSHOTS=yes requires FILESYSTEM=btrfs (got '${FILESYSTEM:-unset}')")
-        elif [[ "${layout}" != *"@snapshots:"* ]]; then
-            errors+=("ENABLE_SNAPSHOTS=yes requires a @snapshots subvolume in BTRFS_SUBVOLUMES")
-        elif [[ "${SWAP_TYPE:-}" == "file" ]]; then
-            # btrfs refuses to snapshot a subvolume holding an active swap file.
-            errors+=("SWAP_TYPE=file does not work with snapshots - choose zram, a partition or none")
+        elif [[ ":${layout}:" != *":@snapshots:/.snapshots:"* ]]; then
+            errors+=("ENABLE_SNAPSHOTS=yes requires @snapshots:/.snapshots in BTRFS_SUBVOLUMES")
         fi
     fi
 

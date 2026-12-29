@@ -10,6 +10,8 @@ source "${LIB_DIR}/protection.sh"
 : "${GRUB_DROPIN:=/etc/default/grub.d/slackware-installer.cfg}"
 : "${GRUB_DEFAULTS:=/etc/default/grub}"
 : "${GRUB_CFG:=/boot/grub/grub.cfg}"
+# Where the grub package looks for a script to run when it is upgraded
+: "${GRUB_HOOK:=/boot/grub/grub-install-slackware.sh}"
 readonly EFI_BOOTLOADER_ID="Slackware"
 
 # bootloader_install — Install and configure GRUB
@@ -22,10 +24,10 @@ bootloader_install() {
     # already there. The reverse order aborted a real install of void.
     _configure_grub
 
-    # No way to skip these: without them there is nothing to start
-    try_must "Installing GRUB to ESP" \
-        grub-install --target=x86_64-efi --efi-directory=/boot/efi \
-        --bootloader-id="${EFI_BOOTLOADER_ID}" --recheck
+    # No way to skip these: without them there is nothing to start. The script stays
+    # on the system: a GRUB upgrade has to do exactly the same (UPGRADE.TXT).
+    if [[ "${DRY_RUN:-0}" != "1" ]]; then install_system_file grub-install-slackware.sh "${GRUB_HOOK}"; fi
+    try_must "Installing GRUB to ESP" "${GRUB_HOOK}"
 
     try_must "Generating GRUB configuration" grub-mkconfig -o "${GRUB_CFG}"
 

@@ -52,6 +52,14 @@ readonly SLACKWARE_KEY_FPR="EC5649DA401E22ABFA6736EF6A4463C040102233"
 # /var/lib/pkgtools and has to be rolled back together with the system.
 readonly BTRFS_DEFAULT_SUBVOLUMES="@:/:@home:/home:@var-log:/var/log:@snapshots:/.snapshots"
 
+# A swap file gets a subvolume of its own: btrfs refuses a snapshot of one that
+# holds an active swap file, and a rollback would exchange @ under it.
+readonly BTRFS_SWAP_SUBVOLUME="@swap:/swap"
+
+# Packages this installer builds end in this tag, and slackpkg leaves them alone:
+# "clean-system" removes everything the distribution does not have.
+readonly PKG_TAG="_sinst"
+
 # Partition sizes (MiB)
 readonly ESP_SIZE_MIB=512
 readonly SWAP_DEFAULT_SIZE_MIB=4096
