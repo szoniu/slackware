@@ -5,8 +5,9 @@
 #
 # Wpisuje klawisze przez QMP, tak jak zrobiłby to człowiek przy monitorze, i
 # robi zrzut każdego ekranu. Zakłada świeżo uruchomione live ISO i pusty dysk.
-# Czas między klawiszami jest z zapasem: gum przez chwilę po starcie zjada
-# wejście (odpowiedzi terminala), więc zbyt szybki klawisz ginie.
+# Na okno czeka, czytając tekst konsoli (/dev/vcs1), a nie zegar: sama kontrola
+# sieci trwa od 1 do 14 s. Enter wciśnięty, zanim okno przejmie terminal (#10),
+# sprawdza tests/test_gum_keys.sh; stąd nie da się w tę chwilę trafić.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,35 +16,57 @@ mkdir -p "${OUT}"
 vm() { bash "${HERE}/vm.sh" "$@"; }
 
 n=0
-# ekran <nazwa> <klawisz | t:tekst> [przerwa w sekundach]
+tekst() { vm ssh 'tr -d "\0" < /dev/vcs1' 2>/dev/null; }
+# ekran <nazwa> <tytuł okna> <klawisz | t:tekst>
 ekran() {
+    local i przed
     n=$(( n + 1 ))
+    for i in $(seq 1 100); do
+        if [[ "$(tekst)" == *"$2"* ]]; then break; fi
+        [[ ${i} -lt 100 ]] || { vm shot "${OUT}/brak.png"; echo "BŁĄD: nie ma okna '$2' (brak.png)" >&2; exit 1; }
+        sleep 0.4
+    done
+    # Szybszej odpowiedzi okno nie przyjmuje
+    sleep 1
     vm shot "${OUT}/$(printf %02d "${n}")-$1.png"
-    case "$2" in
-        t:*) vm qmp type "${2#t:}\\n" ;;
-        *)   vm qmp key "$2" ;;
-    esac
-    sleep "${3:-3}"
+    przed=$(tekst)
+    klawisz "$3"
+    # Dwa okna po sobie miewają ten sam tytuł, więc dalej dopiero, gdy to zniknie
+    for i in $(seq 1 50); do if [[ "$(tekst)" != "${przed}" ]]; then break; fi; sleep 0.2; done
 }
+klawisz() { case "$1" in t:*) vm qmp type "${1#t:}\\n" ;; *) vm qmp key "$1" ;; esac; }
 
 vm wgraj
 vm qmp type 'root\n'; sleep 1
 vm qmp type 'voidlinux\n'; sleep 2
-vm qmp type 'clear; cd /root/slackware && ./install.sh --dry-run\n'; sleep 9
+vm qmp type 'clear; cd /root/slackware && ./install.sh --dry-run\n'
 
-ekran witaj ret 5;       ekran wymagania ret;    ekran preset ret 7;      ekran sprzet ret
-ekran dysk ret;          ekran pusty_dysk ret;   ekran system_plikow ret; ekran uklad ret
-ekran migawki ret;       ekran luks ret;         ekran haslo1 "t:tajne haslo 1"
-ekran haslo2 "t:tajne haslo 1"; ekran trim ret
-ekran wymiana ret;       ekran host ret;         ekran serwer ret;        ekran strefa ret
-ekran jezyk ret;         ekran klawiatura ret;   ekran sesje ret
-ekran root1 "t:abc12345"; ekran root2 "t:abc12345"; ekran login ret;      ekran imie ret
-ekran konto1 "t:abc12345"; ekran konto2 "t:abc12345"; ekran grupy ret
-ekran zapis_presetu down 1; ekran zapis_presetu_nie ret
-ekran podsumowanie ret;  ekran ostrzezenie ret;  ekran potwierdzenie "t:YES" 18
-ekran koniec ret
+ekran witaj "Press OK to check" ret;     ekran wymagania "Prerequisites - OK" ret
+ekran preset "Load Preset" ret;          ekran sprzet "Hardware Detected" ret
+ekran dysk "Select Target Disk" ret;     ekran pusty_dysk "Confirm Disk" ret
+ekran system_plikow "Root Filesystem" ret; ekran uklad "Btrfs Subvolumes" ret
+ekran migawki "Btrfs Snapshots" ret;     ekran luks "Disk Encryption" ret
+ekran haslo1 "LUKS Passphrase" "t:tajne haslo 1"
+ekran haslo2 "Confirm Passphrase" "t:tajne haslo 1"
+ekran trim "TRIM on the Encrypted Disk" ret
+ekran wymiana "Swap Configuration" ret
+ekran host "Hostname" ret;               ekran serwer "Package Server" ret
+ekran strefa "Timezone" ret;             ekran jezyk "System Locale" ret
+ekran klawiatura "Console Keymap" ret;   ekran sesje "Sessions Next To" ret
+ekran root1 "Root Password" "t:abc12345"; ekran root2 "Root Password" "t:abc12345"
+ekran login "Username" ret;              ekran imie "Full Name" ret
+ekran konto1 "User Password" "t:abc12345"; ekran konto2 "User Password" "t:abc12345"
+ekran grupy "User Groups" ret
+ekran zapis_presetu "Save Preset" down;  ekran zapis_presetu_nie "Save Preset" ret
+ekran podsumowanie "Installation Summary" ret; ekran ostrzezenie "DATA DESTRUCTION" ret
+ekran potwierdzenie "Confirm Installation" "t:YES"
+ekran koniec "Dry Run Finished" ret
+sleep 2
 
 log=$(vm ssh cat /tmp/slackware-installer.log)
+if grep -F 'TRIM enabled on the encrypted root' <<< "${log}" >/dev/null || ! grep -F 'Filesystem: btrfs, LUKS: yes' <<< "${log}" >/dev/null; then
+    echo "BŁĄD: inne odpowiedzi niż podświetlone domyślnie" >&2; exit 1
+fi
 if grep -q '\[INFO\] Done\.$' <<< "${log}" && [[ -z "$(vm ssh lsblk -nro NAME /dev/sda | tail -n +2)" ]]; then
     echo "OK: kreator doszedł do końca, dysk bez partycji (zrzuty: ${OUT})"
 else

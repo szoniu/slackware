@@ -31,7 +31,7 @@ start() {
 # rdzeniach jego testy padały bez powodu. Idą po pozostałych.
 declare -a first=() terminal=()
 for f in "${files[@]}"; do
-    case "${f}" in test_gum.sh|test_resume_okna.sh) terminal+=("${f}") ;; *) first+=("${f}") ;; esac
+    case "${f}" in test_gum.sh|test_gum_keys.sh|test_resume_okna.sh) terminal+=("${f}") ;; *) first+=("${f}") ;; esac
 done
 start "${first[@]}"
 start "${terminal[@]}"
