@@ -24,6 +24,23 @@ out=$( ( ROOT_PASSWORD_HASH='$6$a' USERNAME=jan USER_GROUPS="wheel,audio,video,n
          getent() { return 1; }; system_create_users; cat "${LOG_FILE}" ) 2>/dev/null )
 assert_contains "istniejące grupy, bez programu getent" "useradd -m -G wheel,audio,video -s" "${out}"
 
+# Prąd zgasł po useradd: /etc/passwd był już na dysku, a grupa i /home/jan jeszcze nie.
+# System wstawał, a jan nie miał katalogu domowego (29.12.2026, w maszynie).
+_konto() {
+    ( export SYS_ROOT="${T}/konto"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/etc/skel" "${SYS_ROOT}/home"; echo ustawienie > "${SYS_ROOT}/etc/skel/.screenrc"
+      USERNAME=jan ROOT_PASSWORD_HASH=x PASSWD_FILE="${T}/passwd" GROUP_FILE="${T}/grupy" SHADOW_FILE="${T}/shadow"
+      printf 'root:x:0:0::/root:/bin/bash\njan:x:1000:1000:Jan:/home/jan:/bin/bash\n' > "${PASSWD_FILE}"
+      printf 'wheel:x:10:\n%s' "$1" > "${GROUP_FILE}"; echo 'root:x:1::::::' > "${SHADOW_FILE}"
+      _set_password_hash() { :; }; _configure_sudo_wheel() { :; }; id() { echo 1000; }; S="${T}/konto.slad"; : > "${S}"; usermod() { echo "usermod $*" >> "${S}"; }
+      groupadd() { echo "groupadd $*" >> "${S}"; }; chown() { echo "chown $*" >> "${S}"; }; eval "${2:-}"
+      system_create_users >/dev/null 2>&1; cat "${S}" "${SYS_ROOT}/home/jan/.screenrc" )
+}
+assert_eq "konto bez grupy i katalogu domowego: jedno i drugie powstaje" \
+    "usermod -G wheel -s /bin/bash jan|groupadd -g 1000 jan|chown -R 1000:1000 ${T}/konto/home/jan|ustawienie" "$(_konto '' | paste -sd'|' -)"
+assert_eq "plik z /etc/skel urwany do zera: przywrócony, grupa już jest" \
+    "usermod -G wheel -s /bin/bash jan|chown -R 1000:1000 ${T}/konto/home/jan|ustawienie" \
+    "$(_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; : > "${SYS_ROOT}/home/jan/.screenrc"' | paste -sd'|' -)"
+
 echo "=== sudo dla grupy wheel ==="
 _sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"
           SUDO_ROOT="${T}/s" _configure_sudo_wheel >/dev/null 2>&1 && echo ok || echo stop; }

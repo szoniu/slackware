@@ -282,6 +282,26 @@ _root_password_is_empty() {
     grep -q '^root::' "${SHADOW_FILE:-/etc/shadow}" 2>/dev/null
 }
 
+# _finish_account <user> — What useradd does after it has written /etc/passwd
+#
+# That file goes straight to the disk, the group and the home directory follow. A
+# power cut in between, and the resumed run found the account, took it for complete
+# and left the user without a home directory (29.12.2026, in the test machine).
+# Nobody has logged in yet, so files from /etc/skel can be written again.
+_finish_account() {
+    local user="$1" uid gid home
+    IFS=: read -r _ _ uid gid _ home _ < <(awk -F: -v u="${user}" '$1 == u { print; exit }' "${PASSWD_FILE:-/etc/passwd}") || true
+    [[ -n "${gid:-}" ]] || return 0
+    if ! awk -F: -v g="${gid}" '$3 == g { found = 1 } END { exit !found }' "${GROUP_FILE:-/etc/group}"; then
+        try "Creating group ${user}" groupadd -g "${gid}" "${user}"
+    fi
+    [[ "${home}" == /home/?* ]] || return 0
+    home="${SYS_ROOT:-}${home}"
+    try "Creating ${home}" mkdir -p "${home}"
+    try "Filling ${home}" cp -a "${SYS_ROOT:-}/etc/skel/." "${home}/"
+    try "Giving ${home} to ${user}" chown -R "${uid}:${gid}" "${home}"
+}
+
 # system_create_users — Create root password and user account
 system_create_users() {
     einfo "Creating users..."
@@ -335,6 +355,7 @@ system_create_users() {
             fi
             try "Updating user ${USERNAME}" \
                 usermod -G "${groups}" -s /bin/bash "${gecos[@]}" "${USERNAME}"
+            _finish_account "${USERNAME}"
         fi
 
         if [[ -n "${USER_PASSWORD_HASH:-}" ]]; then
