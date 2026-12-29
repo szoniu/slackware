@@ -14,16 +14,23 @@ ok "jądro z pakietu" "$(readlink -f /boot/vmlinuz-generic | sed 's/.*vmlinuz-//
 if [[ "${PACKAGE_SET:-minimal}" == full ]]; then poziom=4; else poziom=3; fi
 ok "poziom" "${poziom}" "$(runlevel | awk '{print $2}')"
 echo "== Dyski"
-ok "/ na @" "[/@]" "$(zrodlo /)"
-ok "/home na @home" "[/@home]" "$(zrodlo /home)"
-ok "/var/log na @var-log" "[/@var-log]" "$(zrodlo /var/log)"
-ok "/.snapshots na @snapshots" "[/@snapshots]" "$(zrodlo /.snapshots)"
+if [[ "${FILESYSTEM:-btrfs}" == btrfs ]]; then
+    ok "/ na @" "[/@]" "$(zrodlo /)"
+    ok "/home na @home" "[/@home]" "$(zrodlo /home)"
+    ok "/var/log na @var-log" "[/@var-log]" "$(zrodlo /var/log)"
+    ok "/.snapshots na @snapshots" "[/@snapshots]" "$(zrodlo /.snapshots)"
+else
+    ok "system plików" "${FILESYSTEM}" "$(findmnt -no FSTYPE /)"
+    ok "bez subwolumenów i osobnych partycji" "/ / /" "$(for k in / /home /var/log; do findmnt -no TARGET -T "${k}"; done | paste -sd' ' -)"
+fi
 ok "ESP" "vfat" "$(findmnt -no FSTYPE /boot/efi)"
 ok "/dev/shm" "tmpfs" "$(findmnt -no FSTYPE /dev/shm)"
 ok "devpts" "devpts" "$(findmnt -no FSTYPE /dev/pts)"
 if [[ "${SWAP_TYPE:-zram}" == file ]]; then
     ok "plik wymiany poza @, także po restarcie" "/swap/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
     ok "/swap na @swap" "[/@swap]" "$(zrodlo /swap)"
+elif [[ "${SWAP_TYPE:-zram}" == partition ]]; then
+    ok "partycja wymiany" "partition" "$(awk 'NR > 1 { print $2 }' /proc/swaps | paste -sd' ' -)"
 else
     tak "wymiana w zram" grep -q zram /proc/swaps
 fi

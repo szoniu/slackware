@@ -9,6 +9,8 @@
 #   aktualizacja.sh przerwanie <dysk> Ctrl+C w trakcie: polecenie mówi, dokąd wrócić, i cofnięcie wraca
 #   aktualizacja.sh rozlaczenie <dysk> zerwane SSH w trakcie: aktualizacja dobiega końca
 #   aktualizacja.sh initrd <dysk>     zepsuty most: uszkodzony initrd nowego jądra, ratunek z menu
+#   aktualizacja.sh zwykla <dysk>     bez migawek, trzema poleceniami slackpkg z README; dysk po "instalacja.sh calosc"
+#                                     ze starszego drzewa (MIRROR_URL=https://10.0.2.2:8443/starsze-pelne)
 #   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa
 # oraz osobne kroki: przygotuj, aktualizuj, zimny, z_migawki, cofnij, kontrola (opis przy funkcjach)
 #
@@ -222,6 +224,21 @@ initrd() {
     cofnij; zimny "$1"; kontrola
 }
 
+zwykla() {
+    vm stan >/dev/null || zimny "$1"
+    przygotuj
+    for co in update install-new upgrade-all; do
+        echo "== slackpkg ${co} ($(date +%T))"
+        vm ssh "slackpkg -batch=on -default_answer=y ${co} > /root/slackpkg-${co}.log 2>&1 < /dev/null; echo kod \$?; tail -3 /root/slackpkg-${co}.log" | tail -4
+    done
+    ok "nic nie zostało do zrobienia" "20" "$(vm ssh 'slackpkg -batch=on -default_answer=n upgrade-all > /dev/null 2>&1 < /dev/null; echo $?')"
+    vm ssh sync; zimny "$1"
+    [[ "$(vm ssh 'uname -r')" != "$(cat "${VM_DIR}/jadro-przed.txt")" ]] || die "jądro się nie zmieniło"
+    echo "jądro: $(cat "${VM_DIR}/jadro-przed.txt") -> $(vm ssh 'uname -r')"
+    inst sprawdz | grep -E 'ŹLE|WSZYSTKO|BŁĘDY'
+    echo "ZWYKŁA AKTUALIZACJA OK"
+}
+
 zapas() {
     od_nowa "$1"
     vm ssh 'cd /boot/efi/EFI && cmp Slackware/grubx64.efi BOOT/BOOTX64.EFI && head -c 100000 BOOT/BOOTX64.EFI > Slackware/grubx64.efi && mv /boot/grub/x86_64-efi /boot/grub/schowane && sync'
@@ -237,6 +254,6 @@ zapas() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zapas) "${cmd}" "$@" ;;
-    *) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas) "${cmd}" "$@" ;;
+    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -2,7 +2,7 @@
 # tests/e2e/vm.sh — maszyna wirtualna do testów instalatora
 #
 #   vm.sh setup              pobierz live ISO (suma SHA-256), wyjmij jądro, zrób klucz
-#   vm.sh live <dysk> [GB]   start z live ISO; dysk powstaje, gdy go nie ma
+#   vm.sh live <dysk> [GB]   start z live ISO; dysk powstaje, gdy go nie ma (45 GB albo DYSK_GB)
 #   vm.sh disk <dysk>        zimny start z dysku
 #   vm.sh wpusc              klucz SSH na live ISO przez konsolę szeregową
 #   vm.sh ssh [polecenie]    root w maszynie
@@ -144,7 +144,7 @@ tree() {
 }
 
 start() {   # live|disk <dysk> [GB]
-    local mode="$1" disk size="${3:-45}"
+    local mode="$1" disk size="${3:-${DYSK_GB:-45}}"
     disk=$(disk_name "${2:-}")
     cd "${VM_DIR}" 2>/dev/null || die "najpierw: vm.sh setup"
     is_running && die "maszyna już działa — jedna naraz (vm.sh stop)"

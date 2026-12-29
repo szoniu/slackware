@@ -5,6 +5,7 @@
 #   klopoty.sh mrugniecie <dysk> [...]       sieć znika na 15 s: instalacja idzie dalej sama
 #   klopoty.sh pelny_dysk <dysk> [...]       w trakcie instalowania kończy się miejsce, potem jest
 #   klopoty.sh pamiec <dysk> <np. 1536M> [...]   cała instalacja i start przy małej pamięci
+#   klopoty.sh stara_lista <dysk>            lista pakietów starsza niż 30 dni bez zgody: odmowa, dysk nietknięty
 #   klopoty.sh secureboot <dysk>             włączony Secure Boot: odmowa, dysk nietknięty
 # Z WZORZEC=<dysk> (fazy.sh wzorzec) porównuje na końcu pliki z instalacją bez przeszkód.
 set -euo pipefail
@@ -72,6 +73,15 @@ pamiec() {
     do_konca "${dysk}"; vm ssh 'free -m | sed -n 2p'; echo "PAMIĘĆ ${GUEST_MEM} OK"
 }
 
+stara_lista() {
+    swiezy "$1" MIRROR_URL=https://10.0.2.2:8443/starsze
+    local przed; przed=$(vm ssh 'head -c 64M /dev/sda | sha256sum')
+    if vm ssh 'cd /root/slackware && CURL_CA_BUNDLE=/root/serwer.crt ./install.sh --install --config /root/k.conf --non-interactive > /root/wynik.log 2>&1 < /dev/null'; then die "stara lista przeszła bez zgody"; fi
+    vm ssh 'grep -iE "days old" /root/wynik.log | tail -2' | cut -c1-200
+    vm ssh 'grep -qiE "days old" /root/wynik.log' || { powod; die "stanął z innego powodu"; }
+    [[ "${przed}" == "$(vm ssh 'head -c 64M /dev/sda | sha256sum')" ]] || die "dysk został ruszony"
+    echo "STARA LISTA OK"
+}
 secureboot() {
     export VM_LIVE=fedora VM_SECBOOT=1
     local i klucz="${VM_DIR}/nakladki/klucz"
@@ -96,6 +106,6 @@ secureboot() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    siec|mrugniecie|pelny_dysk|pamiec|secureboot) "${cmd}" "$@" ;;
-    *) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    siec|mrugniecie|pelny_dysk|pamiec|stara_lista|secureboot) "${cmd}" "$@" ;;
+    *) sed -n '2,11p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -52,7 +52,7 @@ live()  { vm live "$1"; vm wpusc; vm wgraj; printf '%s' "${HASLO_LUKS}" | vm ssh
 konf()  {
     bash "${HERE}/konf.sh" "$@" | vm ssh 'umask 077; cat > /root/k.conf'
     # Czego oczekiwać po starcie; bez haseł i hashy
-    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|PACKAGE_SET)' > "${VM_DIR}/konf.txt" || true
+    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|PACKAGE_SET|FILESYSTEM)' > "${VM_DIR}/konf.txt" || true
 }
 
 start() {

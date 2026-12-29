@@ -26,7 +26,9 @@ cel() {
         cryptsetup open --key-file "${HASLO}" "${p}" proba || exit 1
         p=/dev/mapper/proba
     fi
-    mount -o "$1" "${p}" /mnt || exit 1
+    local opcje="$1"
+    if [[ "$(blkid -s TYPE -o value "${p}")" != btrfs ]]; then opcje=$(sed 's/,\{0,1\}subvol=@//' <<< "${opcje}"); fi
+    mount ${opcje:+-o "${opcje}"} "${p}" /mnt || exit 1
 }
 bez_celu() {
     cd / || exit 1

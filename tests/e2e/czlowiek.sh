@@ -7,6 +7,8 @@
 #       ekrany, btrfs z LUKS, pomyłka w haśle, zapis presetu do /root/proba.conf
 #   czlowiek.sh preset <katalog zrzutów> <plik presetu na gospodarzu> [zmienne przed install.sh]
 #       ten sam wynik z presetu: dysk, hasła, podsumowanie
+#   czlowiek.sh osobno <katalog zrzutów>   ten sam kreator jako --configure, potem --install z pliku,
+#       w którym człowiek zmienił serwer pakietów na testowy
 #   czlowiek.sh koniec <katalog zrzutów> [sekundy]   czekaj na okno końcowe i odmów restartu
 #
 # Hasła i nazwy są te co w instalacja.sh i konf.sh, więc dalej działa "instalacja.sh zimny"
@@ -16,7 +18,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
 cmd="${1:-}"; OUT="${2:-}"
-[[ "${cmd}" =~ ^(kreator|preset|koniec)$ && -n "${OUT}" ]] || { sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[[ "${cmd}" =~ ^(kreator|osobno|preset|koniec)$ && -n "${OUT}" ]] || { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 shift 2
 mkdir -p "${OUT}"
 source "${HERE}/okna.sh"
@@ -39,7 +41,7 @@ poczatek() {
     printf 'LUKS_ENABLED=yes\nSWAP_TYPE=%s\nLUKS_ALLOW_DISCARDS=yes\nPACKAGE_SET=full\nIMIE_ASCII=1\n' "$1" > "${VM_DIR}/konf.txt"
     shift
     zaloguj_konsole
-    vm qmp type "clear; cd /root/slackware && $* ./install.sh\\n"
+    vm qmp type "clear; cd /root/slackware && $* ./install.sh ${TRYB:-}\\n"
     ekran witaj "Press OK to check" ret
     moze narzedzia "Missing Tools" ret "Prerequisites - OK"
     ekran wymagania "Prerequisites - OK" ret
@@ -60,8 +62,9 @@ zgoda() {
     ekran potwierdzenie "Confirm Installation" "t:YES"
 }
 
+TRYB=""; if [[ "${cmd}" == osobno ]]; then TRYB="--configure"; fi
 case "${cmd}" in
-    kreator)
+    kreator|osobno)
         poczatek file "$@"
         ekran preset "Load Preset" ret;          ekran sprzet "Hardware Detected" ret
         ekran dysk "Select Target Disk" ret;     ekran pusty_dysk_nie "Confirm Disk" "k:down ret"
@@ -99,7 +102,16 @@ case "${cmd}" in
         ekran zapis_presetu "Save Preset" ret
         ekran plik_presetu "Preset File" "n:/root/proba.conf"
         ekran preset_zapisany "Preset Saved" ret
-        zgoda ;;
+        zgoda
+        if [[ "${cmd}" == osobno ]]; then
+            sleep 13    # odliczanie; --configure kończy się w powłoce
+            [[ -z "$(vm ssh 'lsblk -nro NAME /dev/sda | tail -n +2')" ]] || { echo "BŁĄD: --configure ruszyło dysk" >&2; exit 1; }
+            vm ssh "sed -i \"s|^MIRROR_URL=.*|MIRROR_URL='https://10.0.2.2:8443/dobre'|\" /tmp/slackware-installer.conf; ls -l /tmp/slackware-installer.conf"
+            vm qmp type 'clear; CURL_CA_BUNDLE=/root/serwer.crt PKG_MAX_AGE_DAYS=3650 ./install.sh --install\n'
+            # Hasła do dysku w pliku nie ma
+            ekran haslo1 "LUKS Passphrase" "t:${HASLO}"
+            ekran haslo2 "Confirm Passphrase" "t:${HASLO}"
+        fi ;;
     preset)
         plik="$1"; shift
         vm ssh 'cat > /root/moj.conf' < "${plik}"
