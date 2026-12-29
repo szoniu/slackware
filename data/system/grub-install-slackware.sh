@@ -5,7 +5,9 @@
 # (GRUB_INSTALL_SCRIPT in /etc/default/grub) and by slackpkg-snapshot. A power
 # cut at any point must leave a loader that starts:
 #   - The firmware tries EFI/BOOT/BOOTX64.EFI when the usual loader cannot be
-#     read. The working loader is copied there before it is replaced.
+#     read. That is a copy of the last one that has started this machine. It can
+#     also be chosen in the menu of the firmware (the disk instead of "Slackware"),
+#     should a new GRUB start and then not open the encrypted disk.
 #   - A loader takes its modules from /boot/grub, and those of another version do
 #     not fit. So everything the menu needs is built into the loader itself.
 R="${SLACKPKG_SNAPSHOT_ROOT:-}"
@@ -13,6 +15,10 @@ ESP="$R/boot/efi"
 ID=Slackware
 LOADER="$ESP/EFI/$ID/grubx64.efi"
 SPARE="$ESP/EFI/BOOT/BOOTX64.EFI"
+# "<checksum of the loader> <boot id>": what was installed, and during which run of
+# the system. Next to the modules, because a rollback takes those along.
+RECORD="$R/boot/grub/x86_64-efi/slackware-loader"
+BOOT_ID=$(cat "${R}/proc/sys/kernel/random/boot_id" 2>/dev/null)
 MODULES="normal configfile linux echo test true sleep search search_fs_uuid search_fs_file search_label
     part_gpt fat btrfs ext2 xfs gzio zstd all_video efi_gop efi_uga video video_fb gfxterm font terminal loadenv
     minicmd ls cat help halt reboot regexp keystatus
@@ -33,11 +39,29 @@ entry_exists() {
         grep -iF "\\EFI\\$ID\\grubx64.efi" >/dev/null
 }
 
+# The loader looks for its menu in the system it was installed from. From a snapshot
+# that would stay so after the snapshot has been made the system again.
+loader_sum() { sha256sum < "$LOADER" | cut -d ' ' -f 1; }
+
+# Has the present loader started this machine? It is whole, it was there before the
+# system was started, and the firmware says that it took this entry.
+loader_is_proven() {
+    [ -s "$LOADER" ] && [ -r "$RECORD" ] && read -r sum id < "$RECORD" || return 1
+    [ -n "$BOOT_ID" ] && [ "$id" != "$BOOT_ID" ] && [ "$sum" = "$(loader_sum)" ] || return 1
+    current=$(efibootmgr 2>/dev/null | sed -n 's/^BootCurrent: //p')
+    [ -n "$current" ] && efibootmgr -v 2>/dev/null | grep "^Boot$current" | \
+        grep -iF "\\EFI\\$ID\\grubx64.efi" >/dev/null
+}
+
+case "$(findmnt -nro FSROOT -M / | tail -n 1)" in
+    /@snapshots/*) fail "this is a snapshot - GRUB is only installed from the system itself" ;;
+esac
+
 mountpoint -q "$ESP" || mount "$ESP" || fail "$ESP is not mounted"
 settings="$R/etc/geninitrd.d/pre-install/10-slackware-installer.sh"
 if [ -x "$settings" ]; then "$settings" || fail "cannot write the settings of GRUB"; fi
 
-if [ -s "$LOADER" ]; then copy_to_spare || fail "cannot save the present loader as $SPARE"; fi
+if loader_is_proven; then copy_to_spare || fail "cannot save the present loader as $SPARE"; fi
 
 modules=""
 for m in $MODULES; do
@@ -47,9 +71,12 @@ grub-install --target=x86_64-efi --efi-directory="$ESP" --bootloader-id="$ID" --
     --modules="${modules# }" || fail "grub-install failed; the spare loader $SPARE still works"
 sync
 [ -s "$LOADER" ] || fail "grub-install left no $LOADER"
-copy_to_spare || echo "WARNING: $SPARE could not be updated" >&2
+echo "$(loader_sum) $BOOT_ID" > "$RECORD" || fail "cannot write $RECORD"
+sync -f "$RECORD"
+# The very first one: nothing better to keep
+if [ ! -s "$SPARE" ]; then copy_to_spare || echo "WARNING: $SPARE could not be written" >&2; fi
 
-device=$(findmnt -nro SOURCE "$ESP" | tail -n 1)
+device=$(findmnt -nro SOURCE -M "$ESP" | tail -n 1)
 guid=$(blkid -s PARTUUID -o value "$device")
 if [ -n "$guid" ] && ! entry_exists "$guid"; then
     disk=$(lsblk -nrpo PKNAME "$device" | head -n 1)

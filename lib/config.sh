@@ -187,7 +187,8 @@ _validate_subvolumes() {
 
     local -a parts
     IFS=':' read -ra parts <<< "${layout}"
-    if (( ${#parts[@]} % 2 != 0 )); then
+    # read drops an empty field at the end, so a colon too many would go unnoticed
+    if (( ${#parts[@]} % 2 != 0 )) || [[ "${layout}" == *: ]]; then
         echo "BTRFS_SUBVOLUMES='${layout}' - must be name:mountpoint pairs"
         return 0
     fi

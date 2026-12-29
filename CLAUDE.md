@@ -51,7 +51,7 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Od startu `pkg_install` (plik `packages/started`) lista jest zamrożona, a wznowienie nie pyta serwera. Wszystkie pliki idą z jednego serwera, bo `mirrors.slackware.com` część żądań przekierowuje.
 - Kod wyjścia `geninitrd` i `grub-install` niczego nie dowodzi. Sprawdzasz plik initrd i to, czy wpis EFI wskazuje **naszą** partycję ESP. Gdy kontrola końcowa pada, cofa punkty faz, które ma powtórzyć `--resume`.
 - Skrypty z `data/system` działają po instalacji, bez instalatora: nie wczytują `lib/`. Pakiety są ruszane dopiero, gdy migawka jest w `grub.cfg`. Menu powstaje obok i wchodzi przez `mv`, a cofnięcie to jedno `mv --exchange`.
-- `slackpkg` kończy się z 0 także przy braku serwera i po Ctrl+C; 20 to „nic do zrobienia”, 50 „wymieniłem sam siebie”. Po przerwanym `upgradepkg` proponuje usunąć obie wersje pakietu, więc droga jest jedna: `rollback`.
+- `slackpkg` kończy się z 0 także przy braku serwera, złym podpisie, cudzej blokadzie i po Ctrl+C; 20 to „nic do zrobienia”, 50 „wymieniłem sam siebie”. Sukces poznajesz po zdaniu, które wypisuje, nigdy po braku błędu. Po przerwanym `upgradepkg` proponuje usunąć obie wersje pakietu, więc droga jest jedna: `rollback`.
 - Usługi uruchamiane przez skrypty pakietów dziedziczą deskryptory: blokada nie może iść do `slackpkg` (`9>&-`).
 - Pliki w `/etc/dracut.conf.d` pakietów potrafią przypisać `install_items=`. Nasz ma nazwę `zz-…`, żeby był ostatni.
 - Plik wymiany na btrfs leży na `@swap`: przy aktywnym w `@` migawki się nie da zrobić.

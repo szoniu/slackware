@@ -5,6 +5,8 @@
 #   aktualizacja.sh stary <dysk> [ZMIENNA=w...]   instalacja ze starszego drzewa, zimny start i kontrola
 #   aktualizacja.sh calosc <dysk>     aktualizacja, zimny start, start z migawki, cofnięcie, zimny start, kontrola
 #   aktualizacja.sh awaria <dysk>     odcięcie zasilania, gdy znikło stare jądro; start z migawki i cofnięcie
+#   aktualizacja.sh przerwanie <dysk> Ctrl+C w trakcie: polecenie mówi, dokąd wrócić, i cofnięcie wraca
+#   aktualizacja.sh rozlaczenie <dysk> zerwane SSH w trakcie: aktualizacja dobiega końca
 #   aktualizacja.sh initrd <dysk>     zepsuty most: uszkodzony initrd nowego jądra, ratunek z menu
 #   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa
 # oraz osobne kroki: przygotuj, aktualizuj, zimny, z_migawki, cofnij, kontrola (opis przy funkcjach)
@@ -36,6 +38,10 @@ od_nowa() {
     cp --reflink=auto "${VM_DIR}/$1-wzor.qcow2" "${VM_DIR}/$1.qcow2"
     cp "${VM_DIR}/$1-wzor.vars.fd" "${VM_DIR}/$1.vars.fd"; cp "${VM_DIR}/$1-wzor.txt" "${VM_DIR}/konf.txt"
     zimny "$1"
+    # Skrypty z tego drzewa, nie z dnia, w którym powstał wzór
+    tar -C "${HERE}/../../data/system" -cf - . | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - &&
+        install -m 755 "$d/slackpkg-snapshot" /usr/local/sbin/ && install -m 755 "$d/43_slackpkg-snapshot" /etc/grub.d/ &&
+        install -m 755 "$d/grub-install-slackware.sh" /boot/grub/ && install -m 755 "$d/keep-settings.sh" /etc/geninitrd.d/pre-install/10-slackware-installer.sh && rm -r "$d" && sync'
 }
 
 # zimny <dysk> — start domyślnego wpisu
@@ -124,14 +130,15 @@ calosc() {
 
 awaria() {
     od_nowa "$1"; przygotuj
-    vm ssh 'nohup slackpkg-snapshot --yes > /root/akt.log 2>&1 < /dev/null &'
+    vm ssh 'nohup sh -c "slackpkg-snapshot --yes; echo KOD" > /root/akt.log 2>&1 < /dev/null &'
     local stare; stare=$(cat "${VM_DIR}/jadro-przed.txt")
     # Liczy się odpowiedź, nie kod: aktualizacja openssh na chwilę zrywa połączenia
     for _ in $(seq 1 900); do
         if [[ "$(vm ssh "[ -e /boot/vmlinuz-${stare} ] || echo znikło" 2>/dev/null)" == znikło ]]; then break; fi
-        ! vm ssh 'pgrep -f "[s]lackpkg-snapshot --yes" >/dev/null || echo koniec' 2>/dev/null | grep koniec >/dev/null || die "aktualizacja skończyła się przed awarią"
+        [[ "$(vm ssh 'tail -1 /root/akt.log' 2>/dev/null)" != KOD ]] || die "aktualizacja skończyła się przed awarią"
         sleep 0.2
     done
+    [[ "$(vm ssh "[ -e /boot/vmlinuz-${stare} ] || echo znikło")" == znikło ]] || die "stare jądro nadal jest, próba niczego by nie dowiodła"
     vm ssh 'sync -f /; echo "w połowie: $(ls /var/lib/pkgtools/packages | grep upgraded | paste -sd" " -)"; ls /boot | paste -sd" " -'
     vm odetnij
     echo "== Start z migawki"; z_migawki "$1"
@@ -139,11 +146,55 @@ awaria() {
     cofnij; zimny "$1"; kontrola
 }
 
+# _w_terminalu — aktualizacja na terminalu przez SSH; wraca, gdy wymieniła 10 pakietów
+_w_terminalu() {
+    od_nowa "$1"; przygotuj
+    rm -f "${VM_DIR}/klawisze"; mkfifo "${VM_DIR}/klawisze"
+    vm ssh -tt 'slackpkg-snapshot --yes; echo "KOD $?"' < "${VM_DIR}/klawisze" > "${VM_DIR}/terminal.log" 2>&1 &
+    KLIENT=$!
+    exec 7> "${VM_DIR}/klawisze"
+    for _ in $(seq 1 600); do
+        if [[ "$(grep -ac 'Upgrading ' "${VM_DIR}/terminal.log")" -ge 10 ]]; then return 0; fi
+        sleep 0.3
+    done
+    die "nic się nie aktualizuje (terminal.log)"
+}
+
+przerwanie() {
+    _w_terminalu "$1"
+    printf '\003' >&7
+    for _ in $(seq 1 60); do if grep -a '^KOD' "${VM_DIR}/terminal.log" >/dev/null; then break; fi; sleep 1; done
+    exec 7>&-; wait "${KLIENT}" || true
+    ok "Ctrl+C: kod" "KOD 1" "$(grep -a '^KOD' "${VM_DIR}/terminal.log" | tr -d '\r')"
+    ok "…i droga powrotu" "THE UPGRADE WAS CUT OFF" "$(grep -aoE 'THE UPGRADE WAS CUT OFF' "${VM_DIR}/terminal.log" | head -1)"
+    ok "ponowienie odmawia" "1" "$(vm ssh 'slackpkg-snapshot --yes >/dev/null 2>&1; echo $?')"
+    cofnij; zimny "$1"; kontrola
+}
+
+rozlaczenie() {
+    _w_terminalu "$1"
+    # Klient ginie bez pożegnania; tamten koniec dostaje zamknięty terminal
+    pkill -KILL -P "${KLIENT}" || true; kill -KILL "${KLIENT}" 2>/dev/null || true; exec 7>&-
+    for _ in $(seq 1 300); do
+        if vm ssh '[ ! -e /var/lib/slackpkg-snapshot/unfinished ] && ! pidof -x slackpkg-snapshot >/dev/null' 2>/dev/null; then break; fi
+        sleep 2
+    done
+    ok "aktualizacja dobiegła końca bez terminala" "nie ma znacznika" "$(vm ssh 'test -e /var/lib/slackpkg-snapshot/unfinished || echo nie ma znacznika')"
+    zimny "$1"
+    [[ "$(vm ssh 'uname -r')" != "$(cat "${VM_DIR}/jadro-przed.txt")" ]] || die "jądro się nie zmieniło"
+    ok "nic nie zostało do zrobienia" "There is nothing to upgrade." "$(vm ssh 'slackpkg-snapshot --yes' | tail -1)"
+}
+
 initrd() {
     od_nowa "$1"; przygotuj; aktualizuj 5
     vm ssh 'f=$(readlink -f /boot/initrd-generic.img); head -c 3000000 "$f" > /tmp/i && cat /tmp/i > "$f"; ls -l "$f"; sync'
-    vm stop >/dev/null; vm disk "$1" >/dev/null; _haslo; sleep 20
-    if vm ssh true 2>/dev/null; then die "system wstał mimo uszkodzonego initrd"; fi
+    vm stop >/dev/null; vm disk "$1" >/dev/null; _haslo
+    # Dłużej, niż wstaje zdrowy system na obciążonej maszynie (dotąd do 30 s)
+    local koniec=$(( SECONDS + 75 ))
+    while [[ ${SECONDS} -lt ${koniec} ]]; do
+        if vm ssh true 2>/dev/null; then die "system wstał mimo uszkodzonego initrd"; fi
+        sleep 1
+    done
     vm shot "${VM_DIR}/zepsuty-initrd.png" >/dev/null; echo "  OK   z uszkodzonym initrd system nie wstaje (zepsuty-initrd.png)"
     z_migawki "$1"; ok "stare jądro" "$(cat "${VM_DIR}/jadro-przed.txt")" "$(vm ssh 'uname -r')"
     # Bez nazwy: polecenie bierze migawkę, z której działa system
@@ -155,10 +206,16 @@ zapas() {
     vm ssh 'cd /boot/efi/EFI && cmp Slackware/grubx64.efi BOOT/BOOTX64.EFI && head -c 100000 BOOT/BOOTX64.EFI > Slackware/grubx64.efi && mv /boot/grub/x86_64-efi /boot/grub/schowane && sync'
     zimny "$1"
     ok "uszkodzony program GRUB-a, brak modułów: startuje kopia" "100000" "$(vm ssh 'stat -c %s /boot/efi/EFI/Slackware/grubx64.efi')"
+    local kopia; kopia=$(vm ssh 'sha256sum < /boot/efi/EFI/BOOT/BOOTX64.EFI')
+    vm ssh '/boot/grub/grub-install-slackware.sh >/dev/null 2>&1; echo "naprawa: kod $?"; sync'
+    zimny "$1"
+    ok "po naprawie startuje znowu zwykły program" "Slackware" "$(vm ssh 'efibootmgr | grep "^Boot$(efibootmgr | sed -n "s/^BootCurrent: //p")" | cut -f1 | sed "s/^[^ ]* //"')"
+    ok "…a kopia się nie zmieniła" "${kopia}" "$(vm ssh 'sha256sum < /boot/efi/EFI/BOOT/BOOTX64.EFI')"
+    ok "zapis o programie zgadza się z plikiem" "tak" "$(vm ssh '[ "$(cut -d" " -f1 /boot/grub/x86_64-efi/slackware-loader)" = "$(sha256sum < /boot/efi/EFI/Slackware/grubx64.efi | cut -d" " -f1)" ] && echo tak')"
 }
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|calosc|awaria|initrd|zapas) "${cmd}" "$@" ;;
-    *) sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|calosc|awaria|przerwanie|rozlaczenie|initrd|zapas) "${cmd}" "$@" ;;
+    *) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

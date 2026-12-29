@@ -91,6 +91,7 @@ for m in /../../etc /home/../var /./var /var/ //var /home/..; do
 done
 _bad "subwolumin o nazwie .." "bad name or mount point" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:..:/home
 _ok  "/.snapshots z kropką na początku" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@snapshots:/.snapshots
+_bad "dwukropek na końcu układu" "name:mountpoint pairs" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@home:/home:
 _ok  "/var/log osobno" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@log:/var/log
 _ok  "jawnie bez subwolumenów" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=
 _bad "migawki bez btrfs" "FILESYSTEM=btrfs" ENABLE_SNAPSHOTS=yes

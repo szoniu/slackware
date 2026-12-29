@@ -1,6 +1,6 @@
 # Instalator Slackware: plan etapów
 
-Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0, 1 i 2 zrobione tego samego dnia. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etap 3 w nocy na 29.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Podstawa kodu
 
@@ -62,7 +62,7 @@ Wszystkie są też w void b56e23d (zgłoszone jako void#44, #45, #46 i zbiorczo 
 | Zajęta nazwa `/dev/mapper/cryptroot` uznawana za „już otwarty” | `mkfs` na kontenerze z innego dysku |
 | Nazwa kontenera z cudzego `crypttab` wklejana do `bash -c` | wykonanie polecenia jako root |
 | Partycja wymiany obok zaszyfrowanego roota jest jawna | strony pamięci, także klucze, na dysku |
-| Plik wymiany w `@` przy włączonych migawkach | btrfs odmawia migawki subwolumenu z aktywnym plikiem wymiany (z dokumentacji btrfs, nie sprawdzone u nas) |
+| Plik wymiany w `@` przy włączonych migawkach | btrfs odmawia migawki subwolumenu z aktywnym plikiem wymiany (sprawdzone w etapie 3: `Text file busy`) |
 | Język, klawiatura i serwer z presetu giną po Enter, bo menu nie ma pozycji wybranej | instalacja z innymi ustawieniami niż w presecie |
 | Plik `--config` o innej nazwie | `--resume` nie znajduje konfiguracji |
 | `--non-interactive` nie dociera do chroota | instalacja bez obsługi staje na pytaniu |
@@ -113,6 +113,25 @@ Wyszły w maszynie wirtualnej i w przeglądzie ultracode. Każda ma test, sprawd
 | Kreator na live ISO bez `cryptsetup` wyłącza szyfrowanie, choć instalator umie go doinstalować | niezaszyfrowany dysk mimo presetu | `test_luks` | niesprawdzone |
 | `--dry-run --resume` zostawia otwarty kontener | odblokowany dysk po próbie na sucho | `test_progress` | niesprawdzone |
 
+### Znalezione w etapie 3
+
+Pierwsza wyszła przy instalacji ze starszego drzewa, reszta w przeglądzie ultracode i w próbach. Każda ma test sprawdzony mutacją.
+
+| Usterka | Skutek | Test |
+|---|---|---|
+| `elogind.conf` z dracuta 112 przypisuje `install_items=`, a nasz `10-luks.conf` ładował się przed nim | initrd bez klucza: drugie pytanie o hasło (instalator to wykrył i stanął) | `test_luks` |
+| `slackpkg` kończy z 0 przy złym podpisie, milczącym serwerze, cudzej blokadzie i Ctrl+C | „nic do aktualizacji” albo „gotowe”, choć nie jest | `test_snapshots` |
+| Aktualizacja przerwana między pakietami nie zostawia śladu w bazie | ponowienie kończy się sukcesem na mieszance dwóch stanów | `test_snapshots` |
+| `installpkg` ukrywa błędy `tar` przy pełnym dysku | nowe pakiety bez części plików, a kontrola mówi „wstanie” | `test_snapshots` |
+| Migawki czytelne dla użytkowników | stare programy suid ze znanymi lukami do uruchomienia | `test_snapshots` |
+| Plik blokady w `/run` do odczytu dla wszystkich | zwykły użytkownik blokuje aktualizacje i cofanie | `test_snapshots` |
+| GRUB instalowany z uruchomionej migawki | po cofnięciu dalej czyta menu z migawki | `test_snapshots` |
+| Kopia zapasowa GRUB-a nadpisywana programem urwanym albo takim, z którego maszyna jeszcze nie wstała | żadnego działającego programu na partycji EFI | `test_snapshots` |
+| Zdjęcie znacznika bez zapisu na dysk | brak prądu tuż po „Done” każe cofać udaną aktualizację (wyszło w maszynie) | `test_snapshots` |
+| Kilka aktualizacji bez restartu | znika ostatnia migawka z jądrem, na którym maszyna wstaje | `test_snapshots` |
+| Na pełnym dysku nie da się zapisać menu, więc nie da się usunąć migawki | nie ma jak zwolnić miejsca | `test_snapshots` |
+| Układ btrfs z dwukropkiem na końcu przechodził walidację | instalacja staje po skasowaniu dysku | `test_validate` |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -121,6 +140,7 @@ Wyszły w maszynie wirtualnej i w przeglądzie ultracode. Każda ma test, sprawd
 
 ## Maszyna testowa na `nuc`
 
+- **Bez systemd (druga maszyna, Void):** ta sama maszyna w kontenerze Dockera, obraz `vm-slackware` z `tests/e2e/Containerfile` (`vm.sh obraz`), te same limity i porty.
 - `tests/e2e/vm.sh`, opis w nagłówku. QEMU z pakietu (na AlmaLinux 10 `/usr/libexec/qemu-kvm`) jako jednostka `systemd --user` o nazwie `vm-slackware`, z twardym limitem 4 rdzeni i 6 GB (gość ma 5 GB). Jedna maszyna naraz, przedtem `tailnet-wolne.sh`.
 - Własne: katalog `~/vm/slackware`, SSH na 127.0.0.1:2231, VNC na 127.0.0.1:5903. Nietykalne: `~/vm/omarchy-port`, `~/vm/instalatory`, kontenery `vm-void-omarchy*` i `vm-instalatory`, porty 2229, 2230, 2239, 5901, 5902.
 - Live ISO: `void-live-x86_64-20250202-base` z sumą SHA-256. Skrypt loguje się na konsoli szeregowej i wpuszcza klucz SSH.
@@ -177,14 +197,15 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
   - `--resume` nie szuka instalacji w zamkniętym kontenerze LUKS: widzi tylko ext4, xfs i btrfs. Trzeba dodać pytanie o hasło dla partycji `crypto_LUKS`.
   - Plik klucza powstaje w `/tmp` live ISO. Po restarcie i `--resume` już go nie ma, więc gotowy system pyta o hasło dwa razy, a w kontenerze zostaje nieużywany slot. Do rozwiązania razem z `--resume` dla LUKS.
 
-### Etap 3: aktualizacja i cofanie
+### Etap 3: aktualizacja i cofanie (zrobiony 29.12.2026)
 
-- `slackpkg-snapshot`, wpisy migawek w GRUB-ie, czarna lista dla naszych pakietów.
-- **Test:** instalacja ze starszej kopii drzewa, aktualizacja do nowszej z innym jądrem, start; potem start z migawki i trwałe cofnięcie razem z jądrem.
-- **Zepsuty most:** uszkodzony initrd po aktualizacji, system wraca z migawki wybranej w menu.
-
-- **Wiadomo z etapu 2:** po aktualizacji sprawdzić `GENERATOR=dracut` w `/etc/default/geninitrd` i `GRUB_ENABLE_CRYPTODISK=y` w `/etc/default/grub` (pliki `.new`, [`luks.md`](luks.md)), a w nowym initrd: `cryptroot-ask`, klucz i prawa 600.
-- **Wiadomo z etapu 1:** pakiet `grub` przy aktualizacji uruchamia `/boot/grub/grub-install-slackware.sh`, jeśli istnieje i jest wykonywalny (`GRUB_INSTALL_SCRIPT`). To gotowe miejsce na nasze `grub-install` z kontrolą wpisu EFI.
+- Na systemie: `slackpkg-snapshot`, migawki w menu GRUB-a, wymiana GRUB-a z kopią zapasową, pilnowanie dwóch ustawień, czarna lista dla znacznika `_sinst`. Budowa i uzasadnienia: [`aktualizacja.md`](aktualizacja.md).
+- **Starsze drzewo:** podpisany stan `-current` z 19.10.2026 z lustra, które się zatrzymało (`vm.sh starsze`). Jądro 7.2.11, GRUB 2.16-4, dracut 112, starsze `pkgtools` i `slackpkg`. Gdy to lustro zniknie, trzeba znaleźć inne: `slackware.uk/cumulative` ma stare pakiety, ale nie stare podpisane listy.
+- **Test na LUKS z plikiem wymiany (`calosc`):** aktualizacja 7.2.11 -> 7.3.11, zimny start, start z migawki z menu, trwałe cofnięcie, zimny start. Suma każdego z ok. 51 tysięcy plików jak przed aktualizacją, baza pakietów zgodna z dyskiem. Potem aktualizacja jeszcze raz. To samo krótko bez szyfrowania.
+- **Awaria:** zasilanie odcięte, gdy stare jądro już znikło; Ctrl+C w połowie; zerwane SSH (aktualizacja dobiega końca).
+- **Zepsuty most:** uszkodzony initrd (panika jądra), ratunek z menu i cofnięcie; uszkodzony program GRUB-a razem z brakiem jego modułów, startuje kopia z `EFI/BOOT`.
+- **Plik wymiany:** btrfs odmawia migawki subwolumenu z aktywnym plikiem (potwierdzone), więc leży na `@swap`. Zakaz łączenia go z migawkami zniknął z kreatora.
+- **Rozstrzygnięte pytanie z etapu 1:** `rootflags` z menu wygrywa z zapisanym w initrd, bo dracut bierze ostatnią wartość, a wiersz jądra czyta po plikach z initrd.
 
 ### Etap 4: pełny zestaw i Plasma
 
@@ -221,21 +242,34 @@ Po wydaniu Slackware 16.0: osobne zadanie na przejście z `-current` i test inst
 
 ## Decyzje z nocy
 
-Podjęte 28.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia przez Macieja.
+Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia przez Macieja.
 
 | Decyzja | Dlaczego | Jak cofnąć |
 |---|---|---|
 | Stałe parametry Argon2id: 256 MB, 4 iteracje, 4 wątki | każda instalacja ma to, co zmierzone; mniejsze ryzyko, że firmware nie da GRUB-owi pamięci; otwieranie trwa ok. 3 s zamiast 11 s | `git revert` commita „stałe parametry Argon2id” przywraca dobór automatyczny |
+| Zostaje 5 migawek sprzed aktualizacji (`KEEP`), usuwa je `slackpkg-snapshot` po udanej aktualizacji; zrobionych ręcznie i zastąpionych przy cofnięciu nie rusza | plan tego nie rozstrzygał; migawka po aktualizacji pełnego zestawu to kilka GB | zmiana `KEEP=5` w `lib/snapshots.sh` |
+| Migawki do zapisu, nie tylko do odczytu | `rc.S` potrzebuje roota do zapisu; wariant z nakładką w pamięci to dodatkowy kod w initrd | osobna zmiana w initrd |
+| Plik wymiany na `@swap`, dozwolony razem z migawkami | zmierzone, że tylko wtedy się nie kłócą | `git revert` zmian w `lib/swap.sh` i przywrócenie zakazu w `validate_config` |
+| Moduły menu wbudowane w program GRUB-a i jego kopia w `EFI/BOOT` | brak prądu przy wymianie GRUB-a nie może zostawić komputera bez menu | `data/system/grub-install-slackware.sh`: usunąć `--modules` i `copy_to_spare` |
+| Przerwanej aktualizacji nie da się wznowić, tylko cofnąć | `slackpkg` proponuje wtedy usunięcie obu wersji pakietu | warunek na początku `upgrade` w `slackpkg-snapshot` |
 | Klawiatura w GRUB-ie zostaje US. Kreator ostrzega przy haśle i przyjmuje tylko ASCII | układ `pl` daje te same znaki co `us`, więc własny układ w GRUB-ie nic by nie zmienił dla polskiego użytkownika | osobna zmiana: `grub-mklayout` i moduł `keylayouts` |
 
 ## Handoff
 
-- **Zrobione 28.12.2026:** projekt i plan (rano), etap 0 (#1), etap 1 (#2), etap 2 (#3).
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #4 to etap 3, #8 to etap 7.
-- **Na `nuc`:** w `~/vm/slackware` leży live ISO, jądro, klucz SSH, certyfikat serwera testowego i `drzewo` (kopia `-current` z 28.12.2026, 5,5 GB). Maszyna jest wyłączona, dysków nie ma.
-- **Zadania poza etapami:** #10 (szybki Enter przesuwa wybór w oknach), #11 (montowania przez `/dev/disk/by-*`), #9 (tło).
-- **Następna sesja zaczyna od:** etapu 3 (#4), „Wiadomo z etapu 1” i „Wiadomo z etapu 2”. Próby od razu na zaszyfrowanym dysku: `instalacja.sh calosc proba LUKS_ENABLED=yes`.
-- **Niesprawdzone:** start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) 29.12.2026.
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #5 to etap 4, #8 to etap 7.
+- **Drzewa pakietów:** na `nuc` w `~/vm/slackware` pełna kopia `-current` z 28.12.2026 (5,5 GB). Na drugiej maszynie (Void) w `~/vm/slackware` tylko pakiety krótkiej listy w dwóch stanach, z 19.10 i 28.12.2026. Etap 4 potrzebuje pełnej kopii tam, gdzie będzie szedł.
+- **Zadania poza etapami:** #10 (wczesny Enter w oknach, osobny PR), #11 (montowania przez `/dev/disk/by-*`), #9 (tło).
+- **Następna sesja zaczyna od:** etapu 4 (#5). Po pełnym zestawie powtórzyć `aktualizacja.sh calosc`: `install-new` jest tam włączone, a na krótkiej liście nie.
+- **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
+  - `lib/luks.sh`: plik dla dracuta nazywa się `zz-luks.conf`, żeby był ostatni. Dotyczy każdej dystrybucji z dracutem.
+  - `lib/swap.sh`, `lib/disk.sh`, `lib/resume.sh`: plik wymiany na `@swap`, gdy root jest na subwolumenie.
+  - `lib/config.sh`: układ btrfs z dwukropkiem na końcu jest odrzucany.
+  - `lib/bootloader.sh`: `grub-install` przez skrypt, który zostaje w systemie, z wbudowanymi modułami i kopią w `EFI/BOOT/BOOTX64.EFI`.
+  - `lib/utils.sh`: `install_system_file` dla programów z `data/system`.
+  - `tests/e2e/vm.sh`: tryb Dockera i odcięcie zasilania (`odetnij`).
+- **Niesprawdzone:** start na prawdziwym sprzęcie; `slackpkg-snapshot` na pełnym zestawie i z prawdziwego serwera; ext4 i xfs w kontenerze; inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
+  - Kontrola po aktualizacji sprawdza, czy pliki nowych pakietów są, a nie ich treść. Uszkodzony, ale obecny plik zostanie niezauważony.

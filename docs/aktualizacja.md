@@ -14,9 +14,11 @@ Polecenie `slackpkg-snapshot` na zainstalowanym systemie. Próby z 29.12.2026 w 
 
 `--yes` odpowiada za właściciela, także na pytania `slackpkg`. Dziennik: `/var/log/slackpkg-snapshot.log`. Ustawienia: `/etc/default/slackpkg-snapshot` (`KEEP`, `INSTALL_NEW`).
 
-Migawka obejmuje subwolumen `@`: programy, `/etc`, `/root`, `/boot` z jądrem i initrd oraz bazę pakietów `/var/lib/pkgtools`. `/home` i `/var/log` zostają bez zmian. Subwolumeny utworzone przez właściciela wewnątrz `@` do migawki nie wchodzą, tak działa btrfs.
+Migawka obejmuje subwolumen `@`: programy, `/etc`, `/root`, `/boot` z jądrem i initrd oraz bazę pakietów `/var/lib/pkgtools`. `/home` i `/var/log` zostają bez zmian. Subwolumeny utworzone przez właściciela wewnątrz `@` do migawki nie wchodzą, tak działa btrfs. Przy cofnięciu zostają w zastąpionym systemie, a polecenie wypisuje ich nazwy i takiej migawki samo nie usunie.
 
 Do `/.snapshots` ma dostęp tylko root: stare migawki zawierają stare programy suid, także te ze znanymi już lukami.
+
+**Ile migawek zostaje:** pięć ostatnich sprzed aktualizacji (`KEEP`), resztę usuwa `slackpkg-snapshot` po udanej aktualizacji. Zrobione ręcznie i systemy zastąpione przy cofnięciu zostają do usunięcia przez właściciela, bo tylko tam są ich ostatnie zmiany. Po kilku aktualizacjach bez restartu zostaje też migawka z jądrem, które właśnie działa.
 
 ## Gdy system nie wstaje
 
@@ -24,7 +26,7 @@ Do `/.snapshots` ma dostęp tylko root: stare migawki zawierają stare programy 
 2. Po zalogowaniu `slackpkg-snapshot rollback`. Bez nazwy bierze migawkę, z której system działa.
 3. Restart.
 
-Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zostają w niej i przechodzą dalej przy cofnięciu.
+Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zostają w niej i przechodzą dalej przy cofnięciu. Nowych migawek, kasowania i aktualizacji polecenie w niej odmawia, bo GRUB czyta menu z `@`; nie zainstaluje też z niej GRUB-a.
 
 ## Dlaczego tak
 
@@ -33,8 +35,11 @@ Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zost
 - **`rootflags` na końcu wiersza jądra.** Initrd ma w sobie `subvol=/@`, ale dracut bierze ostatnią wartość, a ta z menu jest po niej. Sprawdzone startem.
 - **Cofnięcie jednym krokiem.** `mv --exchange` zamienia miejscami `@` i przygotowaną kopię migawki, więc w żadnej chwili nie ma dysku bez `@`. Menu i moduły GRUB-a są w kopii gotowe wcześniej.
 - **Program GRUB-a na partycji EFI zostaje przy cofnięciu.** Jego moduły przechodzą do cofniętego systemu, bo tamten może mieć starsze.
-- **Przerwana aktualizacja nie jest ponawiana.** `upgradepkg` zostawia wtedy dwa wpisy jednego pakietu, a `slackpkg` proponuje usunąć oba. Polecenie odmawia i podaje migawkę.
+- **Przerwana aktualizacja nie jest ponawiana**, tylko cofana. `upgradepkg` zostawia czasem dwa wpisy jednego pakietu, a `slackpkg` proponuje wtedy usunąć oba; przerwa między pakietami nie zostawia w bazie śladu wcale. Dlatego przed pierwszym pakietem powstaje `/var/lib/slackpkg-snapshot/unfinished` ze stanem `running` i znika dopiero na końcu.
 - **Ponowienie po błędzie pobierania nie robi drugiej migawki**, żeby stan na wpół zaktualizowany nie wypchnął ostatniego dobrego.
+- **Zerwane połączenie SSH nie przerywa aktualizacji**, dobiega końca bez terminala. Ctrl+C przerywa.
+- **Sukces musi być wykazany.** `slackpkg` kończy się z 0 także wtedy, gdy serwer milczy, podpis listy jest zły, działa drugi `slackpkg` albo wciśnięto Ctrl+C, a `installpkg` ukrywa błędy `tar` przy pełnym dysku. Polecenie szuka więc zdania, które `slackpkg` wypisuje po udanym kroku, po aktualizacji pyta jeszcze raz, czy coś zostało, i sprawdza, czy pliki nowych pakietów są na dysku.
+- **Miejsce na dysku** sprawdza przed migawką: trzy razy tyle, ile zajmują pobierane pakiety, plus 1 GiB (szacunek własny). Migawka trzyma stare pliki, więc aktualizacja niczego nie zwalnia.
 
 ## Wymiana GRUB-a
 
@@ -42,12 +47,12 @@ Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zost
 
 Zapis programu na partycji EFI i modułów w `/boot/grub` to dwa różne systemy plików, więc brak prądu między nimi mógłby zostawić komputer bez menu. Dlatego:
 
-- przed wymianą działający program trafia do `EFI/BOOT/BOOTX64.EFI`, który firmware uruchamia, gdy zwykłego nie da się wczytać;
+- w `EFI/BOOT/BOOTX64.EFI` leży kopia ostatniego programu, z którego ta maszyna naprawdę wstała. Firmware uruchamia ją sam, gdy zwykłego nie da się wczytać. Gdy nowy GRUB rusza, ale nie otwiera dysku, kopię wybiera się w menu firmware'u: dysk zamiast „Slackware”;
 - wszystko, czego potrzebuje menu, jest wbudowane w program, więc startuje on także bez modułów w `/boot/grub`.
 
 ## Pliki `.new`
 
-`slackpkg` nie zadaje pytań o nowe wersje plików konfiguracyjnych; polecenie wypisuje je na końcu. Dwa z nich zawierają ustawienie, bez którego system przestaje działać jak trzeba (`GENERATOR=dracut`, `GRUB_ENABLE_CRYPTODISK=y`, [`luks.md`](luks.md)). Pilnuje ich `/etc/geninitrd.d/pre-install/10-slackware-installer.sh`: `geninitrd` woła go przed każdym initrd, także przy zwykłym `slackpkg upgrade-all`.
+`slackpkg` nie zadaje pytań o nowe wersje plików konfiguracyjnych; polecenie wypisuje je na końcu. Dwa z nich zawierają ustawienie, bez którego system przestaje działać jak trzeba (`GENERATOR=dracut`, `GRUB_ENABLE_CRYPTODISK=y`, [`luks.md`](luks.md)). Pilnuje ich `/etc/geninitrd.d/pre-install/10-slackware-installer.sh`: `geninitrd` woła go przed każdym initrd, także przy zwykłym `slackpkg upgrade-all`. Kto woli inny generator initrd, usuwa ten plik; polecenie to przyjmuje i zawartości cudzego initrd nie ocenia.
 
 ## Plik wymiany
 

@@ -20,7 +20,12 @@ ok "/.snapshots na @snapshots" "[/@snapshots]" "$(zrodlo /.snapshots)"
 ok "ESP" "vfat" "$(findmnt -no FSTYPE /boot/efi)"
 ok "/dev/shm" "tmpfs" "$(findmnt -no FSTYPE /dev/shm)"
 ok "devpts" "devpts" "$(findmnt -no FSTYPE /dev/pts)"
-tak "wymiana w zram" grep -q zram /proc/swaps
+if [[ "${SWAP_TYPE:-zram}" == file ]]; then
+    ok "plik wymiany poza @, także po restarcie" "/swap/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
+    ok "/swap na @swap" "[/@swap]" "$(zrodlo /swap)"
+else
+    tak "wymiana w zram" grep -q zram /proc/swaps
+fi
 if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
     echo "== Szyfrowanie: ${LUKS_VARIANT}"
     dysk=$(cryptsetup status cryptroot | sed -n 's/^ *device: *//p')

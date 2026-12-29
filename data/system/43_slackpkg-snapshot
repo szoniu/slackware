@@ -61,6 +61,8 @@ EOF
 entries=$(
     for name in $(cd "$DIR" && printf '%s\n' [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9]-[a-z]* | sort -r); do
         case " $SLACKPKG_SNAPSHOT_SKIP " in *" $name "*) continue ;; esac
+        # A rollback has not finished this copy
+        if [ -e "$DIR/$name/var/lib/slackpkg-snapshot/restoring" ]; then continue; fi
         entry "$name"
     done
 )

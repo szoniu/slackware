@@ -16,8 +16,9 @@ snapshots_setup() {
     {
         echo "# Settings of slackpkg-snapshot"
         echo
-        echo "# How many snapshots to keep. The oldest ones go after a successful upgrade;"
-        echo "# those made by hand (slackpkg-snapshot create) stay until you delete them."
+        echo "# How many snapshots taken before an upgrade to keep. The oldest ones go after a"
+        echo "# successful upgrade. Those made by hand and systems replaced by a rollback stay"
+        echo "# until you delete them (slackpkg-snapshot list, delete)."
         echo "KEEP=5"
         echo
         echo "# Install packages that were added to Slackware as well (slackpkg install-new)?"

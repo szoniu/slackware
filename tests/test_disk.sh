@@ -207,7 +207,8 @@ assert_eq "układ domyślny, dwa razy" "${BTRFS_DEFAULT_SUBVOLUMES}:@swap:/swap 
 assert_eq "własny układ" "@:/:@swap:/swap /swap/swapfile" "$(_uklad btrfs file "@:/")"
 assert_eq "coś już jest w /swap" "@:/:@w:/swap /swap/swapfile" "$(_uklad btrfs file "@:/:@w:/swap")"
 assert_eq "bez subwolumenów: zwykły plik" " /var/swapfile" "$(_uklad btrfs file "")"
-assert_eq "zram: układ bez zmian" "@:/ /swap/swapfile" "$(_uklad btrfs zram "@:/")"
+assert_eq "instalacja zaczęta starszą wersją, bez @swap: stare miejsce" "/var/swapfile" "$(FILESYSTEM=btrfs BTRFS_SUBVOLUMES="@:/" swap_file_path)"
+assert_eq "zram: układ bez zmian" "@:/ /var/swapfile" "$(_uklad btrfs zram "@:/")"
 assert_eq "ext4: bez subwolumenów" "brak /var/swapfile" "$(_uklad ext4 file brak)"
 
 echo "=== Ponowne montowanie nie włącza drugi raz aktywnej wymiany ==="

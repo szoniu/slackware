@@ -221,6 +221,7 @@ older() {
     [[ ! -d starsze ]] || die "${VM_DIR}/starsze już jest"
     rm -rf starsze.nowe; mkdir starsze.nowe; cd starsze.nowe
     curl -fsS --remote-name-all "${url}"/{CHECKSUMS.md5,CHECKSUMS.md5.asc,PACKAGES.TXT,FILELIST.TXT,ChangeLog.txt,GPG-KEY}
+    curl -fsS --create-dirs -o slackware64/PACKAGES.TXT "${url}/slackware64/PACKAGES.TXT"    # z tego są rozmiary
     sed 's/#.*//' "${names}" | tr -s ' \t' '\n\n' | awk '
         FILENAME == "-" { if ($1 != "") want[$1] = 1; next }
         $2 ~ /^\.\/slackware64\/.*\.txz(\.asc)?$/ {
