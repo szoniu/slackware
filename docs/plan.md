@@ -140,7 +140,7 @@ Pierwsza wyszła przy instalacji ze starszego drzewa, reszta w przeglądzie ultr
 
 ### Znalezione w etapie 4
 
-Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu, ostatnie trzy w przeglądzie ultracode. Każda ma test sprawdzony mutacją.
+Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu, od układów XKB w dół w przeglądzie ultracode. Każda ma test sprawdzony mutacją.
 
 | Usterka | Skutek | Test |
 |---|---|---|
@@ -151,6 +151,9 @@ Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu, ostatn
 | Mapy konsoli `et` i `la-latin1` mają w XKB nazwy innych krajów, a `cz`, `sk` i `hu` bez wariantu to QWERTZ | na ekranie logowania inna klawiatura niż na konsoli, hasło nie przechodzi | `test_desktop` |
 | Jedyny preset w repo wybiera mango i niri | instalacja z niego zawsze kończy się odmową, dopiero po wpisaniu YES | `test_install`, `test_preset_wizard` |
 | Prawa plików z `umask` live ISO | przy 077 Plasma nie czyta układu klawiatury ani koloru | `test_install` |
+| Włączony Secure Boot niesprawdzany, a wymóg był tylko zdaniem na ekranie | cała instalacja, po której firmware odrzuca GRUB-a | `test_hardware` |
+| Próg 40 GB nie liczy wymiany ani tego, że ext4 nie kompresuje | brak miejsca przy końcu instalacji, na dysku już skasowanym | `test_validate` |
+| Skrypty `pipewire` i `kscreenlocker` wołają `killall` bez warunku | kończą programy live ISO | `test_pkg` |
 
 ### Zasady na przyszłość z tej samej listy
 
@@ -292,6 +295,8 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
   - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
   - `lib/system.sh`, `system_finalize`: linia `initrd` w GRUB-ie może mieć kilka plików (mikrokod).
+  - `lib/utils.sh`, `is_secure_boot`, i jego sprawdzenie na ekranie powitalnym oraz w `preflight`: dotyczy każdego instalatora bez podpisanego GRUB-a.
+  - `lib/config.sh`: miejsce na root liczone bez wymiany i osobno dla btrfs.
   - `tui/summary.sh`: wybór bez kodu odsyła do ekranu wyboru, zanim padnie pytanie o skasowanie dysku.
   - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
   - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).

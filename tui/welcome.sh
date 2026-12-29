@@ -60,6 +60,11 @@ Installation aborted. No changes were made to any disk."
         errors+=("System is not booted in UEFI mode. This installer requires UEFI.")
     fi
 
+    # It can be switched off after the installation as well, hence not beyond --force
+    if is_secure_boot; then
+        errors+=("Secure Boot is on, and Slackware does not start with it.\n         Turn it off in the firmware settings first.")
+    fi
+
     # Network check
     if ! has_network; then
         warnings+=("No network connectivity detected. You will need internet for installation.")

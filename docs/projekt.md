@@ -31,7 +31,7 @@ Klon repo na dowolnym live ISO z siecią, `./install.sh`, kreator w terminalu i 
 2. **initrd robi `dracut`, nie domyślny `mkinitrd`.** `dracut 113` jest w `-current` i `geninitrd` go wspiera (`GENERATOR=dracut`), a `lib/luks.sh` z `void` ma pod niego sprawdzoną obsługę klucza i TRIM. `mkinitrd` zostaje planem awaryjnym.
 3. **Migawki własnym skryptem.** `snapper` i `grub-btrfs` nie ma ani w dystrybucji, ani w zbiorze SlackBuildów dla `-current`.
 4. **Subwolumeny `@`, `@home`, `@var-log`, `@snapshots`, a przy pliku wymiany także `@swap`.** `/var` nigdy osobno: baza pakietów leży w `/var/lib/pkgtools` i musi cofać się razem z systemem.
-5. **Jeden ekran logowania SDDM** (poziom uruchomienia 4) z trzema sesjami.
+5. **Jeden ekran logowania SDDM** (poziom uruchomienia 4). Nasze sesje to Plasma, mango i niri; pełny zestaw dokłada własne (Xfce, labwc, Plasma na X11).
 6. **Pierwsza wersja: cały dysk, UEFI 64-bit, bez Secure Boot i dual-bootu.** `README_UEFI.TXT` mówi wprost, że Slackware nie działa z włączonym Secure Bootem.
 7. **Bez konfiguracji z dotfiles.** Pulpit dostaje działające minimum, resztę Maciej stawia po instalacji, jak ustalono dla `void` (void#33).
 

@@ -13,7 +13,7 @@ Co instalator ustawia poza tym, co daje dystrybucja, i dlaczego. Próby z 29.12.
 | Uprawnienia w oknach | hasło roota | hasło użytkownika z `wheel`, jak w `sudo` | bez zmian |
 | Dźwięk | `/etc/xdg/autostart/pipewire.desktop` | nic | uruchamia go w swoich sesjach |
 | Bluetooth, sieć | `rc.bluetooth` włączony, `rc.networkmanager` nie | włącza obie | nic |
-| Kompozytory | brak | mango i niri (etapy 5 i 6) | bierze zastane, buduje resztę |
+| Inne sesje na liście SDDM | Plasma na X11, Xfce, labwc, Window Maker, Plasma Bigscreen | mango i niri (etapy 5 i 6) | bierze zastane, buduje resztę |
 
 Instalator nie pisze do katalogu domowego. Wszystko jest ustawieniem domyślnym systemu, więc dostaje je też konto założone później, a wybór użytkownika ma pierwszeństwo.
 
@@ -22,6 +22,7 @@ Instalator nie pisze do katalogu domowego. Wszystko jest ustawieniem domyślnym 
 - **Czarny ekran (void#38).** Pakiety nie zależą od karty graficznej. Przed włączeniem poziomu 4 instalator sprawdza, czy jest SDDM, serwer X, Mesa i sesja Plasmy. Gdy czegoś brakuje, system startuje do konsoli, a podsumowanie mówi dlaczego. Sama karta wyniku nie zmienia: bez 3D rysuje procesor, a bez sterownika w jądrze zostaje logowanie tekstowe (sprawdzone).
 - **Klawiatura.** `rc.keymap` działa tylko na konsoli. SDDM rysuje na serwerze X, a Plasma na Waylandzie serwera X nie pyta, więc potrzebne są dwa pliki. Nazwy map konsoli i XKB się różnią: `et` to w XKB Etiopia, a `la` Laos. Przy cyrylicy i grece pierwszy jest układ US, bo inaczej nie da się wpisać nazwy konta; przełącza Alt+Shift.
 - **Tło pulpitu** ustawia skrypt w `/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/`. Plasma uruchamia każdy taki skrypt raz na konto. Zmiana plików motywu wróciłaby przy aktualizacji pakietu.
+- **Pierwsza sesja.** SDDM wymienia najpierw sesje X11, więc pierwsze logowanie trafiałoby do Plasmy na X11. Podpowiada jednak ostatnio używaną, dlatego instalator zapisuje w jego pliku stanu (`/var/lib/sddm/state.conf`) Plasmę na Waylandzie. Późniejszy wybór SDDM zapisuje tam sam, wspólnie dla wszystkich kont.
 - **`theme.conf.user`** to plik, który SDDM czyta po `theme.conf` motywu i do którego zapisują też Ustawienia systemowe.
 
 ## Co słucha w sieci

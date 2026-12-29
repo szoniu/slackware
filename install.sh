@@ -495,6 +495,9 @@ preflight_checks() {
         is_supported_arch || die "Only x86_64 machines are supported"
         is_efi || die "UEFI boot mode required"
         ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never boot - nothing was changed."
+        if is_secure_boot && [[ "${FORCE}" != "1" ]]; then
+            die "Secure Boot is on, and Slackware does not start with it. Turn it off in the firmware settings - nothing was changed."
+        fi
         ensure_dns
         has_network || die "Network connectivity required"
     fi

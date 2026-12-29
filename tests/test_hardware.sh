@@ -73,6 +73,19 @@ assert_eq "32-bitowe" "efi 32" "$(_efi 32)"
 assert_eq "stare jądro bez fw_platform_size" "efi ok" "$(_efi stare)"
 assert_eq "BIOS" "bios ok" "$(_efi bios)"
 
+echo "=== Secure Boot ==="
+_sb() { ( export EFI_SYSFS="${T}/sb"; rm -rf "${EFI_SYSFS}"; mkdir -p "${EFI_SYSFS}/efivars"
+          if [[ -n "$1" ]]; then printf "\\006\\000\\000\\000\\00$1" > "${EFI_SYSFS}/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"; fi
+          if is_secure_boot; then echo tak; else echo nie; fi ); }
+assert_eq "włączony" "tak" "$(_sb 1)"
+assert_eq "wyłączony" "nie" "$(_sb 0)"
+assert_eq "bez zmiennych firmware'u: nie wiadomo, więc nie zatrzymuje" "nie" "$(_sb "")"
+_preflight() { ( eval "$(sed -n '/^preflight_checks() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
+    is_root() { :; }; is_supported_arch() { :; }; is_efi() { :; }; is_efi_32bit() { return 1; }; is_secure_boot() { :; }
+    ensure_dns() { echo DALEJ; exit 0; }; DRY_RUN=0 FORCE="$1"; preflight_checks 2>&1 ) || true; }
+assert_contains "instalacja z pliku staje przed dyskiem" "Secure Boot is on" "$(_preflight 0)"
+assert_contains "…a --force przepuszcza" "DALEJ" "$(_preflight 1)"
+
 echo "=== Karty graficzne ==="
 _gpu() { ( GPUS="$1"; lspci() { printf '%s\n' "${GPUS}"; }
            detect_gpu >/dev/null 2>&1

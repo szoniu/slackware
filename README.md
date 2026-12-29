@@ -20,8 +20,8 @@ git clone https://github.com/szoniu/slackware.git && cd slackware
 
 ## Czego wymaga
 
-- 64-bitowe UEFI z wyłączonym Secure Bootem (32-bitowe UEFI jest odrzucane),
-- **cały dysk** od 40 GB; dual-bootu pierwsza wersja nie obsługuje,
+- 64-bitowe UEFI z wyłączonym Secure Bootem (instalator sprawdza jedno i drugie, zanim ruszy dysk),
+- **cały dysk** od 40 GB, a z ext4 albo xfs i wymianą na dysku większy o tę wymianę; dual-bootu pierwsza wersja nie obsługuje,
 - internet. Wi-Fi da się ustawić w kreatorze. Brakujące na live ISO narzędzia (`curl`, `xz`, `gpg`) instalator po pytaniu doinstaluje sam.
 
 ## Ile to trwa i zajmuje
@@ -57,6 +57,8 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 - Ekran logowania SDDM, sesja „Plasma (Wayland)”. Klawiatura jest ta sama co na konsoli, tło to gładki SteelBlue `#4682B4` jak w pierwszych wydaniach Slackware. Wszystko zmieniasz w Ustawieniach systemowych.
 - Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
 - Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
+- Zegar sprzętowy ma być w UTC, a czasu nic samo nie pobiera. Sprawdź datę po pierwszym starcie (po Windows bywa przesunięta). Synchronizacja: odkomentuj serwery w `/etc/ntp.conf`, potem `chmod +x /etc/rc.d/rc.ntpd`.
+- Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups /etc/rc.d/rc.cups-browsed`.
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
 - Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).

@@ -234,6 +234,18 @@ is_efi_32bit() {
     [[ "${size}" == "32" ]]
 }
 
+# is_secure_boot — does the firmware start signed boot loaders only?
+#
+# A live medium with a signed loader starts there; the GRUB of Slackware is not
+# signed and would be refused after the whole installation (README_UEFI.TXT). The
+# value follows four bytes of attributes. No such file: not known, so "no".
+is_secure_boot() {
+    local value
+    value=$(od -An -tu1 -j4 -N1 \
+        "${EFI_SYSFS:-/sys/firmware/efi}/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c" 2>/dev/null) || value=""
+    [[ "${value//[[:space:]]/}" == "1" ]]
+}
+
 # is_root — Check if running as root
 is_root() {
     [[ "$(id -u)" -eq 0 ]]

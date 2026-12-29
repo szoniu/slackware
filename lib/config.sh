@@ -417,10 +417,23 @@ validate_config() {
         elif problem=$(disk_problem "${TARGET_DISK}"); [[ -n "${problem}" ]]; then
             errors+=("TARGET_DISK='${TARGET_DISK}' - ${problem}")
         elif [[ "${PACKAGE_SET:-full}" == "full" ]]; then
-            local bytes
+            local bytes root_mib need=${MIN_ROOT_MIB}
             bytes=$(disk_size_bytes "${TARGET_DISK}")
-            if [[ "${bytes}" =~ ^[0-9]+$ ]] && (( bytes < MIN_DISK_BYTES )); then
+            if [[ ! "${bytes}" =~ ^[0-9]+$ ]]; then
+                :    # not known: nothing to compare
+            elif (( bytes < MIN_DISK_BYTES )); then
                 errors+=("TARGET_DISK='${TARGET_DISK}' - $(( bytes / 1000000000 )) GB is too small, the full package set needs $(( MIN_DISK_BYTES / 1000000000 )) GB")
+            else
+                # A disk that is large enough can still be eaten up by swap, and it
+                # would show after an hour, on a disk already erased
+                root_mib=$(( bytes / 1048576 - ESP_SIZE_MIB ))
+                if [[ "${SWAP_TYPE:-}" == @(partition|file) && "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]{0,8}$ ]]; then
+                    root_mib=$(( root_mib - SWAP_SIZE_MIB ))
+                fi
+                if [[ "${FILESYSTEM:-}" == "btrfs" ]]; then need=${MIN_ROOT_MIB_BTRFS}; fi
+                if (( root_mib < need )); then
+                    errors+=("TARGET_DISK='${TARGET_DISK}' - $(( root_mib / 1024 )) GiB are left for the system on ${FILESYSTEM:-?}, the full package set needs $(( need / 1024 )) GiB. Use a larger disk, less swap or btrfs")
+                fi
             fi
         fi
     fi
