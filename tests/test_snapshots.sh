@@ -76,7 +76,11 @@ if [[ "$c" == update ]]; then
     echo "Formatting lists to slackpkg style..."; echo lista > "${S}/var/lib/slackpkg/pkglist"; exit 0
 fi
 [[ -s "${S}/var/lib/slackpkg/pkglist" ]] || { echo "no lists"; exit 1; }
-if [[ "$c" == install-new ]]; then exit 20; fi
+if [[ "$c" == install-new ]]; then
+    [[ -s "${S}.nowe" ]] || exit 20
+    if [[ ${nic} -eq 1 ]]; then cat "${S}.nowe"; echo "Do you wish to install selected packages (Y/n)? n"; exit 0; fi
+    rm "${S}.nowe"; exit 0
+fi
 [[ -s "${S}.plan" ]] || exit 20
 if [[ ${nic} -eq 1 ]]; then
     [[ -z "${ZEPSUTA_BAZA:-}" ]] || { echo "You have a broken /var/log/packages"; exit 0; }
@@ -84,7 +88,8 @@ if [[ ${nic} -eq 1 ]]; then
 fi
 grep '^GENERATOR=' "${S}/etc/default/geninitrd" > "${S}.generator"
 krok=$(head -1 "${S}.plan"); sed -i 1d "${S}.plan"; kod=0
-for k in ${krok}; do case "$k" in
+for k in ${krok}; do echo "Upgrading ${k}"; sleep 0.02; case "$k" in
+    zet)     mv "$P"/Zet-1-x-1 "$P/Zet-2-x-1" ;;
     jadro)   rm "${S}"/boot/{vmlinuz,initrd}-7.2.11*; echo k > "${S}/boot/vmlinuz-7.3.11"; echo "${INITRD:-dobry}" > "${S}/boot/initrd-7.3.11.img"
              ln -sf vmlinuz-7.3.11 "${S}/boot/vmlinuz-generic"; mv "${S}"/lib/modules/7.2.11 "${S}/lib/modules/7.3.11"
              mv "$P"/kernel-generic-7.2.11-x86_64-1 "$P/kernel-generic-7.3.11-x86_64-1" ;;
@@ -94,7 +99,9 @@ for k in ${krok}; do case "$k" in
     bash)    mv "$P"/bash-1-x-1 "$P/bash-2-x-1" ;;
     blad)    kod=1 ;;
     ucięte)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\nusr/bin/jest\nusr/bin/nie-ma\ndev/tty\netc/x.new\nlib64/incoming/y\n' > "$P/bash-2-x-1"
-             mkdir -p "${S}/usr/bin"; touch "${S}/usr/bin/jest" ;;
+             mkdir -p "${S}/usr/bin"; echo x > "${S}/usr/bin/jest" ;;
+    zerowe)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\netc/moze-byc-pusty\nusr/lib64/libx.so.1.2\n' > "$P/bash-2-x-1"
+             mkdir -p "${S}/usr/lib64"; touch "${S}/etc/moze-byc-pusty" "${S}/usr/lib64/libx.so.1.2" ;;
     bezmod)  rm -r "${S}"/lib/modules/* ;;
     bezjadra) rm "${S}"/boot/vmlinuz-7* ;;
     usluga)  sleep 30 > /dev/null 2>&1 < /dev/null & echo $! > "${S}.pid" ;;
@@ -107,7 +114,8 @@ esac; done
 exit "${kod}"
 ATRAPA
 # Co zostanie po odcięciu zasilania: stan znacznika przy ostatnim zapisie na dysk
-_atrapa sync <<< 'if [[ -e "${S}/var/lib/slackpkg-snapshot/unfinished" ]]; then echo jest; else echo nie; fi > "${S}.na-dysku"'
+_atrapa sync <<< 'if [[ -n "${CTRLC_PRZY_ZNACZNIKU:-}" && "$*" == *unfinished ]]; then kill -INT 0; exit "${CTRLC_PRZY_ZNACZNIKU}"; fi
+if [[ -e "${S}/var/lib/slackpkg-snapshot/unfinished" ]]; then echo jest; else echo nie; fi > "${S}.na-dysku"'
 export S
 
 # _system [plan…] — świeży system; każdy argument to jeden przebieg slackpkg
@@ -138,6 +146,8 @@ LIB
 # _snap <argumenty> — polecenie; kod w KOD, wyjście w WY
 # Własna grupa procesów: Ctrl+C z planu trafia w polecenie, a nie w test
 _snap() { KOD=0; WY=$(setsid --wait "${S}/usr/local/sbin/slackpkg-snapshot" "$@" 2>&1 < /dev/null) || KOD=$?; }
+# _odpowiedz <odpowiedzi> [argumenty] — jak _snap, ale ktoś odpowiada na pytania
+_odpowiedz() { local o="$1"; shift; KOD=0; WY=$(printf '%b' "${o}" | PAGER="cat" setsid --wait "${S}/usr/local/sbin/slackpkg-snapshot" "$@" 2>&1) || KOD=$?; }
 _nazwy() { command ls "${S}/.snapshots"; }
 _migawki() { _nazwy | sed 's/^[0-9_-]*-\([a-z]\)/\1/' | paste -sd' ' -; }
 _log() { paste -sd'|' "${S}.log"; }
@@ -189,8 +199,25 @@ assert_eq "miejsca dość" "0" "${KOD}"
 _system "bash"; ROZMIAR=400000 _snap --yes; unset WOLNE
 assert_eq "za mało miejsca na te pakiety: stop, zanim cokolwiek ruszy" "1  the upgrade needs about 2195 MiB, but only 1953 MiB are free" \
     "${KOD} $(_migawki) $(grep -o 'the upgrade needs.*are free' <<< "${WY}")"
-_system "nie"; _snap
-assert_eq "odpowiedź nie: migawka znika, znacznika nie ma" "0  nie" "${KOD} $(_migawki) $(_znacznik)"
+_system "nie"; _snap --yes
+assert_eq "slackpkg niczego nie wymienił: migawka znika, znacznika nie ma" "0  nie" "${KOD} $(_migawki) $(_znacznik)"
+
+echo "=== Pytania ==="
+_system "bash"; _snap
+assert_eq "zerwane połączenie przy pytaniu: brak odpowiedzi to nie zgoda" "0  0" "${KOD} $(_migawki) $(_ile 'upgrade-all$')"
+_system "bash"; _odpowiedz 'n\n'
+assert_eq "odpowiedź nie: ani migawki, ani zmian" "0  0" "${KOD} $(_migawki) $(_ile 'upgrade-all$')"
+_system "bash"; _odpowiedz 'y\n'
+assert_eq "odpowiedź tak" "0 upgrade bash-2-x-1" "${KOD} $(_migawki) $(command ls "${S}/var/lib/pkgtools/packages" | grep bash)"
+assert_contains "…po obejrzeniu listy" "  bash-2-x-1.txz" "${WY}"
+_system "bash"; echo gra-1-x-1.txz > "${S}.nowe"; _odpowiedz 'y\nn\n'
+assert_eq "nowe pakiety odrzucone, reszta tak: to nie błąd" "0 nie 0" "${KOD} $(_znacznik) $(_ile 'install-new$')"
+echo grub > "${S}.plan"; _odpowiedz 'y\nn\n'
+assert_eq "…więc następna aktualizacja ma własną migawkę" "0 upgrade upgrade" "${KOD} $(_migawki)"
+_system; echo gra-1-x-1.txz > "${S}.nowe"; _odpowiedz 'n\n'
+assert_eq "same nowe pakiety, odrzucone: nic się nie dzieje" "0 " "${KOD} $(_migawki)"
+_system; echo gra-1-x-1.txz > "${S}.nowe"; _odpowiedz 'y\n'
+assert_eq "same nowe pakiety, przyjęte" "1" "$(_ile 'install-new$')"
 _system "bash"; export BRAK_MIEJSCA=1; _snap --yes; unset BRAK_MIEJSCA
 assert_eq "nieudana migawka: pakiety nietknięte" "1 0" "${KOD} $(_ile 'upgrade-all$')"
 _system "bash"; chmod 644 "${S}/etc/grub.d/43_slackpkg-snapshot"; : > "${S}/etc/grub.d/43_slackpkg-snapshot"; _snap --yes
@@ -235,6 +262,15 @@ assert_eq "urwany pakiet po zwykłym slackpkg, bez naszego znacznika: odmowa" "1
 _system "ucięte"; _snap --yes
 assert_eq "pełny dysk: installpkg ukrywa błąd, ale plików pakietu nie ma" "1 tak" "${KOD} $(_znacznik)"
 assert_contains "…z nazwą tego, którego brakuje naprawdę" "for example: usr/bin/nie-ma" "${WY}"
+_system "zerowe"; _snap --yes
+assert_eq "biblioteka ucięta do zera; pusty plik ustawień to nie błąd" "1 for example: usr/lib64/libx.so.1.2 (empty)" "${KOD} $(grep -o 'for example: .*' <<< "${WY}")"
+if locale -a 2>/dev/null | grep -qi 'pl_PL.utf'; then
+    # W C wielkie litery są przed małymi, po polsku nie: po zmianie Zet wszystko dalej uchodziłoby za nowe
+    _system "zet"; printf 'PACKAGE NAME: grub\nFILE LIST:\n./\nusr/doc/skasowany-dawno\n' > "${S}/var/lib/pkgtools/packages/grub-1-x-1"
+    printf 'PACKAGE NAME: Zet\nFILE LIST:\n./\netc/\n' > "${S}/var/lib/pkgtools/packages/Zet-1-x-1"
+    LC_ALL=pl_PL.UTF-8 _snap --yes
+    assert_eq "w języku systemu: plik dawno usunięty ze starego pakietu to nie alarm" "0" "${KOD}"
+fi
 _system "pusty"; _snap --yes
 assert_eq "pakiet ucięty tak, że nie ma nawet spisu plików" "1 for example: anything of bash-2-x-1" "${KOD} $(grep -o 'for example: .*' <<< "${WY}")"
 _system "bash"; echo urwany > "${S}/boot/efi/EFI/Slackware/grubx64.efi"; _snap --yes
@@ -256,6 +292,13 @@ assert_eq "Ctrl+C w trakcie (slackpkg kończy z 0): kod 1, nic więcej nie rusza
 assert_contains "…i droga powrotu" "THE UPGRADE WAS CUT OFF" "${WY}"
 : > "${S}.log"; _snap --yes
 assert_eq "…ponowienie odmawia" "1 " "${KOD} $(_log)"
+for kod in 130 0; do
+    _system "bash"; export CTRLC_PRZY_ZNACZNIKU="${kod}"; _snap --yes; unset CTRLC_PRZY_ZNACZNIKU
+    assert_eq "Ctrl+C przy zapisie znacznika (sync: ${kod}): ani znacznika, ani migawki, ani zmian" "1  nie 0" "${KOD} $(_migawki) $(_znacznik) $(_ile 'upgrade-all$')"
+done
+_system "bash jadro"; setsid --wait "${S}/usr/local/sbin/slackpkg-snapshot" --yes 2>&1 < /dev/null | sed '/^== slackpkg install-new/q' > /dev/null || true
+for _ in {1..50}; do if [[ "$(_znacznik)" == nie && $(_ile 'upgrade-all$') -gt 0 ]]; then break; fi; sleep 0.1; done
+assert_eq "nikt już nie czyta wyjścia (ssh bez terminala): dobiega końca" "nie bash-2-x-1 vmlinuz-7.3.11" "$(_znacznik) $(command ls "${S}/var/lib/pkgtools/packages" | grep bash) $(readlink "${S}/boot/vmlinuz-generic")"
 _system "ctrlc"; _snap --yes
 assert_eq "Ctrl+C, zanim coś się zmieniło: migawka znika" "1  nie" "${KOD} $(_migawki) $(_znacznik)"
 _system "bash prad" "grub"; _snap --yes; : > "${S}.log"; _snap --yes
@@ -295,10 +338,12 @@ echo bash > "${S}.plan"; _snap --yes; echo grub > "${S}.plan"; _snap --yes
 assert_eq "migawka z działającym jądrem zostaje, dopóki @ ma inne" "0 2 vmlinuz-7.2.11" "${KOD} $(_nazwy | wc -l) $(readlink "${S}/.snapshots/${P}/boot/vmlinuz-generic")"
 _system; mkdir "${S}/.snapshots/2001-01-01_000000-upgrade"; export ZLE_MENU=1; _snap --yes delete 2001-01-01_000000-upgrade; unset ZLE_MENU
 assert_eq "pełny dysk, menu się nie zapisze: migawka i tak znika, bo to zwalnia miejsce" "1 " "${KOD} $(_migawki)"
-assert_eq "…a menu jest próbowane jeszcze raz po usunięciu" "menu bez|btrfs delete|menu" "$(sed 's/^\(btrfs delete\|menu bez\).*/\1/' "${S}.log" | paste -sd'|' -)"
+assert_eq "…a menu jest próbowane jeszcze raz, gdy btrfs odda miejsce" "menu bez|btrfs delete|btrfs sync|menu" "$(sed 's/^\(btrfs [a-z]*\|menu bez\).*/\1/' "${S}.log" | paste -sd'|' -)"
 _system; mkdir "${S}/.snapshots/2001-01-01_000000-upgrade"; echo "/@snapshots/2001-01-01_000000-upgrade" > "${S}.root"
 _snap --yes delete 2001-01-01_000000-upgrade
 assert_eq "uruchomionej migawki nie da się usunąć" "1 upgrade" "${KOD} $(_migawki)"
+mkdir "${S}/.snapshots/2001-01-02_000000-upgrade"; : > "${S}.log"; _snap --yes delete 2001-01-02_000000-upgrade
+assert_eq "…a inną tak, bo na pełnym dysku tylko to pozwala się cofnąć; menu działającej migawki bez zmian" "0 upgrade 0" "${KOD} $(_migawki) $(_ile '^menu')"
 echo /@ > "${S}.root"
 _snap --yes delete ../boot
 assert_eq "nazwa ze ścieżką: odmowa" "1 tak" "${KOD} $([[ -d "${S}/boot" ]] && echo tak)"
@@ -390,6 +435,11 @@ _dysk; _snap rollback "${M}"
 assert_eq "bez --yes pusta odpowiedź znaczy nie" "1 upgrade" "${KOD} $(_kopie)"
 _dysk; echo "/@snapshots/${M}" > "${S}.root"; _snap --yes rollback
 assert_eq "bez nazwy: migawka, z której działa system" "0 vmlinuz-7.2.11" "${KOD} $(_wersja "${S}.dysk/@")"
+B=$(command ls "${S}.dysk/@snapshots" | grep before); echo "/@snapshots/${B}" > "${S}.root"
+_snap --yes rollback
+assert_eq "drugi raz bez nazwy przed restartem: nie odwraca pierwszego" "1 vmlinuz-7.2.11" "${KOD} $(_wersja "${S}.dysk/@")"
+_snap --yes rollback "${B}"
+assert_eq "…odwraca dopiero z nazwą" "0 vmlinuz-7.3.11" "${KOD} $(_wersja "${S}.dysk/@")"
 _dysk; mkdir -p "${S}/var/lib/slackpkg-snapshot"; echo "${M} running" > "${S}/var/lib/slackpkg-snapshot/unfinished"; _snap --yes rollback
 assert_eq "bez nazwy: migawka przerwanej aktualizacji" "0 vmlinuz-7.2.11" "${KOD} $(_wersja "${S}.dysk/@")"
 _dysk; _snap --yes rollback

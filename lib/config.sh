@@ -215,6 +215,22 @@ _validate_subvolumes() {
     fi
 }
 
+# _unsnapshotable <layout> — the first mount point that has to go back together with
+# the system: kernel, programs, settings. /usr/local is the owner's.
+_unsnapshotable() {
+    local -a parts
+    local i
+    IFS=':' read -ra parts <<< "$1"
+    for (( i = 1; i < ${#parts[@]}; i += 2 )); do
+        case "${parts[i]}" in
+            /usr/local|/usr/local/*) ;;
+            /boot|/boot/*|/usr|/usr/*|/etc|/etc/*|/lib|/lib/*|/lib64|/lib64/*|/bin|/sbin)
+                echo "${parts[i]}"
+                return 0 ;;
+        esac
+    done
+}
+
 # validate_config — Check configuration consistency before installation
 # Prints error messages to stdout. Returns 0 if valid, 1 if errors found.
 #
@@ -299,6 +315,8 @@ validate_config() {
     if [[ "${ENABLE_SNAPSHOTS:-no}" == "yes" ]]; then
         if [[ "${FILESYSTEM:-}" != "btrfs" ]]; then
             errors+=("ENABLE_SNAPSHOTS=yes requires FILESYSTEM=btrfs (got '${FILESYSTEM:-unset}')")
+        elif problem=$(_unsnapshotable "${layout}"); [[ -n "${problem}" ]]; then
+            errors+=("ENABLE_SNAPSHOTS=yes, but ${problem} has a subvolume of its own - a snapshot of the system would not contain it")
         elif [[ ":${layout}:" != *":@snapshots:/.snapshots:"* ]]; then
             errors+=("ENABLE_SNAPSHOTS=yes requires @snapshots:/.snapshots in BTRFS_SUBVOLUMES")
         fi

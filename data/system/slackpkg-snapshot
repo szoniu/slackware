@@ -18,6 +18,8 @@ SNAPSHOTS="${R}/.snapshots"
 #   restoring   in a copy that rollback has not finished yet
 STATE_DIR="/var/lib/slackpkg-snapshot"
 MARKER="${R}${STATE_DIR}/unfinished"
+# Written by rollback, gone with the restart: the running system is the replaced one
+REPLACED="${R}/run/slackpkg-snapshot.replaced"
 PACKAGES="${R}/var/lib/pkgtools/packages"
 GRUB_CFG="${R}/boot/grub/grub.cfg"
 GRUB_HOOK="${R}/boot/grub/grub-install-slackware.sh"
@@ -148,7 +150,14 @@ drop_snapshots() {
         fi
     done
     if [[ ${#names[@]} -eq 0 ]]; then return "${rc}"; fi
-    if ! update_menu "${names[@]}"; then menu=0; warn "deleting without a new menu ($(free_mib) MiB free)"; fi
+    if [[ "$(_subvolume /)" != /@ ]]; then
+        # The menu that counts is the one of @, and rollback writes that one anyway
+        menu=2
+        warn "the GRUB menu still offers what is deleted now, until the next rollback or update-grub"
+    elif ! update_menu "${names[@]}"; then
+        menu=0
+        warn "deleting without a new menu ($(free_mib) MiB free)"
+    fi
     for name in "${names[@]}"; do
         if btrfs subvolume delete "${SNAPSHOTS}/${name}" >> "${LOG}" 2>&1; then
             say "Deleted snapshot ${name}"
@@ -158,9 +167,10 @@ drop_snapshots() {
         fi
     done
     if [[ ${menu} -eq 0 ]]; then
-        # Deleting only marks the space; it is free after the next commit
+        # The space is given back later, in the background
+        timeout 120 btrfs subvolume sync "${SNAPSHOTS}" >> "${LOG}" 2>&1
         sync
-        update_menu || rc=1
+        update_menu || { warn "the GRUB menu still offers what was deleted; run update-grub later"; rc=1; }
     fi
     return "${rc}"
 }
@@ -259,16 +269,20 @@ grub_is_current() {
 
 # missing_files <packages before> - files of the packages installed since then that
 # are not on the disk. installpkg hides the errors of tar, a full disk included; what
-# it leaves then is files cut short and an entry without a list of files.
-# Left out: device nodes, and what the scripts of packages move into place.
+# it leaves then is files cut short, usually to nothing, and an entry without a list of
+# files. An empty file is an error only where one makes no sense. Left out: device nodes, and what the scripts of packages move into place.
 missing_files() {
     local entry file files
-    comm -13 <(printf '%s\n' "$1") <(package_list) | while IFS= read -r entry; do
+    LC_ALL=C comm -13 <(printf '%s\n' "$1") <(package_list) | while IFS= read -r entry; do
         files=$(sed '1,/^FILE LIST:/d' "${PACKAGES}/${entry}")
         if [[ $(wc -l <<< "${files}") -lt 2 ]]; then printf 'anything of %s\n' "${entry}"; fi
         printf '%s\n' "${files}"
     done | grep -vE '^(\./|install/|dev/)|incoming/|\.new$|/$|\\' | LC_ALL=C sort -u | while IFS= read -r file; do
-        if [[ ! -e "${R}/${file}" && ! -L "${R}/${file}" ]]; then printf '%s\n' "${file}"; fi
+        if [[ ! -e "${R}/${file}" && ! -L "${R}/${file}" ]]; then
+            printf '%s\n' "${file}"
+        elif [[ "/${file}" =~ /s?bin/[^/]+$|\.so(\.[0-9.]+)?$|\.ko(\.[a-z0-9]+)?$ && -f "${R}/${file}" && ! -s "${R}/${file}" ]]; then
+            printf '%s (empty)\n' "${file}"
+        fi
     done | head -n 5 | paste -sd' ' -
 }
 
@@ -306,9 +320,10 @@ make_startable() {
 # Everything below runs without the lock (9>&-): scripts of packages restart
 # services, and those would keep it for as long as they live.
 
-# _slackpkg <arguments> - output on the terminal and in the log, status of slackpkg
+# _slackpkg <arguments> - output on the terminal and in the log, status of slackpkg.
+# -p: tee goes on for the log when nobody reads the output any more
 _slackpkg() {
-    slackpkg -postinst=off "$@" 2>&1 9>&- | tee -i -a "${LOG}" 9>&-
+    slackpkg -batch=on -default_answer=y -postinst=off "$@" 2>&1 9>&- | tee -i -p -a "${LOG}" 9>&-
     return "${PIPESTATUS[0]}"
 }
 
@@ -331,14 +346,15 @@ update_lists() {
 }
 
 # pending <slackpkg command> - what would it do? Installs nothing.
-# 0: there are packages (added to PENDING), 1: there are none, 2: no answer
+# 0: there are packages (in FOUND), 1: there are none, 2: no answer
 pending() {
     local out rc=0
+    FOUND=""
     out=$(slackpkg -batch=on -default_answer=n "$1" 2>&1 < /dev/null 9>&-) || rc=$?
     printf '%s\n' "${out}" >> "${LOG}"
     if [[ ${rc} -eq 20 ]]; then return 1; fi
     if [[ ${rc} -eq 0 && "${out}" == *"Do you wish to "* ]]; then
-        PENDING+=$(grep -E '^[^[:space:]]+\.t[a-z]z$' <<< "${out}")$'\n'
+        FOUND=$(grep -E '^[^[:space:]]+\.t[a-z]z$' <<< "${out}")
         return 0
     fi
     tail -n 15 <<< "${out}" >&2
@@ -346,26 +362,51 @@ pending() {
 }
 
 # find_pending - the same for all commands of an upgrade. 0: yes, 1: no, 2: no answer
+# Fills NEW (packages that are not installed) and UPGRADES.
 find_pending() {
     local command rc found=1
-    PENDING=""
+    NEW="" UPGRADES=""
     for command in install-new upgrade-all; do
         if [[ "${command}" == install-new && "${INSTALL_NEW}" != yes ]]; then continue; fi
         rc=0
         pending "${command}" || rc=$?
         if [[ ${rc} -eq 2 ]]; then return 2; fi
         if [[ ${rc} -eq 0 ]]; then found=0; fi
+        if [[ "${command}" == install-new ]]; then NEW="${FOUND}"; else UPGRADES="${FOUND}"; fi
     done
     return "${found}"
 }
 
+# ask_owner - the questions of slackpkg, asked here. It takes a lost connection for a
+# yes; here no answer is a no, and nothing has been touched yet. Refused new packages
+# are left out of this run: an answer is no error.
+ask_owner() {
+    local list count
+    if [[ ${YES} -eq 1 ]]; then return 0; fi
+    if [[ -n "${UPGRADES}" ]]; then
+        list="${UPGRADES}" count=$(wc -l <<< "${UPGRADES}")
+        printf '%s\n' "${list}" | sed 's/^/  /' | ${PAGER:-more}
+        confirm "Upgrade these ${count} packages?" || return 1
+    fi
+    if [[ -n "${NEW}" ]]; then
+        list="${NEW}" count=$(wc -l <<< "${NEW}")
+        printf '%s\n' "${list}" | sed 's/^/  /' | ${PAGER:-more}
+        if ! confirm "Install these ${count} packages, new in Slackware or never installed here?"; then
+            say "Not installing them. To stop the question: INSTALL_NEW=no in ${CONF}, or /etc/slackpkg/blacklist"
+            INSTALL_NEW=no NEW=""
+        fi
+    fi
+    [[ -n "${UPGRADES}${NEW}" ]]
+}
+
 free_mib() { df -Pk "${R:-/}" 2>/dev/null | awk 'NR == 2 { print int($4 / 1024) }'; }
 
-# needed_mib - space for the packages in PENDING: the downloads, and unpacked about
+# needed_mib - space for the packages to come: the downloads, and unpacked about
 # twice as much. The snapshot keeps the old files, so nothing gets free. Estimate.
 needed_mib() {
     if [[ ! -r "${R}/var/lib/slackpkg/PACKAGES.TXT" ]]; then echo 1024; return; fi
-    awk -v list="${PENDING}" '
+    awk -v list="${UPGRADES}
+${NEW}" '
         BEGIN { n = split(list, p, "\n"); for (i = 1; i <= n; i++) want[p[i]] = 1 }
         /^PACKAGE NAME:/ { take = ($3 in want) }
         take && /^PACKAGE SIZE \(compressed\):/ { kib += $4 }
@@ -374,16 +415,14 @@ needed_mib() {
 
 # run_slackpkg - 0: slackpkg reports no error, 1: it does, 2: it was cut off
 run_slackpkg() {
-    local -a answers=(-dialog=off)
     local rc command failed
-    if [[ ${YES} -eq 1 ]]; then answers=(-batch=on -default_answer=y); fi
     for _ in 1 2 3; do
         failed=0
         for command in install-new upgrade-all; do
             if [[ "${command}" == install-new && "${INSTALL_NEW}" != yes ]]; then continue; fi
             step "slackpkg ${command}"
             rc=0
-            _slackpkg "${answers[@]}" "${command}" || rc=$?
+            _slackpkg "${command}" || rc=$?
             # Not a step further: the next one would "repair" the package database
             # by offering to remove both versions of the package that was cut off
             if [[ ${INTERRUPTED} -eq 1 || -n "$(half_upgraded)" ]]; then return 2; fi
@@ -433,6 +472,11 @@ and then upgrade again. slackpkg alone may offer to remove both versions of a pa
         return 0
     fi
 
+    if [[ ${new} -eq 1 ]] && ! ask_owner; then
+        say "Nothing was changed."
+        return 0
+    fi
+
     kernel=$(kernel_of "${R}")
     before=$(package_list)
     NAME="${MARKED}"
@@ -453,9 +497,14 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
         else
             take_snapshot upgrade
         fi
-        mark running || die "${MARKER} cannot be written - nothing was changed"
-        # A lost connection must not stop it in the middle of a package
+        # A lost connection must not stop it in the middle of a package: neither the
+        # signal nor an output that nobody reads
         trap '' HUP
+        trap ':' PIPE
+        if ! mark running || [[ ${INTERRUPTED} -eq 1 ]]; then
+            if [[ ${reused} -eq 1 ]]; then mark errors; else unmark; drop_snapshots "${NAME}"; fi
+            die "interrupted, or ${MARKER} cannot be written - nothing was changed"
+        fi
         run_slackpkg || result=$?
         if [[ "${before}" == "$(package_list)" ]]; then
             if [[ ${reused} -eq 1 ]]; then
@@ -552,6 +601,9 @@ menu_of() {
 # go into the restored system, whose own may be of an older GRUB.
 rollback() {
     local name="${1:-}" top new inside
+    if [[ -z "${name}" && -s "${REPLACED}" ]]; then
+        die "that is done already, restart now. To undo it: slackpkg-snapshot rollback $(cat "${REPLACED}")"
+    fi
     if [[ -z "${name}" ]]; then name=$(booted_snapshot); fi
     if [[ -z "${name}" ]]; then read_marker; name="${MARKED}"; fi
     if [[ -z "${name}" ]]; then list; die "which one? slackpkg-snapshot rollback NAME"; fi
@@ -582,7 +634,8 @@ rollback() {
     if ! _prepare_restored "${top}" "${new}"; then
         if mountpoint -q "${WORK}/root"; then umount -R "${WORK}/root"; fi
         drop_incomplete
-        die "the snapshot could not be made ready to start (see ${LOG}; $(free_mib) MiB free) - nothing was changed"
+        die "the snapshot could not be made ready to start (see ${LOG}) - nothing was changed.
+$(free_mib) MiB are free. If that is the reason: slackpkg-snapshot list, slackpkg-snapshot delete NAME"
     fi
     sync -f "${top}"
     if ! mv --exchange --no-target-directory "${top}/@" "${top}/@snapshots/${new}" 2>> "${LOG}"; then
@@ -591,6 +644,7 @@ rollback() {
     fi
     rm -f "${top:?}/@${STATE_DIR}/restoring"
     sync -f "${top}"
+    printf '%s\n' "${new}" > "${REPLACED}"
     # It starts already; this only brings the list of snapshots up to date
     menu_of "@" || warn "the GRUB menu does not list all snapshots (see ${LOG}) - after the restart run: update-grub"
 
@@ -678,7 +732,8 @@ main() {
         # Ctrl+C ends slackpkg, with 0; this one has to stay and look what is left
         trap 'INTERRUPTED=1' INT
         # GRUB reads the menu of @. Of any other system it would not be the real one.
-        if [[ "${command}" != rollback && "$(_subvolume /)" != /@ ]]; then
+        # Deleting is allowed: on a full disk it is what makes a rollback possible.
+        if [[ "${command}" != rollback && "${command}" != delete && "$(_subvolume /)" != /@ ]]; then
             die "this is $(_subvolume /), not the installed system. To keep it: slackpkg-snapshot rollback. Otherwise restart first."
         fi
         if [[ "$(_subvolume /)" == /@ ]]; then rm -f "${R}${STATE_DIR}/restoring"; fi

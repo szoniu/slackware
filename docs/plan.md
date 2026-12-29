@@ -130,6 +130,12 @@ Pierwsza wyszła przy instalacji ze starszego drzewa, reszta w przeglądzie ultr
 | Zdjęcie znacznika bez zapisu na dysk | brak prądu tuż po „Done” każe cofać udaną aktualizację (wyszło w maszynie) | `test_snapshots` |
 | Kilka aktualizacji bez restartu | znika ostatnia migawka z jądrem, na którym maszyna wstaje | `test_snapshots` |
 | Na pełnym dysku nie da się zapisać menu, więc nie da się usunąć migawki | nie ma jak zwolnić miejsca | `test_snapshots` |
+| Zerwane połączenie przy pytaniu `slackpkg` znaczy dla niego „tak” | aktualizacja całego systemu bez zgody | `test_snapshots` |
+| Odmowa nowych pakietów liczona jako błąd | następne aktualizacje bez własnej migawki, droga powrotu coraz starsza | `test_snapshots` |
+| Drugie `rollback` przed restartem | odwraca pierwsze, wraca uszkodzony system | `test_snapshots` |
+| `comm` w języku powłoki na listach posortowanych w `C` | fałszywy alarm „system może nie wstać” | `test_snapshots` |
+| `/boot` albo `/usr` na osobnym subwolumenie razem z migawkami | migawka bez jądra albo programów | `test_validate` |
+| Demon kluczy `gpg` z gniazdem w `/run/user/0` | po wylogowaniu roota każdy pakiet czeka 20 s (wyszło w maszynie) | `test_configure` |
 | Układ btrfs z dwukropkiem na końcu przechodził walidację | instalacja staje po skasowaniu dysku | `test_validate` |
 
 ### Zasady na przyszłość z tej samej listy
@@ -272,4 +278,4 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 - **Znane ograniczenia:**
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
-  - Kontrola po aktualizacji sprawdza, czy pliki nowych pakietów są, a nie ich treść. Uszkodzony, ale obecny plik zostanie niezauważony.
+  - Kontrola po aktualizacji sprawdza, czy pliki nowych pakietów są, a nie ich treść. Uszkodzony, ale niepusty plik zostanie niezauważony.

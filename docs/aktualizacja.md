@@ -26,7 +26,11 @@ Do `/.snapshots` ma dostęp tylko root: stare migawki zawierają stare programy 
 2. Po zalogowaniu `slackpkg-snapshot rollback`. Bez nazwy bierze migawkę, z której system działa.
 3. Restart.
 
-Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zostają w niej i przechodzą dalej przy cofnięciu. Nowych migawek, kasowania i aktualizacji polecenie w niej odmawia, bo GRUB czyta menu z `@`; nie zainstaluje też z niej GRUB-a.
+Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zostają w niej i przechodzą dalej przy cofnięciu. Nowych migawek i aktualizacji polecenie w niej odmawia, bo GRUB czyta menu z `@`; nie zainstaluje też z niej GRUB-a. Kasować inne migawki można.
+
+**Pełny dysk:** cofnięcie musi zapisać nowe menu, więc potrzebuje miejsca. `slackpkg-snapshot list`, potem `slackpkg-snapshot delete NAZWA`, także z uruchomionej migawki.
+
+Po cofnięciu, a przed restartem, drugie `rollback` bez nazwy odmawia: odwróciłoby pierwsze.
 
 ## Dlaczego tak
 
@@ -37,8 +41,9 @@ Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zost
 - **Program GRUB-a na partycji EFI zostaje przy cofnięciu.** Jego moduły przechodzą do cofniętego systemu, bo tamten może mieć starsze.
 - **Przerwana aktualizacja nie jest ponawiana**, tylko cofana. `upgradepkg` zostawia czasem dwa wpisy jednego pakietu, a `slackpkg` proponuje wtedy usunąć oba; przerwa między pakietami nie zostawia w bazie śladu wcale. Dlatego przed pierwszym pakietem powstaje `/var/lib/slackpkg-snapshot/unfinished` ze stanem `running` i znika dopiero na końcu.
 - **Ponowienie po błędzie pobierania nie robi drugiej migawki**, żeby stan na wpół zaktualizowany nie wypchnął ostatniego dobrego.
-- **Zerwane połączenie SSH nie przerywa aktualizacji**, dobiega końca bez terminala. Ctrl+C przerywa.
-- **Sukces musi być wykazany.** `slackpkg` kończy się z 0 także wtedy, gdy serwer milczy, podpis listy jest zły, działa drugi `slackpkg` albo wciśnięto Ctrl+C, a `installpkg` ukrywa błędy `tar` przy pełnym dysku. Polecenie szuka więc zdania, które `slackpkg` wypisuje po udanym kroku, po aktualizacji pyta jeszcze raz, czy coś zostało, i sprawdza, czy pliki nowych pakietów są na dysku.
+- **Pytania zadaje samo polecenie, przed migawką.** `slackpkg` bierze brak odpowiedzi za zgodę, więc zerwane połączenie przy jego pytaniu ruszyłoby aktualizację. Tu brak odpowiedzi znaczy „nie”. O nowe pakiety pyta osobno, a odmowa nie jest błędem.
+- **Zerwane połączenie SSH nie przerywa aktualizacji, która już ruszyła:** dobiega końca bez terminala. Ctrl+C przerywa.
+- **Sukces musi być wykazany.** `slackpkg` kończy się z 0 także wtedy, gdy serwer milczy, podpis listy jest zły, działa drugi `slackpkg` albo wciśnięto Ctrl+C, a `installpkg` ukrywa błędy `tar` przy pełnym dysku. Polecenie szuka więc zdania, które `slackpkg` wypisuje po udanym kroku, po aktualizacji pyta jeszcze raz, czy coś zostało, i sprawdza, czy pliki nowych pakietów są na dysku, a programy i biblioteki nie są puste.
 - **Miejsce na dysku** sprawdza przed migawką: trzy razy tyle, ile zajmują pobierane pakiety, plus 1 GiB (szacunek własny). Migawka trzyma stare pliki, więc aktualizacja niczego nie zwalnia.
 
 ## Wymiana GRUB-a
