@@ -23,6 +23,9 @@
 #
 # VM_RTC='+1 hour' przesuwa zegar sprzętowy maszyny, jak po Windows, który trzyma w
 # nim czas lokalny. Bez tego jest dokładny i w UTC, więc błędów zegara nie widać.
+# Wyłącza też kvmclock: z nim jądro bierze czas wprost od gospodarza i zegara
+# sprzętowego nie używa. HPET jest wyłączony zawsze, bo zabiera przerwania zegarowi i
+# hwclock kończy się po 10 s błędem "select() ... timed out".
 #
 # Wszystko leży w $VM_DIR (dyski w plikach) i słucha tylko na 127.0.0.1. Sieć
 # gospodarza bez zmian: QEMU w trybie użytkownika. Partycjonowanie zawsze w
@@ -137,9 +140,11 @@ start() {   # live|disk <dysk> [GB]
     [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf VARS)" > "${disk}.vars.fd"
     chmod u+w "${disk}.vars.fd"
 
+    local procesor="host"
+    if [[ -n "${VM_RTC:-}" ]]; then procesor+=",kvmclock=off"; fi
     # shellcheck disable=SC2054  # przecinki należą do opcji QEMU
     local -a q=(
-        -name "${NAME}" -machine q35,accel=kvm -cpu host -smp "${CPUS}" -m "${GUEST_MEM}"
+        -name "${NAME}" -machine q35,accel=kvm,hpet=off -cpu "${procesor}" -smp "${CPUS}" -m "${GUEST_MEM}"
         -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf CODE)"
         -drive "if=pflash,format=raw,file=${VM_DIR}/${disk}.vars.fd"
         -drive "file=${VM_DIR}/${disk}.qcow2,if=none,id=d0,format=qcow2,discard=unmap"
