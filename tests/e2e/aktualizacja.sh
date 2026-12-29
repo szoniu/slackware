@@ -126,8 +126,13 @@ awaria() {
     od_nowa "$1"; przygotuj
     vm ssh 'nohup slackpkg-snapshot --yes > /root/akt.log 2>&1 < /dev/null &'
     local stare; stare=$(cat "${VM_DIR}/jadro-przed.txt")
-    for _ in $(seq 1 600); do if ! vm ssh "test -e /boot/vmlinuz-${stare}" 2>/dev/null; then break; fi; sleep 0.3; done
-    vm ssh 'sync -f /; ls /var/lib/pkgtools/packages | grep -c upgraded; ls /boot | paste -sd" " -'
+    # Liczy się odpowiedź, nie kod: aktualizacja openssh na chwilę zrywa połączenia
+    for _ in $(seq 1 900); do
+        if [[ "$(vm ssh "[ -e /boot/vmlinuz-${stare} ] || echo znikło" 2>/dev/null)" == znikło ]]; then break; fi
+        ! vm ssh 'pgrep -f "[s]lackpkg-snapshot --yes" >/dev/null || echo koniec' 2>/dev/null | grep koniec >/dev/null || die "aktualizacja skończyła się przed awarią"
+        sleep 0.2
+    done
+    vm ssh 'sync -f /; echo "w połowie: $(ls /var/lib/pkgtools/packages | grep upgraded | paste -sd" " -)"; ls /boot | paste -sd" " -'
     vm odetnij
     echo "== Start z migawki"; z_migawki "$1"
     ok "stare jądro" "${stare}" "$(vm ssh 'uname -r')"
