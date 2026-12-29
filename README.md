@@ -24,6 +24,19 @@ git clone https://github.com/szoniu/slackware.git && cd slackware
 - **cały dysk** od 40 GB; dual-bootu pierwsza wersja nie obsługuje,
 - internet. Wi-Fi da się ustawić w kreatorze. Brakujące na live ISO narzędzia (`curl`, `xz`, `gpg`) instalator po pytaniu doinstaluje sam.
 
+## Ile to trwa i zajmuje
+
+Pomiar z 29.12.2026: maszyna wirtualna, 4 rdzenie (Core Ultra 9 285H), 5 GB pamięci, dysk w pliku na NVMe, pakiety z serwera na tym samym komputerze, LUKS2 i btrfs z kompresją zstd.
+
+| | Pełny zestaw, 1917 pakietów |
+|---|---|
+| Instalacja od startu do końca | 13 min 26 s, z tego ok. 10 min rozpakowywanie pakietów |
+| Pobranie | 5,4 GB; tu ok. minuty, przez internet tyle, ile trwa pobranie 5,4 GB |
+| Zajęte po instalacji | 13 GB (25 GB przed kompresją) |
+| Pamięć po zalogowaniu do Plasmy | 1,4 GB |
+
+W trakcie instalacji pobrane pakiety leżą na tym samym dysku i znikają dopiero na końcu.
+
 ## Szyfrowanie dysku
 
 Zaszyfrowane jest wszystko poza partycją EFI, także `/boot`. Hasło podajesz raz, w GRUB-ie. Pomiary i przepis na wypadek, gdy GRUB nie otwiera dysku: [`docs/luks.md`](docs/luks.md).
@@ -41,6 +54,9 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 
 ## Po instalacji
 
+- Ekran logowania SDDM, sesja „Plasma (Wayland)”. Klawiatura jest ta sama co na konsoli, tło to gładki SteelBlue `#4682B4` jak w pierwszych wydaniach Slackware. Wszystko zmieniasz w Ustawieniach systemowych.
+- Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
+- Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
 - Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).
@@ -55,4 +71,4 @@ Kreator zapisuje ustawienia do pliku i wczytuje je na innej maszynie; przykład:
 - [Projekt](docs/projekt.md): decyzje, budowa, fakty ze źródłami, ryzyka.
 - [Plan](docs/plan.md): etapy, usterki wzorca i ich testy, handoff.
 - [`CLAUDE.md`](CLAUDE.md): budowa kodu i zasady.
-- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`.
+- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`, pulpit: `tests/e2e/pulpit.sh`.

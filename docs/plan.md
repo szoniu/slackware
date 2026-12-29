@@ -274,24 +274,31 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 | Plik wymiany na `@swap`, dozwolony razem z migawkami | zmierzone, że tylko wtedy się nie kłócą | `git revert` zmian w `lib/swap.sh` i przywrócenie zakazu w `validate_config` |
 | Moduły menu wbudowane w program GRUB-a i jego kopia w `EFI/BOOT` | brak prądu przy wymianie GRUB-a nie może zostawić komputera bez menu | `data/system/grub-install-slackware.sh`: usunąć `--modules` i `copy_to_spare` |
 | Przerwanej aktualizacji nie da się wznowić, tylko cofnąć | `slackpkg` proponuje wtedy usunięcie obu wersji pakietu | warunek na początku `upgrade` w `slackpkg-snapshot` |
+| Kolor `#4682B4` także na ekranie logowania i blokadzie (#9 zostawiało SDDM do decyzji) | jeden wygląd od włączenia do pulpitu, bez obrazu Breeze w środku | `lib/desktop.sh`, `_desktop_color`: usunąć wiersze `theme.conf.user` i `kscreenlockerrc` |
+| Okna administratora przyjmują hasło użytkownika z `wheel` | `sudo` już mu to daje; dwa hasła do tego samego mylą | usunąć `_desktop_admin` z `desktop_install` |
+| Pierwsza sesja to Plasma na Waylandzie | tak mówi plan, a SDDM sam wybiera X11 | usunąć zapis `state.conf` w `_desktop_login` |
+| Instalator ustawia tylko wartości systemowe, a rice i kompozytory z konfiguracją zostają wizardowi z dotfiles | nic nie powstaje dwa razy; podział w [`pulpit.md`](pulpit.md) | zmiana zakresu, nie kodu |
+| Avahi i KDE Connect zostają włączone, jak w dystrybucji | bez nich nie działa wykrywanie drukarek i telefonu; opisane, jak wyłączyć | `SERVICES_OFF` w `lib/services.sh` |
 | Klawiatura w GRUB-ie zostaje US. Kreator ostrzega przy haśle i przyjmuje tylko ASCII | układ `pl` daje te same znaki co `us`, więc własny układ w GRUB-ie nic by nie zmienił dla polskiego użytkownika | osobna zmiana: `grub-mklayout` i moduł `keylayouts` |
 
 ## Handoff
 
-- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) 29.12.2026.
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #5 to etap 4, #8 to etap 7.
-- **Drzewa pakietów:** na `nuc` w `~/vm/slackware` pełna kopia `-current` z 28.12.2026 (5,5 GB). Na drugiej maszynie (Void) w `~/vm/slackware` tylko pakiety krótkiej listy w dwóch stanach, z 19.10 i 28.12.2026. Etap 4 potrzebuje pełnej kopii tam, gdzie będzie szedł.
-- **Zadania poza etapami:** #10 (wczesny Enter w oknach, osobny PR), #11 (montowania przez `/dev/disk/by-*`), #9 (tło).
-- **Następna sesja zaczyna od:** etapu 4 (#5). Po pełnym zestawie powtórzyć `aktualizacja.sh calosc`: `install-new` jest tam włączone, a na krótkiej liście nie.
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026.
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #6 to etap 5, #8 to etap 7.
+- **Kolejność scalania:** PR 5 (#10), PR 6 (etap 3), potem etap 4, którego podstawą jest gałąź etapu 3 z dołączonym #10.
+- **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
+- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #9 (kolor: zostaje dla mango i niri).
+- **Następna sesja zaczyna od:** etapu 5 (#6, mango). Funkcja `mango_build` w `lib/` sama odblokowuje bramkę i zaznacza mango w kreatorze. Kolor jest w `DESKTOP_COLOR`, układ klawiatury daje `_xkb_for_keymap`, sesje w SDDM sprawdza `pulpit.sh`. Wizard z dotfiles buduje już mango, niri i Hyprlanda ze źródeł na Slackware (`lib/zrodla.lista`): stamtąd wersje, sumy i pułapki, a skrypty budowania tutaj własne.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
-  - `lib/luks.sh`: plik dla dracuta nazywa się `zz-luks.conf`, żeby był ostatni. Dotyczy każdej dystrybucji z dracutem.
-  - `lib/swap.sh`, `lib/disk.sh`, `lib/resume.sh`: plik wymiany na `@swap`, gdy root jest na subwolumenie.
-  - `lib/config.sh`: układ btrfs z dwukropkiem na końcu jest odrzucany.
-  - `lib/bootloader.sh`: `grub-install` przez skrypt, który zostaje w systemie, z wbudowanymi modułami i kopią w `EFI/BOOT/BOOTX64.EFI`.
-  - `lib/utils.sh`: `install_system_file` dla programów z `data/system`.
-  - `tests/e2e/vm.sh`: tryb Dockera i odcięcie zasilania (`odetnij`).
-- **Niesprawdzone:** start na prawdziwym sprzęcie; `slackpkg-snapshot` na pełnym zestawie i z prawdziwego serwera; ext4 i xfs w kontenerze; inne live ISO niż Void (etap 7).
+  - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
+  - `lib/system.sh`, `system_finalize`: linia `initrd` w GRUB-ie może mieć kilka plików (mikrokod).
+  - `tui/summary.sh`: wybór bez kodu odsyła do ekranu wyboru, zanim padnie pytanie o skasowanie dysku.
+  - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
+  - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).
+  - Z etapu 3: `zz-luks.conf` dla dracuta, plik wymiany na `@swap`, odrzucanie układu btrfs z dwukropkiem na końcu, `grub-install` przez skrypt w systemie, `install_system_file`.
+- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; ext4 i xfs z pełnym zestawem; inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
+  - Monitor podłączony po pierwszym logowaniu dostaje obraz Breeze, nie kolor ([`pulpit.md`](pulpit.md)).
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
   - Kontrola po aktualizacji sprawdza, czy pliki nowych pakietów są, a nie ich treść. Uszkodzony, ale niepusty plik zostanie niezauważony.
