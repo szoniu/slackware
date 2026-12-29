@@ -48,6 +48,7 @@ source "${LIB_DIR}/system.sh"
 source "${LIB_DIR}/services.sh"
 source "${LIB_DIR}/swap.sh"
 source "${LIB_DIR}/luks.sh"
+source "${LIB_DIR}/desktop.sh"
 source "${LIB_DIR}/snapshots.sh"
 source "${LIB_DIR}/chroot.sh"
 source "${LIB_DIR}/hooks.sh"
@@ -252,6 +253,10 @@ fi
 # run_configuration_wizard — Launch all TUI screens
 run_configuration_wizard() {
     if [[ "${MODE}" != "configure" ]]; then assert_phases_implemented; fi
+    # Every window fails without one, which reads as "back", and the first screen
+    # came up again and again while the log filled the memory of the live medium
+    { : > /dev/tty; } 2>/dev/null || \
+        die "The wizard needs a terminal (with ssh: ssh -t). Without one: ./install.sh --install --config FILE --non-interactive"
     init_dialog
     luks_forget_passphrase
 
@@ -381,7 +386,7 @@ _do_chroot_phases() {
     run_inner_phase "swap"          swap_setup
     run_inner_phase "services"      services_enable
     run_inner_phase "desktop"       desktop_install
-    run_inner_phase "desktop_build" desktop_build
+    run_inner_phase "desktop_build" mango_build niri_build
     run_inner_phase "snapshots"     snapshots_setup
     run_inner_phase "finalize"      system_finalize
 

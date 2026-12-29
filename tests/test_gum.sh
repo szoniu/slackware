@@ -55,6 +55,7 @@ cat > "${T}/pick.sh" <<'PICK'
 #!/usr/bin/env bash
 for m in constants logging utils dialog; do source "${LIB_DIR}/${m}.sh"; done
 source "${TUI_DIR}/desktop_select.sh"
+mango_build() { :; }; niri_build() { :; }
 export DIALOG_CMD=gum
 rc=0
 "$@" > "${OUT}.txt" || rc=$?

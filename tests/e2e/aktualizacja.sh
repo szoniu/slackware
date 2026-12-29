@@ -24,8 +24,10 @@ szyfrowany() { grep -q '^LUKS_ENABLED=yes' "${VM_DIR}/konf.txt" 2>/dev/null; }
 stary() {
     local dysk="$1"; shift
     inst live "${dysk}"; inst czysc || true
-    inst konf MIRROR_URL=https://10.0.2.2:8443/starsze ENABLE_SNAPSHOTS=yes "$@"
-    inst start; inst czekaj 900
+    local drzewo=starsze czas=900
+    if [[ " $* " == *" PACKAGE_SET=full "* ]]; then drzewo=starsze-pelne; czas=3600; fi
+    inst konf MIRROR_URL="https://10.0.2.2:8443/${drzewo}" ENABLE_SNAPSHOTS=yes "$@"
+    inst start; inst czekaj "${czas}"
     inst zimny "${dysk}"; inst sprawdz || die "starszy system ma błędy"
     vm ssh sync; vm stop
     cp --reflink=auto "${VM_DIR}/${dysk}.qcow2" "${VM_DIR}/${dysk}-wzor.qcow2"
@@ -81,7 +83,7 @@ BRAKI='cd / && sed -s "1,/^FILE LIST:/d" var/lib/pkgtools/packages/* | grep -vE 
 
 # przygotuj — nowsze drzewo jako serwer slackpkg i spis plików
 przygotuj() {
-    vm ssh 'sed -i "s#/starsze/#/dobre/#" /etc/slackpkg/mirrors; update-ca-certificates >/dev/null 2>&1; grep ^http /etc/slackpkg/mirrors; sync'
+    vm ssh 'sed -i -E "s#/starsze(-pelne)?/#/dobre/#" /etc/slackpkg/mirrors; update-ca-certificates >/dev/null 2>&1; grep ^http /etc/slackpkg/mirrors; sync'
     vm ssh "${SPIS}" > "${VM_DIR}/spis-przed.txt"
     vm ssh "${BRAKI}" > "${VM_DIR}/braki-przed.txt"
     vm ssh 'uname -r' > "${VM_DIR}/jadro-przed.txt"

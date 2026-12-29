@@ -27,13 +27,23 @@ LOCALE='pl_PL.UTF-8'
 USERNAME='jan'
 ROOT_PASSWORD_HASH='$6$a$b'
 USER_PASSWORD_HASH='$6$c$d'
+ENABLE_MANGO='yes'
 CONF
-for mode in "" --install --resume "--install --force --non-interactive"; do
+# Bez terminala: tryby z kreatorem stają przed pierwszym oknem, a nie kręcą się w kółko
+for mode in "" --resume; do
+    rc=0
+    # shellcheck disable=SC2086
+    out=$(PATH="${T}/bezdyskow:${PATH}" _run ${mode}) || rc=$?
+    assert_eq "tryb '${mode:-pełny}' bez terminala: kod 1" "1" "${rc}"
+    assert_contains "…z powodem i drogą bez niego" "needs a terminal" "${out}"
+    assert_not_contains "…bez żadnego okna" "wizard screen" "${out}"
+done
+for mode in --install "--install --force --non-interactive"; do
     rc=0
     # shellcheck disable=SC2086  # argumenty mają się rozdzielić
     out=$(PATH="${T}/bezdyskow:${PATH}" _run ${mode}) || rc=$?
     assert_eq "tryb '${mode:-pełny}': kod 1" "1" "${rc}"
-    assert_contains "…mówi, czego brakuje i w którym etapie" "desktop_install (desktop, stage 4)" "${out}"
+    assert_contains "…mówi, czego brakuje i w którym etapie" "mango_build (mango, stage 5)" "${out}"
     assert_not_contains "…nie zaczyna żadnej fazy" "Phase:" "${out}"
 done
 # Mały zestaw bez migawek ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
@@ -45,8 +55,26 @@ assert_not_contains "mały zestaw przechodzi przez bramkę" "NOT finished yet" "
 assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not exist" "${out}"
 assert_not_contains "…z LUKS też" "NOT finished yet" "$(_brama "LUKS_ENABLED='yes'")"
 assert_not_contains "…z migawkami też" "NOT finished yet" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
+assert_not_contains "…pełny zestaw z samą Plasmą też" "NOT finished yet" "$(_brama "PACKAGE_SET='full'" "ENABLE_MANGO='no'")"
+out=$(_brama "PACKAGE_SET='full'" "ENABLE_MANGO='no'" "ENABLE_NIRI='yes'")
+assert_contains "…a z niri nie" "niri_build (niri, stage 6)" "${out}"
+assert_not_contains "…i mówi tylko o tym, co wybrano" "mango" "${out}"
 cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
+
+# Kreator zaczyna, gdy nic nie jest jeszcze wybrane; wybór bez kodu zatrzymuje bramka po nim
+mkdir -p "${T}/kopia0"; cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data,hooks} "${T}/kopia0/"
+sed -i '$d; s|{ : > /dev/tty; }|{ :; }|' "${T}/kopia0/install.sh"
+cat >> "${T}/kopia0/install.sh" <<'KONIEC'
+init_dialog() { :; }; register_wizard_screens() { :; }; run_wizard() { ENABLE_NIRI=yes; }
+release_other_target() { echo DYSK; }; screen_progress() { echo DYSK; }
+main
+KONIEC
+I="${T}/kopia0/install.sh"; rc=0; out=$(_run) || rc=$?; I="${SCRIPT_DIR}/install.sh"
+cp "${T}/pelny.conf" "${T}/run.conf"    # kreator zapisuje swój wybór
+assert_eq "wybór bez kodu w kreatorze: kod 1" "1" "${rc}"
+assert_contains "…z nazwą brakującej części" "niri_build (niri, stage 6)" "${out}"
+assert_not_contains "…zanim cokolwiek ruszy dysk" "DYSK" "${out}"
 
 echo "=== Hasło LUKS tylko z klawiatury albo ze standardowego wejścia ==="
 out=$(_run --install --passphrase-stdin 2>&1 || true)
@@ -145,12 +173,12 @@ assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/od
 assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
 assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
-    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install desktop_build snapshots_setup system_finalize" \
+    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install mango_build snapshots_setup system_finalize" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
 rm -rf "${T}/kroki" "${T}/w-chroocie"
 sed -i "/ENABLE_SNAPSHOTS/d" "${T}/run.conf"; echo "PACKAGE_SET='minimal'" >> "${T}/run.conf"
 _run __chroot_phase >/dev/null
-assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|snapshots' "${T}/kroki")"
+assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|mango|snapshots' "${T}/kroki")"
 assert_true "…a ich fazy zaliczone" test -f "${T}/w-chroocie/desktop"
 cp "${T}/pelny.conf" "${T}/run.conf"
 I="${SCRIPT_DIR}/install.sh"

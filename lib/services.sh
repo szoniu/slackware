@@ -12,7 +12,7 @@
 source "${LIB_DIR}/protection.sh"
 
 readonly -a SERVICES_REQUIRED=(rc.syslog rc.messagebus rc.elogind rc.networkmanager)
-readonly -a SERVICES_OPTIONAL=(rc.acpid rc.crond rc.font)
+readonly -a SERVICES_OPTIONAL=(rc.acpid rc.bluetooth rc.crond rc.font)
 readonly -a SERVICES_OFF=(rc.sshd)
 
 # services_enable — Phase

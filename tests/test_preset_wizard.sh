@@ -171,9 +171,12 @@ assert_eq "wyłączone szyfrowanie zostaje wyłączone" "no" "${LUKS_ENABLED}"
 
 for v in "${WATCH[@]}"; do unset "${v}"; done
 _enter_all
-assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram, obie sesje" \
-    "btrfs ${BTRFS_DEFAULT_SUBVOLUMES} yes yes zram yes yes" \
+assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram, bez sesji, których instalator nie umie zbudować" \
+    "btrfs ${BTRFS_DEFAULT_SUBVOLUMES} yes yes zram no no" \
     "${FILESYSTEM} ${BTRFS_SUBVOLUMES} ${ENABLE_SNAPSHOTS} ${LUKS_ENABLED} ${SWAP_TYPE} ${ENABLE_MANGO} ${ENABLE_NIRI}"
+assert_eq "…a gdy umie, obie są zaznaczone" "yes yes" \
+    "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }; niri_build() { :; }
+        screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI}" )"
 USERNAME=jan ROOT_PASSWORD_HASH=x USER_PASSWORD_HASH=x TARGET_DISK=/dev/sda
 assert_eq "domyślne odpowiedzi dają konfigurację, którą walidacja przyjmuje" "" "$(validate_config || true)"
 

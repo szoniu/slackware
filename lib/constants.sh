@@ -117,7 +117,8 @@ readonly -a PLANNED_FUNCTIONS=(
     "resume_open_luks:2:luks"
     "snapshots_setup:3:snapshots"
     "desktop_install:4:desktop"
-    "desktop_build:5:desktop"
+    "mango_build:5:mango"
+    "niri_build:6:niri"
 )
 
 # What screen_user_config collects and a preset may lack. Read by

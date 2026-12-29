@@ -31,7 +31,7 @@ export MOUNTPOINT="${T}/mnt"
 load_libs() {
     local m
     local -a all=(constants logging utils resume dialog config hardware livetools disk pkg network
-                  initrd bootloader system services swap luks snapshots chroot hooks preset)
+                  initrd bootloader system services swap luks desktop snapshots chroot hooks preset)
     if [[ $# -gt 0 ]]; then all=("$@"); fi
     for m in "${all[@]}"; do source "${LIB_DIR}/${m}.sh"; done
 }
