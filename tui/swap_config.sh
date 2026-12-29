@@ -20,7 +20,7 @@ screen_swap_config() {
 
     local -a items=("zram" "compressed swap in RAM (recommended)" "${on_zram}")
     if [[ ${allow_partition} -eq 1 ]]; then
-        items+=("partition" "separate partition, needed for hibernation" "${on_partition}")
+        items+=("partition" "separate partition" "${on_partition}")
     fi
     items+=("file" "file on the root filesystem" "${on_file}")
     items+=("none" "not recommended for low-RAM systems" "${on_none}")

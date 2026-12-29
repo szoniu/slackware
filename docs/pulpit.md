@@ -50,6 +50,7 @@ Zapory instalator nie zakłada, a `sshd` jest wyłączony. Odpowiadają (`ntpd` 
 
 ## Znane ograniczenia
 
+- **Hibernacja jest wyłączona** (`/etc/elogind/sleep.conf.d/10-no-hibernation.conf`), uśpienie do pamięci zostaje. Instalator nie ustawia `resume=`, więc komputer po hibernacji startowałby od zera, bez niezapisanej pracy, a Plasma potrafi ją wybrać sama przy pustej baterii.
 - Monitor podłączony po pierwszym logowaniu dostaje domyślny obraz Breeze, a nie kolor. Plasma nie ma na to ustawienia systemowego bez podmiany całego motywu.
 - Mapa konsoli bez dokładnego odpowiednika (na przykład `cz-lat2`, `fr-afnor`) dostaje najbliższy układ, a podsumowanie instalacji to mówi.
 - Mapa bez żadnego odpowiednika (na przykład `neo`, `dvorak-de`) zostawia układ US, też ze wzmianką.
