@@ -66,7 +66,7 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
 - Programy zbudowane poza dystrybucją (SlackBuildy, własne pakiety) mogą po aktualizacji stracić bibliotekę. `slackpkg-snapshot` wypisuje na końcu, które trzeba zbudować od nowa.
 - Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).
-- Bez migawek: `slackpkg update`, potem `slackpkg install-new` i `slackpkg upgrade-all`. Gdy `upgrade-all` skończy na „slackpkg was upgraded - you will need to start the upgrade process again”, wymienił dopiero sam siebie: uruchom je jeszcze raz. Serwer i klucz są już ustawione.
+- Bez migawek: `slackpkg update`, potem `slackpkg install-new` i `slackpkg upgrade-all`. Gdy `upgrade-all` skończy na „slackpkg was upgraded - you will need to start the upgrade process again”, wymienił dopiero sam siebie: uruchom je jeszcze raz. Na pytanie o pliki `.new` odpowiedz K (zostaw stare): w starych są ustawienia instalatora, między innymi logowanie graficzne i konsola. Serwer i klucz są już ustawione.
 
 ## Preset
 
