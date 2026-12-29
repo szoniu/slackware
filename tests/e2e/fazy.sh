@@ -112,8 +112,9 @@ lancuch() {
         gotowe_live
         teraz=$(uuid_roota)
         if [[ -n "${uuid}" && "${teraz}" != "${uuid}" ]]; then die "${faza} (${moment}): dysk sformatowany od nowa (${uuid} -> ${teraz:-nic})"; fi
-        # Dopiero to, co przeżyło fazę disks, jest instalacją, której nie wolno już ruszyć
-        case "${faza}" in preflight) ;; disks) [[ "${moment}" != po ]] || uuid="${teraz}" ;; *) uuid="${teraz}" ;; esac
+        # Instalacją, której nie wolno już ruszyć, dysk jest od zapisania punktu disks:
+        # przedtem konfiguracja mogła jeszcze nie dotrzeć na dysk i --resume zaczyna od nowa
+        case "${faza}" in preflight|disks) ;; *) uuid="${teraz}" ;; esac
         pakietow=$(vm ssh 'bash /root/slackware/tests/e2e/w-gosciu.sh postep 2>/dev/null | tail -1' || true)
         printf '  %-14s %-5s %-9s dysk %s, w dzienniku %s pakietów\n' "${faza}" "${moment}" "${jak}" "${teraz:-pusty}" "${pakietow:-0}"
     done

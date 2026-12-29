@@ -48,14 +48,20 @@ sddm() {
         xkbcomp -xkb "$DISPLAY" - 2>/dev/null | sed -n "s/^xkb_symbols \"pc+\([a-z]*\).*/\1/p"')"
 }
 
+# panel_widac — pasek na dole ma inny kolor niż pulpit nad nim
+panel_widac() { local k; k=$(vm ekran kolor 960,1050 960,900) && [[ "${k% *}" != "${k#* }" ]]; }
 zaloguj() {
     vm ssh 'cat > /root/w-sesji.sh && chmod 700 /root/w-sesji.sh' < "${HERE}/w-sesji.sh"
     vm qmp type "${HASLO}"; sleep 1; vm qmp key ret
     czekaj_az 90 "plasmashell" dziala plasmashell
+    local od=${SECONDS}
     # Ekran powitalny KDE znika, gdy pulpit jest gotowy
     # Negacja w maszynie, nie tutaj: brak połączenia też jest „nieudany”
     czekaj_az 60 "koniec ekranu powitalnego" vm ssh '! pgrep -x ksplashqml >/dev/null'
-    sleep 6
+    # Procesy działają na długo przed tym, zanim cokolwiek widać. Pierwsze logowanie nowego
+    # konta na zajętym gospodarzu: panel po 27 s (29.12.2026), a zrzut po 6 s był pusty.
+    czekaj_az 120 "panel" panel_widac; echo "  panel widać po $(( SECONDS - od )) s od startu plasmashell"
+    sleep 3
     [[ $# -eq 0 ]] || vm shot "$1"
 }
 
