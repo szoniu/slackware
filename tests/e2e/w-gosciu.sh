@@ -54,7 +54,7 @@ uruchom() {
 }
 
 tajemnice() {
-    local zle=0 p k=/mnt/@/boot/luks-keyfile wzory=/root/.wzory haslo
+    local zle=0 p r=/mnt k wzory=/root/.wzory haslo
     # Także w postaci, w jakiej hasło zapisałby config_save (@Q) i try (%q)
     haslo=$(cat "${HASLO}")
     ( umask 077; { printf '%s\n' "${haslo}"; p="${haslo@Q}"; printf '%s\n' "${p:1:-1}"; printf '%q\n' "${haslo}"; } | sort -u > "${wzory}" )
@@ -65,7 +65,10 @@ tajemnice() {
     p=$(grep -rlaF --exclude-dir=overlayfs -f "${wzory}" /tmp /var/tmp /var/log /run /root/wynik.log 2>/dev/null)
     if [[ -n "${p}" ]]; then _zle "hasło na live ISO: ${p}"; fi
     cel ro
-    p=$(grep -rlaF -f "${wzory}" /mnt/@/{etc,var,root,tmp,boot,home} /mnt/@var-log /mnt/@home 2>/dev/null)
+    if [[ -d /mnt/@ ]]; then r=/mnt/@; fi    # btrfs od samej góry; ext4 i xfs nie mają @
+    k="${r}/boot/luks-keyfile"
+    if [[ ! -s "${r}/etc/shadow" ]]; then _zle "nie widzę zainstalowanego systemu w ${r}"; fi
+    p=$(grep -rlaF -f "${wzory}" "${r}"/{etc,var,root,tmp,boot,home} /mnt/@var-log /mnt/@home 2>/dev/null)
     if [[ -n "${p}" ]]; then _zle "hasło w zainstalowanym systemie: ${p}"; fi
     if [[ ! -s "${k}" ]]; then _zle "brak klucza"; fi
     # Subwolumeny btrfs to dla find osobne urządzenia, więc /mnt bez -xdev. Sam klucz ma
