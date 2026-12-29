@@ -114,7 +114,7 @@ esac; done
 exit "${kod}"
 ATRAPA
 # Co zostanie po odcięciu zasilania: stan znacznika przy ostatnim zapisie na dysk
-_atrapa sync <<< 'if [[ -n "${CTRLC_PRZY_ZNACZNIKU:-}" && "$*" == *unfinished ]]; then kill -INT 0; exit "${CTRLC_PRZY_ZNACZNIKU}"; fi
+_atrapa sync <<< 'if [[ -n "${CTRLC_PRZY_ZNACZNIKU:-}" && "$*" == *unfinished ]]; then trap : INT; kill -INT 0; exit "${CTRLC_PRZY_ZNACZNIKU}"; fi
 if [[ -e "${S}/var/lib/slackpkg-snapshot/unfinished" ]]; then echo jest; else echo nie; fi > "${S}.na-dysku"'
 export S
 
