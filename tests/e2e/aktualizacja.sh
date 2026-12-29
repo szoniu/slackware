@@ -3,7 +3,8 @@
 #
 # Przedtem: vm.sh setup, vm.sh starsze i nowsze drzewo (vm.sh drzewo).
 #   aktualizacja.sh stary <dysk> [ZMIENNA=w...]   instalacja ze starszego drzewa, zimny start i kontrola
-#   aktualizacja.sh calosc <dysk>     aktualizacja, zimny start, start z migawki, cofnięcie, zimny start, kontrola
+#   aktualizacja.sh calosc <dysk>     aktualizacja, zimny start, start z migawki, cofnięcie, zimny start, kontrola;
+#                                     na pełnym zestawie (stary <dysk> PACKAGE_SET=full, VM_GPU=3d) także Plasma
 #   aktualizacja.sh awaria <dysk>     odcięcie zasilania, gdy znikło stare jądro; start z migawki i cofnięcie
 #   aktualizacja.sh przerwanie <dysk> Ctrl+C w trakcie: polecenie mówi, dokąd wrócić, i cofnięcie wraca
 #   aktualizacja.sh rozlaczenie <dysk> zerwane SSH w trakcie: aktualizacja dobiega końca
@@ -19,6 +20,13 @@ vm()   { bash "${HERE}/vm.sh" "$@"; }
 inst() { bash "${HERE}/instalacja.sh" "$@"; }
 die()  { echo "aktualizacja.sh: $*" >&2; exit 1; }
 ok()   { if [[ "$2" == "$3" ]]; then echo "  OK   $1: $3"; else echo "  ŹLE  $1: oczekiwano '$2', jest '$3'"; exit 1; fi; }
+pelny()      { grep -q '^PACKAGE_SET=full' "${VM_DIR}/konf.txt" 2>/dev/null; }
+# plasma — czy po tym starcie da się zalogować do pulpitu
+plasma() {
+    if ! pelny; then return 0; fi
+    bash "${HERE}/pulpit.sh" sddm; bash "${HERE}/pulpit.sh" zaloguj "${VM_DIR}/plasma-$1.png"
+    ok "Plasma: $1" "SESJA OK" "$(bash "${HERE}/pulpit.sh" sesja | tee "${VM_DIR}/plasma-$1.txt" | tail -1)"
+}
 szyfrowany() { grep -q '^LUKS_ENABLED=yes' "${VM_DIR}/konf.txt" 2>/dev/null; }
 
 stary() {
@@ -117,14 +125,17 @@ calosc() {
     ok "nowe jądro działa i jest jedyne" "$(vm ssh 'cd /boot; ls vmlinuz-[0-9]* | sed s/vmlinuz-//')" "$(vm ssh 'uname -r')"
     [[ "$(vm ssh 'uname -r')" != "$(cat "${VM_DIR}/jadro-przed.txt")" ]] || die "jądro się nie zmieniło"
     inst sprawdz | grep -E 'ŹLE|WSZYSTKO|BŁĘDY'
+    plasma po-aktualizacji
     echo "== Start z migawki"; z_migawki "${dysk}" "${zrzut}"
     ok "root to migawka" "/@snapshots" "$(vm ssh 'findmnt -nro FSROOT / | cut -d/ -f1-2')"
     ok "stare jądro" "$(cat "${VM_DIR}/jadro-przed.txt")" "$(vm ssh 'uname -r')"
     ok "root do zapisu, reszta zamontowana" "rw /home /var/log /.snapshots /boot/efi" "$(vm ssh 'findmnt -nro OPTIONS / | cut -d, -f1; for m in /home /var/log /.snapshots /boot/efi; do findmnt -nro TARGET $m; done' | paste -sd' ' -)"
     ok "jan nie zajrzy do migawek" "nie" "$(vm ssh 'su jan -c "ls /.snapshots" >/dev/null 2>&1 && echo tak || echo nie')"
     ok "aktualizacja z migawki: odmowa" "1" "$(vm ssh 'slackpkg-snapshot --yes >/dev/null 2>&1; echo $?')"
+    plasma z-migawki
     echo "== Cofnięcie"; cofnij
     echo "== Zimny start po cofnięciu"; zimny "${dysk}"; kontrola
+    plasma po-cofnieciu
     echo "== I jeszcze raz do przodu"; aktualizuj 12; zimny "${dysk}"
     [[ "$(vm ssh 'uname -r')" != "$(cat "${VM_DIR}/jadro-przed.txt")" ]] || die "druga aktualizacja nie zmieniła jądra"
     vm ssh 'slackpkg-snapshot list'
@@ -222,5 +233,5 @@ zapas() {
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
     stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|calosc|awaria|przerwanie|rozlaczenie|initrd|zapas) "${cmd}" "$@" ;;
-    *) sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
