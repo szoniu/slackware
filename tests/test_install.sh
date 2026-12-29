@@ -111,6 +111,10 @@ assert_eq "kod 1" "1" "${rc}"
 assert_contains "okna gotowe przed szukaniem" "okna: [atrapa]" "${out}"
 assert_contains "nieotwarte kontenery: stop z ich nazwami, bez nowej instalacji" "were not unlocked: /dev/x2 /dev/y3" "${out}"
 
+sed -i 's|^try_resume_from_disk() .*|try_resume_from_disk() { RESUME_LOCKED=""; RESUME_UNREADABLE="/dev/x5"; return 3; }|' "${T}/kopia2/install.sh"
+rc=0; out=$(CHECKPOINT_DIR="${T}/cp3" LOG_FILE="${T}/r.log" bash "${T}/kopia2/install.sh" --resume 2>&1 < /dev/null) || rc=$?
+assert_contains "partycja, której nie dało się obejrzeć: stop z jej nazwą, bez nowej instalacji" "1 could not be examined, the interrupted installation may be on one of them: /dev/x5." "${rc} $(grep -o 'could not be examined.*' <<< "${out}")"
+
 # _odmowa <kod skanu> <czy ustawienia pasują: 0|1> — co zostaje na live ISO po --resume
 _odmowa() {
     { sed '/^try_resume_from_disk() /,$d' "${T}/kopia2/install.sh"; cat <<'KONIEC'

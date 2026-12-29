@@ -102,7 +102,7 @@ Od końcowej rundy (fbb2bd6) kod instalatora zmienił się w jednym miejscu: faz
 | Karta Wi-Fi i jej firmware | w maszynie działa tylko wirtualny nadajnik | instalacja po kablu albo telefonie USB; system bez sieci do czasu dogrania firmware |
 | Bateria, usypianie, wybudzanie, klapa | maszyna ich nie ma | praca do rozładowania, zawieszenie po wybudzeniu |
 | Prawdziwa karta graficzna, jasność, dwa monitory | sprawdzone tylko virtio z 3D, zwykły VGA i brak sterownika | w najgorszym razie logowanie tekstowe zamiast czarnego ekranu |
-| Wpis startowy w firmware | OVMF przyjmuje każdy; część laptopów gubi wpisy albo startuje tylko `EFI/BOOT` | kopia programu GRUB-a leży w `EFI/BOOT/BOOTX64.EFI` od instalacji, tam zagląda każdy firmware |
+| Wpis startowy w firmware | OVMF przyjmuje każdy; część laptopów gubi wpisy albo startuje tylko `EFI/BOOT` | kopia programu GRUB-a leży w `EFI/BOOT/BOOTX64.EFI` od instalacji, tam zagląda każdy firmware; gdy wpisu nie ma, wymiana GRUB-a odświeża także ją |
 | Dysk, który przy braku prądu gubi własną pamięć podręczną | dysk maszyny zapisuje wszystko, co dostał | niepełne pliki mimo `sync`; wykryje je `fazy.sh zgodnosc`, nie baza pakietów |
 | Bluetooth z prawdziwym urządzeniem, kamera, czytnik linii papilarnych | brak w maszynie | brak funkcji, system działa |
 | Klawisze funkcyjne i mikrofon | brak w maszynie | jak wyżej |
@@ -118,4 +118,4 @@ Z live ISO na tym komputerze, bez zapisu na dysk:
 5. **Pamięć:** `free -h`, a przy GRUB-ie próba z pendrive'a: mały kontener LUKS2 z Argon2id 256 MB, otwarcie z menu GRUB-a na tym firmware.
 6. **Zasilanie:** `cat /sys/power/state /sys/power/mem_sleep`, `upower -d`, czy klapa i przycisk zgłaszają zdarzenia (`acpi_listen`).
 7. **Zegar:** czy był tam Windows (`hwclock -r` a prawdziwa godzina).
-8. **Wi-Fi:** czy karta widzi sieć domową, w tym 5 i 6 GHz, i czy sieć wymaga WPA3. Kreator zna WPA2 i sieci otwarte.
+8. **Wi-Fi:** czy karta widzi sieć domową, w tym 5 i 6 GHz, i czy sieć wymaga WPA3. Kreator zna WPA2 i sieci otwarte. Sieć WPA2 z obowiązkową ochroną ramek (PMF) też się nie połączy.

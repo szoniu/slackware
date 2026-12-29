@@ -300,12 +300,13 @@ missing_live_tools() {
     local -a need=(
         sfdisk blkid lsblk mount umount mountpoint findmnt chroot
         mkfs.vfat curl xz gpg md5sum awk sed split find xargs
+        blockdev
         flock numfmt tput du unshare
     )   # the last line is what installpkg runs
     case "${FILESYSTEM:-btrfs}" in
         btrfs) need+=(mkfs.btrfs btrfs) ;;
         ext4)  need+=(mkfs.ext4) ;;
-        xfs)   need+=(mkfs.xfs) ;;
+        xfs)   need+=(mkfs.xfs fsfreeze) ;;
     esac
     if [[ "${SWAP_TYPE:-}" == "partition" ]]; then need+=(mkswap swapon); fi
     if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then need+=(cryptsetup); fi
@@ -409,6 +410,16 @@ on_terminal() {
     if { true >&4; } 2>/dev/null; then "$@" 2>&4; else "$@"; fi
 }
 
+# _keep_skipped_log — What did not work goes to the disk together with the checkpoint
+# Outside the chroot the record lies in /tmp of the live medium. After a power cut
+# --resume does not repeat the phase, and nobody would hear of it.
+_keep_skipped_log() {
+    local kept="${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
+    [[ -s "${SKIPPED_LOG}" && "${CHECKPOINT_DIR}" == "$(_target_checkpoint_dir)" && "${SKIPPED_LOG}" != "${kept}" ]] || return 0
+    mkdir -p "${kept%/*}" 2>/dev/null || true
+    if { cat "${SKIPPED_LOG}" >> "${kept}"; } 2>/dev/null; then : > "${SKIPPED_LOG}"; fi
+}
+
 # checkpoint_set — Mark a phase as completed
 # Optional 2nd arg is stored as the checkpoint file's content so a later
 # resume can tell *what* was done, not just *that* it was done (e.g. which
@@ -419,6 +430,7 @@ checkpoint_set() {
     mkdir -p "${CHECKPOINT_DIR}"
     # What the checkpoint stands for goes to the disk first. In void a checkpoint
     # survived a power cut and 1174 files of its phase were empty.
+    _keep_skipped_log
     sync -f "${CHECKPOINT_DIR}" 2>/dev/null || sync
     if [[ -n "${meta}" ]]; then
         printf '%s\n' "${meta}" > "${CHECKPOINT_DIR}/${name}"

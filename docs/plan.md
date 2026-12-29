@@ -206,6 +206,12 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Nazwa z polską literą przechodziła przy angielskim języku live ISO | konto albo host z nazwą, której reszta systemu nie przyjmie | `test_validate` | poprawione |
 | Pytanie o Wi-Fi przy wznowieniu, choć brakowało tylko serwera nazw; bez karty Wi-Fi okno za oknem | wznowienie po kablu zatrzymane na zbędnym pytaniu | `test_install` | poprawione |
 | `useradd` i `chpasswd` piszą `/etc/shadow` obok, jako `shadow.cioXXXXXX`, i zmieniają nazwę; prąd odcięty pomiędzy | w gotowym systemie zostaje na zawsze kopia z hashami haseł (czyta ją root i grupa `shadow`); wyszło w ostatnim łańcuchu `fazy.sh` | `test_system`, `fazy.sh` | tak samo zbudowane, niesprawdzone |
+| `--resume` pomijał po cichu partycję, której nie dało się zamontować do podglądu | „nic nie znaleziono” i kreator od nowa, choć przerwana instalacja jest na dysku; teraz staje i podaje nazwę | `test_resume`, `test_install` | niesprawdzone |
+| Lista zgubionych plików szła przez `<(…)`, a uwagi z faz przed chrootem leżały tylko w `/tmp` live ISO | błąd listowania wyglądał jak „nic nie zginęło”, a po odciętym prądzie nikt się o brakach nie dowiadywał | `test_pkg`, `test_checkpoint` | uwagi: prawdopodobnie |
+| Nieudana przebudowa initrd po aktualizacji zostawiała stary plik, a kontrola go przyjmowała; po aktualizacji na dwa razy nie budował się wcale | system startuje z mieszanki starych programów i nowych bibliotek, a polecenie melduje sukces | `test_snapshots` | nie dotyczy |
+| Firmware bez trwałych wpisów startuje z `EFI/BOOT`, a wymiana GRUB-a tej kopii nie ruszała | komputer na zawsze zostaje na GRUB-ie z dnia instalacji, także po poprawkach bezpieczeństwa | `test_snapshots`, `aktualizacja.sh bez_wpisu` | nie dotyczy |
+| Kontrola menu po aktualizacji patrzyła tylko na ostatni plik z linii `initrd` | brakujący mikrokod zatrzymuje GRUB-a, a kontrola mówi „w porządku” | `test_snapshots` | nie dotyczy |
+| `blockdev` i `fsfreeze` nie były wśród wymaganych narzędzi live ISO | bez nich `--resume` niczego nie widzi, a xfs po odciętym prądzie ginie z oczu | `test_livetools` | niesprawdzone |
 
 ### Zasady na przyszłość z tej samej listy
 

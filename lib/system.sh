@@ -310,8 +310,9 @@ _finish_account() {
     try "Creating ${home}" mkdir -p "${home}"
     try "Opening ${home}" chmod 700 "${home}"
     try "Filling ${home}" cp -a "${SYS_ROOT:-}/etc/skel/." "${home}/"
-    try "Giving ${home} to ${user}" chown -R "${uid}:${gid}" "${home}"
+    # The mode first: whoever finds the directory in his hands takes it for finished
     try "Setting the mode of ${home}" chmod "${mode}" "${home}"
+    try "Giving ${home} to ${user}" chown -R "${uid}:${gid}" "${home}"
 }
 
 # _drop_account_leftovers — What a power cut leaves behind useradd and chpasswd

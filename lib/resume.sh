@@ -16,6 +16,8 @@ RESUME_FOUND_FSTYPE=""
 RESUME_HAS_CONFIG=0
 # Encrypted partitions that nobody could look into
 RESUME_LOCKED=""
+# Partitions with a filesystem that could not be mounted for a look
+RESUME_UNREADABLE=""
 
 # _mount_installed_root — Mount the root of an installed system read-only
 #
@@ -34,7 +36,7 @@ _mount_installed_root() {
     else
         mount_untouched "${part}" "${fstype}" "${mp}" || return 1
     fi
-    [[ -d "${mp}${TARGET_STATE_DIR}" ]] || return 0
+    _has_checkpoints "${mp}" || return 0
     release_untouched "${mp}" || return 1
     mount -o "ro${subvol:+,subvol=${subvol}}" "${part}" "${mp}" 2>/dev/null
 }
@@ -59,6 +61,10 @@ with_installed_root() {
     mp=$(mktemp -d "${TMPDIR:-/tmp}/slackware-resume.XXXXXX") || return 1
     if ! _mount_installed_root "${part}" "${fstype}" "${mp}"; then
         rmdir "${mp}" 2>/dev/null || true
+        # What is on top of it (LVM, RAID, the live medium itself) is looked at by its own name
+        if ! compgen -G "${SYSFS_ROOT:-/sys}/class/block/$(basename "$(readlink -f "${part}")")/holders/*" >/dev/null; then
+            RESUME_UNREADABLE+="${RESUME_UNREADABLE:+ }${part}"
+        fi
         return 1
     fi
     "$@" "${mp}" || rc=$?
@@ -183,12 +189,13 @@ _resume_unlock() {
 
 # try_resume_from_disk — Scan all partitions for resume data (checkpoints + config)
 # Returns: 0 = config + checkpoints found, 1 = only checkpoints, 2 = nothing found,
-#          3 = nothing found, but some encrypted partitions stayed locked
+#          3 = nothing found, but some partitions stayed locked or could not be read
 try_resume_from_disk() {
     RESUME_FOUND_PARTITION=""
     RESUME_FOUND_FSTYPE=""
     RESUME_HAS_CONFIG=0
     RESUME_LOCKED=""
+    RESUME_UNREADABLE=""
 
     einfo "Scanning partitions for previous installation data..."
 
@@ -197,7 +204,7 @@ try_resume_from_disk() {
 
     if [[ -z "${RESUME_FOUND_PARTITION}" ]]; then
         ewarn "No previous installation data found on any partition"
-        if [[ -n "${RESUME_LOCKED}" ]]; then return 3; fi
+        if [[ -n "${RESUME_LOCKED}${RESUME_UNREADABLE}" ]]; then return 3; fi
         return 2
     fi
     if [[ ${RESUME_HAS_CONFIG} -eq 0 ]]; then

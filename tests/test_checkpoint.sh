@@ -92,6 +92,14 @@ assert_false "uwagi z porzuconej próby nie trafią do podsumowania nowej" test 
 assert_eq "dysk wyczyszczony" "brak" "$(_has "${TARGET}" users)"
 assert_false "kopia robocza też" checkpoint_reached users
 
+echo "=== Uwagi z faz przed chrootem przeżywają odcięcie prądu ==="
+_reset; SKIPPED_LOG="${T}/uwagi"; echo "czas zgubione pliki" > "${SKIPPED_LOG}"
+checkpoint_set "preflight" 2>/dev/null
+assert_false "zanim jest dysk: zostają na live ISO" test -e "${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
+CHECKPOINT_DIR="${TARGET}"; checkpoint_set "pkg_install" 2>/dev/null; checkpoint_set "chroot" 2>/dev/null
+assert_eq "z punktem kontrolnym są na dysku, raz" "czas zgubione pliki" "$(cat "${MOUNTPOINT}/var/log/slackware-installer-skipped.log")"
+assert_eq "…więc po wznowieniu trafią do podsumowania" "" "$(cat "${SKIPPED_LOG}")"
+
 echo "=== Dane trafiają na dysk przed punktem kontrolnym ==="
 # Punkt, który przeżył odcięcie zasilania bez swoich danych, każe pominąć fazę z pustymi plikami
 out=$( CHECKPOINT_DIR="${T}/sync"

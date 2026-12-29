@@ -111,6 +111,14 @@ out=$( DRY_RUN=0 TARGET_DISK="${T}/dev/sda" PROC_MOUNTS="${T}/mounts-uuid" PROC_
        umount() { echo "umount:${*: -1}"; }; swapoff() { echo "swapoff:${1##*/}"; }
        cleanup_target_disk 2>/dev/null | grep -E '^(umount|swapoff)' | paste -sd' ' - )
 assert_eq "zamontowane przez by-uuid i wymiana pod nazwą dm: zwolnione, cudzy dysk nie" "swapoff:dm-0 umount:/mnt/uuid" "${out}"
+# udev pisze spację w etykiecie jako \x20, a /proc każdy ukośnik jako \134
+mkdir -p "${T}/dev/by-label"; ln -s ../sda1 "${T}/dev/by-label/MOJ\\x20DYSK"
+out=$( DRY_RUN=0 TARGET_DISK="${T}/dev/sda" PROC_MOUNTS="${T}/mounts-label" PROC_SWAPS="${T}/brak"
+       printf '%s\n' "${T}/dev/by-label/MOJ\\134x20DYSK /mnt/etykieta ext4 rw 0 0" > "${PROC_MOUNTS}"
+       eval "$(declare -f cleanup_target_disk | sed "s#/dev/\\*#${T}/dev/*#")"
+       lsblk() { case "$*" in *TYPE*) echo "${T}/dev/sda disk" ;; *) printf '%s\n' "${T}/dev/sda" "${T}/dev/sda1" ;; esac; }
+       umount() { echo "umount:${*: -1}"; }; cleanup_target_disk 2>/dev/null | grep '^umount' )
+assert_eq "partycja zamontowana po etykiecie ze spacją" "umount:/mnt/etykieta" "${out}"
 
 echo "=== Jądro musi znać nową tablicę ==="
 # _sees <początek i rozmiar sda2 w sysfs> <rozmiar sektora>

@@ -73,7 +73,7 @@ echo "${TAR_OPTIONS:-po-nazwach}" >> "@T@/wlasciciele"
 killall --ns $$ /usr/bin/pulseaudio; pkill -x kscreenlocker_greet    # tak robią skrypty pakietów
 [[ ! -e "@T@/cichy-blad-${n}" ]] || exit 0
 echo "FILE LIST:" >> "${db}/${n}"
-xz -dc "${f}" | tar -xvf - -C "${root}" >> "${db}/${n}"
+xz -dc "${f}" | tar -xvf - -C "${root}" | sed 's|^\./\(.\)|\1|' >> "${db}/${n}"    # nazwy jak w pakietach dystrybucji
 [[ ! -e "@T@/zgub-${n}" ]] || printf 'usr/bin/zgubiony\netc/x.new\ndev/tty\nlib64/incoming/y\nvar/log/skrot/jest\n' >> "${db}/${n}"
 E
         sed -i "s|@T@|${T}|g" "${d}/sbin/installpkg"; chmod +x "${d}/sbin/installpkg"
@@ -291,9 +291,17 @@ echo "=== Plik, którego tar nie zapisał, a installpkg o tym milczy ==="
 _od_nowa; touch "${T}/zgub-grub-2-x86_64-1"; : > "${SKIPPED_LOG}"
 mkdir -p "${MOUNTPOINT}/var/log" "${MOUNTPOINT}/var/lib/skrot"; ln -s ../lib/skrot "${MOUNTPOINT}/var/log/skrot"; touch "${MOUNTPOINT}/var/lib/skrot/jest"
 assert_eq "instalacja idzie dalej" "0" "$(_fazy)"
-assert_eq "…ale podsumowanie wymienia dokładnie ten plik" "1 files of the packages did not get onto the disk, among them usr/bin/zgubiony (all of them are in the log)" "$(cut -f2 "${SKIPPED_LOG}")"
+assert_eq "…ale podsumowanie wymienia dokładnie ten plik" "1 files of the packages did not get onto the disk, among them usr/bin/zgubiony (all of them: /var/log/slackware-installer-lost-files.txt)" "$(cut -f2 "${SKIPPED_LOG}")"
+assert_eq "…a pełna lista jest na dysku" "usr/bin/zgubiony" "$(cat "${MOUNTPOINT}/var/log/slackware-installer-lost-files.txt")"
 _od_nowa; rm -f "${T}/zgub-grub-2-x86_64-1"; : > "${SKIPPED_LOG}"; _fazy >/dev/null
 assert_eq "komplet: bez uwag" "" "$(cut -f2 "${SKIPPED_LOG}")"
+# Pusta albo urwana lista nie znaczy „nic nie zginęło”
+_zgubione() { ( mkdir -p "$(_pkg_dir)"; eval "$1"; _pkg_lost_files >/dev/null 2>&1 && echo komplet || echo "nie wiadomo" ); }
+assert_eq "listy sprawdzone do końca" "komplet" "$(_zgubione '')"
+assert_eq "brak miejsca na sortowanie: nie wiadomo" "nie wiadomo" "$(_zgubione 'sort() { return 2; }')"
+assert_eq "baza pakietów bez plików: nie wiadomo" "nie wiadomo" "$(_zgubione 'awk() { :; }; MOUNTPOINT="${T}/bez-bazy"; mkdir -p "${MOUNTPOINT}/var/lib/pkgtools/packages" "$(_pkg_dir)"')"
+_od_nowa; : > "${SKIPPED_LOG}"; ( sort() { if [[ -d "${MOUNTPOINT}/usr" && "$*" == -u ]]; then return 2; fi; command sort "$@"; }; _fazy >/dev/null )
+assert_eq "…i podsumowanie to mówi" "It could not be checked whether all files of the packages got onto the disk" "$(cut -f2 "${SKIPPED_LOG}")"
 
 echo "=== installpkg kończy się zerem, choć nic nie rozpakował ==="
 _od_nowa; touch "${T}/cichy-blad-grub-2-x86_64-1"

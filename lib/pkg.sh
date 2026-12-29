@@ -578,17 +578,22 @@ _pkg_install_one() {
 # there whether the file was written or not. Left out is what the scripts of packages
 # move into place; with that, nothing is missing after a good installation of the full
 # set of 28.12.2026.
+#
+# Both lists go through files: an error behind <(...) is lost, and an empty first list
+# would say that nothing is missing (grep fails on one). On the target, the live medium may have little memory.
 _pkg_lost_files() {
-    local file
+    local file dir
+    dir=$(_pkg_dir)
     (
         cd "${MOUNTPOINT}" || exit 1
-        export LC_ALL=C
+        export LC_ALL=C TMPDIR="${dir}"
+        find var/lib/pkgtools/packages -type f -exec awk 'FNR == 1 { on = 0 } on { print } /^FILE LIST:/ { on = 1 }' {} + | \
+            grep -vE '^(\./|install/|dev/|var/lib/rpm/tmp/)|incoming/|\.new$|/$|\\' | sort -u > "${dir}/listed" || exit 1
+        find . -path ./dev -prune -o ! -type d -print | sed 's|^\./||' | sort -u > "${dir}/present" || exit 1
         # Most are found in one go, only the rest (behind links) one by one
-        comm -23 \
-            <(find var/lib/pkgtools/packages -type f -exec awk 'FNR == 1 { on = 0 } on { print } /^FILE LIST:/ { on = 1 }' {} + | \
-                grep -vE '^(\./|install/|dev/|var/lib/rpm/tmp/)|incoming/|\.new$|/$|\\' | sort -u) \
-            <(find . -path ./dev -prune -o ! -type d -print | sed 's|^\./||' | sort -u) | \
-            while IFS= read -r file; do if [[ ! -e "${file}" && ! -L "${file}" ]]; then printf '%s\n' "${file}"; fi; done
+        comm -23 "${dir}/listed" "${dir}/present" > "${dir}/lost" || exit 1
+        while IFS= read -r file; do if [[ ! -e "${file}" && ! -L "${file}" ]]; then printf '%s\n' "${file}"; fi; done < "${dir}/lost"
+        rm -f "${dir}/listed" "${dir}/present" "${dir}/lost"
     )
 }
 
@@ -664,10 +669,12 @@ pkg_install() {
     [[ ! -s "${dir}/pending" ]] || die "Not installed: $(cut -d' ' -f4 "${dir}/pending" | paste -sd' ' -)"
 
     local lost
-    lost=$(_pkg_lost_files) || lost="(could not be checked)"
-    if [[ -n "${lost}" ]]; then
+    if ! lost=$(_pkg_lost_files); then
+        record_problem "It could not be checked whether all files of the packages got onto the disk"
+    elif [[ -n "${lost}" ]]; then
         elog "Files that are not on the disk:"$'\n'"${lost}"
-        record_problem "$(wc -l <<< "${lost}") files of the packages did not get onto the disk, among them $(head -3 <<< "${lost}" | paste -sd' ' -) (all of them are in the log)"
+        printf '%s\n' "${lost}" > "${MOUNTPOINT}/var/log/slackware-installer-lost-files.txt" || true
+        record_problem "$(wc -l <<< "${lost}") files of the packages did not get onto the disk, among them $(head -3 <<< "${lost}" | paste -sd' ' -) (all of them: /var/log/slackware-installer-lost-files.txt)"
     fi
 
     try_must "Updating the library cache" chroot "${MOUNTPOINT}" /sbin/ldconfig

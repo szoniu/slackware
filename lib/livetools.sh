@@ -31,7 +31,7 @@ _live_package_for() {
         tput)                       pkg="ncurses" ;;
         find|xargs)                 pkg="findutils" ;;
         chroot|md5sum|split|numfmt|du) pkg="coreutils" ;;
-        sfdisk|blkid|lsblk|findmnt|flock|mount|umount|mountpoint|mkswap|swapon|unshare) pkg="util-linux" ;;
+        sfdisk|blkid|lsblk|findmnt|flock|mount|umount|mountpoint|mkswap|swapon|unshare|blockdev|fsfreeze) pkg="util-linux" ;;
         *) return 1 ;;
     esac
     case "$1:${pkg}" in
@@ -47,7 +47,7 @@ _live_package_for() {
         zypper:btrfs-progs)  pkg="btrfsprogs" ;;
         zypper:ncurses)      pkg="ncurses-utils" ;;
         apk:util-linux)      case "$2" in    # one small package per tool
-                                 mountpoint|mkswap|swapon|unshare) pkg="util-linux-misc" ;;
+                                 mountpoint|mkswap|swapon|unshare|blockdev|fsfreeze) pkg="util-linux-misc" ;;
                                  *) pkg="$2" ;;
                              esac ;;
     esac

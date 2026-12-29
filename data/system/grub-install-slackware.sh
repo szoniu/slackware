@@ -63,6 +63,12 @@ if [ -x "$settings" ]; then "$settings" || fail "cannot write the settings of GR
 
 if loader_is_proven; then copy_to_spare || fail "cannot save the present loader as $SPARE"; fi
 
+device=$(findmnt -nro SOURCE -M "$ESP" | tail -n 1)
+guid=$(blkid -s PARTUUID -o value "$device")
+# Installed before, and the entry is gone: this firmware forgets them
+forgotten=""
+if [ -s "$RECORD" ] && [ -n "$guid" ] && ! entry_exists "$guid"; then forgotten=yes; fi
+
 modules=""
 for m in $MODULES; do
     if [ -f "$R/usr/lib64/grub/x86_64-efi/$m.mod" ]; then modules="$modules $m"; fi
@@ -87,12 +93,16 @@ sync -f "$RECORD"
 # The very first one: nothing better to keep
 if [ ! -s "$SPARE" ]; then copy_to_spare || echo "WARNING: $SPARE could not be written" >&2; fi
 
-device=$(findmnt -nro SOURCE -M "$ESP" | tail -n 1)
-guid=$(blkid -s PARTUUID -o value "$device")
 if [ -n "$guid" ] && ! entry_exists "$guid"; then
     disk=$(lsblk -nrpo PKNAME "$device" | head -n 1)
     efibootmgr --create --disk "$disk" --part "${device##*[!0-9]}" \
         --label "$ID" --loader "\\EFI\\$ID\\grubx64.efi" >/dev/null || \
         echo "WARNING: no EFI boot entry for $device; the firmware has to use $SPARE" >&2
+fi
+# Without a lasting entry the firmware starts the spare, at every start. It would keep
+# the GRUB of the first day, so it gets the new one; the one before it stays beside it.
+if [ -n "$guid" ] && ! cmp -s "$LOADER" "$SPARE" && { [ -n "$forgotten" ] || ! entry_exists "$guid"; }; then
+    cp "$SPARE" "$SPARE.old" || rm -f "$SPARE.old"
+    copy_to_spare || { echo "$SPARE could not be replaced, the machine starts with the old GRUB" >&2; exit 1; }
 fi
 exit 0

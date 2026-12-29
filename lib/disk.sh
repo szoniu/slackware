@@ -492,6 +492,7 @@ cleanup_target_disk() {
     local kind
     while read -r dev kind; do
         [[ -z "${dev}" ]] && continue
+        printf -v dev '%b' "${dev}"
         if [[ "${kind}" == "file" ]]; then
             local source
             source=$(findmnt -nro SOURCE -T "${dev}" 2>/dev/null) || source=""
@@ -511,6 +512,7 @@ cleanup_target_disk() {
         if umount -l "${mnt}" 2>/dev/null; then einfo "Unmounted: ${mnt}"; fi
     done < <(while read -r dev mnt _; do
                  [[ "${dev}" == /dev/* ]] || continue
+                 printf -v dev '%b' "${dev}"    # /dev/disk/by-label/MY\134x20DISK
                  if grep -qxF -- "$(_real_devices <<< "${dev}")" <<< "${devices}"; then printf '%s\n' "${mnt}"; fi
              done < "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
 

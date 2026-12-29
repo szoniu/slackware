@@ -719,7 +719,10 @@ main() {
                     ;;
                 3)
                     # A new installation offered here would be a guess: the
-                    # interrupted one may well be behind the passphrase
+                    # interrupted one may well be behind the passphrase, or on what
+                    # could not be mounted
+                    [[ -z "${RESUME_UNREADABLE:-}" ]] || \
+                        die "These partitions could not be examined, the interrupted installation may be on one of them: ${RESUME_UNREADABLE}.${RESUME_LOCKED:+ Not unlocked: ${RESUME_LOCKED}.} Nothing was changed. Close whatever uses them and run --resume again, or ./install.sh to install from scratch."
                     command -v cryptsetup >/dev/null 2>&1 || \
                         die "Encrypted partitions were found (${RESUME_LOCKED}), but this live medium has no cryptsetup to open them. Nothing was changed. Install cryptsetup and run --resume again."
                     die "No interrupted installation on the unencrypted partitions, and these encrypted ones were not unlocked: ${RESUME_LOCKED}. Nothing was changed. Run --resume again with the passphrase, or ./install.sh to install from scratch."

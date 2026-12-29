@@ -12,9 +12,9 @@ install_staged_wifi_profile() {
 
     mkdir -p /etc/NetworkManager/system-connections
     if install -m 600 "${staged}" /etc/NetworkManager/system-connections/ 2>/dev/null; then
-        rm -f "${staged}"    # it holds the network key
         einfo "Wi-Fi profile installed for NetworkManager (first boot comes up online)"
     else
         ewarn "Could not install the staged Wi-Fi profile"
     fi
+    rm -f "${staged}"    # it holds the network key, also when it was of no use
 }

@@ -51,6 +51,8 @@ _konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 0 "${SYS_ROOT}/h
 assert_eq "urwany przed nadaniem praw: dostaje zwykłe, nie zostaje zamknięty" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
 _konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 755 "${SYS_ROOT}/home/jan"; echo "HOME_MODE 0700" > "${SYS_ROOT}/etc/login.defs"; stat() { echo "0 755"; }' >/dev/null
 assert_eq "…a oddany użytkownikowi jeszcze nie został: prawa z ustawień" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+# Drugie odcięcie tuż po oddaniu: katalog jest już jego, więc następny raz nic nie poprawi
+assert_eq "prawa są nadane, zanim katalog jest jego" "rwxr-xr-x" "$(_konto '' 'chown() { file_mode "${SYS_ROOT}/home/jan" > "${S}.prawa"; }' >/dev/null; cat "${T}/konto.slad.prawa")"
 _konto '' >/dev/null
 assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
 
@@ -58,6 +60,12 @@ assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/hom
 _konto '' 'touch "${SYS_ROOT}"/etc/{shadow.ciomTZntL,passwd.cioABCDEF,gshadow.lock,passwd.812,passwd,passwd-,shadow.new,shadow.cio}' >/dev/null
 assert_eq "resztki po przerwanym useradd i chpasswd znikają, inne pliki zostają" "passwd passwd- shadow.cio shadow.new skel" \
     "$(find "${T}/konto/etc" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | paste -sd' ' -)"
+
+echo "=== Profil Wi-Fi z live ISO nie zostaje w /tmp systemu ==="
+_profil() { ( WIFI_PROFILE_STAGE="${T}/wifi"; echo psk=x > "${T}/wifi"; mkdir() { :; }; install() { return "$1"; }; eval "install() { return $1; }"
+              install_staged_wifi_profile >/dev/null 2>&1; [[ -e "${T}/wifi" ]] && echo jest || echo "nie ma" ); }
+assert_eq "zainstalowany" "nie ma" "$(_profil 0)"
+assert_eq "…a gdy się nie udało, też nie" "nie ma" "$(_profil 1)"
 
 echo "=== sudo dla grupy wheel ==="
 _sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"

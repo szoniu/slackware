@@ -37,7 +37,7 @@ echo "menu${SLACKPKG_SNAPSHOT_SKIP:+ bez ${SLACKPKG_SNAPSHOT_SKIP}}" >> "${S}.lo
 v=$(readlink "${S}/boot/vmlinuz-generic")
 { if [[ -n "${OBCY_WPIS:-}" ]]; then printf "menuentry 'Windows' {\n\tchainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\n### BEGIN /etc/grub.d/10_linux ###\n"; fi
   if [[ -e "${S}/boot/${v}" ]]; then
-      printf "menuentry 'x' {\n\tlinux\t/@/boot/%s root=UUID=1 ro\n\tinitrd\t/@/boot/initrd-%s.img\n}\n" "${v}" "${v#vmlinuz-}"
+      printf "menuentry 'x' {\n\tlinux\t/@/boot/%s root=UUID=1 ro\n\tinitrd\t%s/@/boot/initrd-%s.img\n}\n" "${v}" "${MIKROKOD:-}" "${v#vmlinuz-}"
   fi
   GRUB_FS=btrfs GRUB_DEVICE_UUID=1 GRUB_DEVICE=/dev/x pkgdatadir="${S}.lib" sh "${S}/etc/grub.d/43_slackpkg-snapshot" 2>/dev/null; } > "$2"
 ATRAPA
@@ -204,6 +204,12 @@ assert_eq "własny wpis w menu przed systemem: aktualizacja przechodzi" "0 nie" 
 _system "jadro"; printf 'dane UUID=2 /root/dane.key luks\ncryptroot UUID=1 /boot/luks-keyfile luks\n' > "${S}/etc/crypttab"; _snap --yes
 assert_eq "drugi zaszyfrowany dysk w crypttab przed systemowym: jego klucza w initrd nie szuka" "0 nie" "${KOD} $(_znacznik)"
 
+_system "jadro"; INITRD_NIE_DO_NAPRAWY=1 _snap --yes
+assert_eq "nowy initrd się nie zbudował, a stary wygląda dobrze: to nie sukces" "1 tak" "${KOD} $(_znacznik)"
+assert_contains "…i to widać" "could not be built again, it is still the one from the middle of the upgrade" "${WY}"
+_system "jadro blad" "bash"; _snap --yes; pierwszy="${KOD} $(_ile geninitrd)"; _snap --yes
+assert_eq "aktualizacja na dwa razy: initrd powstaje jeszcze raz, gdy wszystko jest nowe" "1 1, 0 2" "${pierwszy}, ${KOD} $(_ile geninitrd)"
+
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
 assert_false "nic do zrobienia: bez wstrzymywania snu" test -e "${S}.czuwa"
@@ -269,6 +275,11 @@ _system "jadro bezmod"; _snap --yes
 assert_eq "jądro bez modułów: kod 1" "1 tak" "${KOD} $(_znacznik)"
 _system "jadro"; export ZLE_MENU=2; _snap --yes; unset ZLE_MENU
 assert_eq "po aktualizacji menu się nie udaje, stare wskazuje dawne jądro: kod 1" "1 tak" "${KOD} $(_znacznik)"
+assert_contains "…i to widać" "names a kernel or an initrd that is not there" "${WY}"
+_system "jadro"; export MIKROKOD="/@/boot/intel-ucode.cpio "; echo m > "${S}/boot/intel-ucode.cpio"; _snap --yes
+assert_eq "mikrokod przed initrd: w porządku" "0 nie" "${KOD} $(_znacznik)"
+_system "jadro"; _snap --yes; unset MIKROKOD
+assert_eq "…a gdy go nie ma, GRUB na nim stanie: kod 1" "1 tak" "${KOD} $(_znacznik)"
 assert_contains "…i to widać" "names a kernel or an initrd that is not there" "${WY}"
 _system "grub"; _snap --yes
 assert_eq "nowy GRUB, a skrypt pakietu go nie zainstalował: instaluje" "0 1" "${KOD} $(_ile grub-install)"
@@ -571,6 +582,7 @@ _hak() {
     if [[ -n "$1" ]]; then echo "$1" > "${S}/boot/efi/EFI/Slackware/grubx64.efi"; fi
     echo "$(echo "${ZAPISANY:-$1}" | sha256sum | cut -d' ' -f1) ${KIEDY:-dawny-start}" > "${S}/boot/grub/x86_64-efi/slackware-loader"
     if [[ -n "${2:-}" ]]; then echo "$2" > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; fi
+    if [[ -n "${BEZ_SLADU:-}" ]]; then rm "${S}/boot/grub/x86_64-efi/slackware-loader"; fi
     touch "${S}/usr/lib64/grub/x86_64-efi/btrfs.mod"
     printf 'Boot0001* Slackware\tHD(1,GPT,%s,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' "${WPIS:-aaaa-1}" > "${S}.efi"
     KOD=0; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1 || KOD=$?
@@ -582,6 +594,7 @@ assert_eq "program, z którego wstała ta maszyna, zostaje zapasem na czas wymia
 assert_contains "moduły menu są w samym programie, ale tylko te, które GRUB ma" "--modules=normal btrfs" "$(cat "${S}.log")"
 assert_eq "grub-install czyta to ustawienie tylko stąd" "1" "$(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 assert_eq "wpis EFI jest: bez nowego" "0" "$(_ile '^wpis')"
+assert_false "…i bez poprzedniego zapasu obok" test -e "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old"
 assert_eq "zapisane, co i w którym uruchomieniu zainstalowano" "$(echo nowy | sha256sum | cut -d' ' -f1) ten-start" "$(cat "${S}/boot/grub/x86_64-efi/slackware-loader")"
 export BEZ_WPISOW=1; _hak ""; unset BEZ_WPISOW
 assert_eq "firmware nie przyjmuje wpisów: GRUB jest na miejscu i w EFI/BOOT, skąd ruszy sam" "0 nowy" "${KOD} ${ZAPAS}"
@@ -599,5 +612,12 @@ ROOT=/@snapshots/x _hak stary
 assert_eq "z migawki GRUB-a się nie instaluje, bo szukałby w niej menu" "1 0" "${KOD} $(_ile target)"
 WPIS=bbbb-2 _hak stary
 assert_contains "wpis EFI na inną partycję: dodaje własny" "wpis --create --disk /dev/sda --part 1 --label Slackware --loader \\EFI\\Slackware\\grubx64.efi" "$(cat "${S}.log")"
+
+assert_eq "…a dopóki firmware go nie pokazuje, startuje z EFI/BOOT: tam też nowy, poprzedni obok" "0 nowy stary" "$(WPIS=bbbb-2 _hak stary dobry; echo "${KOD} ${ZAPAS} $(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old")")"
+_atrapa efibootmgr <<'ATRAPA'
+if [[ "$1" == --create ]]; then printf 'Boot0002* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' >> "${S}.efi"; else echo "BootCurrent: 0007"; cat "${S}.efi"; fi
+ATRAPA
+assert_eq "firmware, które wpis przyjmuje i gubi: tak samo" "0 nowy" "$(WPIS=bbbb-2 _hak stary dobry; echo "${KOD} ${ZAPAS}")"
+assert_eq "pierwsza instalacja, bez śladu poprzedniej: nowy wpis wystarcza" "0 dobry" "$(WPIS=bbbb-2 BEZ_SLADU=1 _hak "" dobry; echo "${KOD} ${ZAPAS}")"
 
 finish

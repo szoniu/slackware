@@ -12,6 +12,8 @@
 #   aktualizacja.sh zwykla <dysk>     bez migawek, trzema poleceniami slackpkg z README; dysk po "instalacja.sh calosc"
 #                                     ze starszego drzewa (MIRROR_URL=https://10.0.2.2:8443/starsze-pelne)
 #   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa
+#   aktualizacja.sh bez_wpisu <dysk>  firmware bez wpisów startowych i takie, które je gubi: nowy GRUB trafia
+#                                     do EFI/BOOT, skąd ta maszyna naprawdę startuje
 # oraz osobne kroki: przygotuj, aktualizuj, zimny, z_migawki, cofnij, kontrola (opis przy funkcjach)
 #
 # "stary" robi też kopię dysku (<dysk>-wzor.qcow2); pozostałe próby zaczynają od niej.
@@ -257,8 +259,27 @@ zapas() {
     ok "zapis o programie zgadza się z plikiem" "tak" "$(vm ssh '[ "$(cut -d" " -f1 /boot/grub/x86_64-efi/slackware-loader)" = "$(sha256sum < /boot/efi/EFI/Slackware/grubx64.efi | cut -d" " -f1)" ] && echo tak')"
 }
 
+bez_wpisu() {
+    od_nowa "$1"
+    local skad='efibootmgr -v | grep "^Boot$(efibootmgr | sed -n "s/^BootCurrent: //p")" | grep -ci "EFI.Slackware.grubx64"'
+    # Zapas różni się od programu jednym bajtem na końcu, jak po wymianie pakietu
+    local usun='for n in $(efibootmgr | sed -n "s/^Boot\([0-9A-F]*\)\* Slackware.*/\1/p"); do efibootmgr -q -b $n -B; done; printf x >> /boot/efi/EFI/BOOT/BOOTX64.EFI; sync'
+    local stan='cd /boot/efi/EFI; cmp -s Slackware/grubx64.efi BOOT/BOOTX64.EFI && echo -n nowy; cmp -s BOOT/BOOTX64.EFI BOOT/BOOTX64.EFI.old || echo -n ", poprzedni obok"; [ -s BOOT/BOOTX64.EFI.old ] || echo -n " BRAK"'
+    vm ssh "${usun}"; zimny "$1"
+    ok "bez wpisu maszyna startuje z EFI/BOOT" "0" "$(vm ssh "${skad}" || true)"
+    # Bez efivarfs: tak wygląda firmware, które nie przyjmuje zmian
+    vm ssh 'umount /sys/firmware/efi/efivars; /boot/grub/grub-install-slackware.sh > /root/hak.log 2>&1; echo "wymiana bez dostępu do wpisów: kod $?"; tail -3 /root/hak.log; mount -t efivarfs efivarfs /sys/firmware/efi/efivars; sync'
+    ok "firmware bez wpisów: nowy program jest tam, skąd startuje" "nowy, poprzedni obok" "$(vm ssh "${stan}")"
+    zimny "$1"
+    ok "…i maszyna z niego wstaje" "0" "$(vm ssh "${skad}" || true)"
+    vm ssh 'rm /boot/efi/EFI/BOOT/BOOTX64.EFI.old; printf x >> /boot/efi/EFI/BOOT/BOOTX64.EFI; /boot/grub/grub-install-slackware.sh > /root/hak.log 2>&1; echo "wymiana, gdy wpis znikł: kod $?"; sync'
+    ok "firmware, które wpis zgubiło: tak samo" "nowy, poprzedni obok" "$(vm ssh "${stan}")"
+    zimny "$1"
+    ok "…a wpis powstał na nowo i działa" "1" "$(vm ssh "${skad}")"
+}
+
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas) "${cmd}" "$@" ;;
-    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas|bez_wpisu) "${cmd}" "$@" ;;
+    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
