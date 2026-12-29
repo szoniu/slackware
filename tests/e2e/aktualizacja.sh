@@ -232,6 +232,6 @@ zapas() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|calosc|awaria|przerwanie|rozlaczenie|initrd|zapas) "${cmd}" "$@" ;;
+    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zapas) "${cmd}" "$@" ;;
     *) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

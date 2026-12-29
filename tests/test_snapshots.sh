@@ -98,7 +98,7 @@ for k in ${krok}; do echo "Upgrading ${k}"; sleep 0.02; case "$k" in
     urwane)  mv "$P"/bash-1-x-1 "$P/bash-1-x-1-upgraded-2026-12-29,01:00:00"; touch "$P/bash-2-x-1" ;;
     bash)    mv "$P"/bash-1-x-1 "$P/bash-2-x-1" ;;
     blad)    kod=1 ;;
-    ucięte)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\nusr/bin/jest\nusr/bin/nie-ma\ndev/tty\netc/x.new\nlib64/incoming/y\n' > "$P/bash-2-x-1"
+    ucięte)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\nusr/bin/jest\nusr/bin/nie-ma\ndev/tty\netc/x.new\nlib64/incoming/y\nvar/lib/rpm/tmp/Packages\n' > "$P/bash-2-x-1"
              mkdir -p "${S}/usr/bin"; echo x > "${S}/usr/bin/jest" ;;
     zerowe)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\netc/moze-byc-pusty\nusr/lib64/libx.so.1.2\n' > "$P/bash-2-x-1"
              mkdir -p "${S}/usr/lib64"; touch "${S}/etc/moze-byc-pusty" "${S}/usr/lib64/libx.so.1.2" ;;
@@ -261,7 +261,7 @@ _system "bash"; touch "${S}/var/lib/pkgtools/packages/bash-0-x-1-upgraded-2026-1
 assert_eq "urwany pakiet po zwykłym slackpkg, bez naszego znacznika: odmowa" "1 " "${KOD} $(_log)"
 _system "ucięte"; _snap --yes
 assert_eq "pełny dysk: installpkg ukrywa błąd, ale plików pakietu nie ma" "1 tak" "${KOD} $(_znacznik)"
-assert_contains "…z nazwą tego, którego brakuje naprawdę" "for example: usr/bin/nie-ma" "${WY}"
+assert_eq "…z nazwą tego, którego brakuje naprawdę, i żadnego innego" "for example: usr/bin/nie-ma" "$(grep -o 'for example: .*' <<< "${WY}" | head -1)"
 _system "zerowe"; _snap --yes
 assert_eq "biblioteka ucięta do zera; pusty plik ustawień to nie błąd" "1 for example: usr/lib64/libx.so.1.2 (empty)" "${KOD} $(grep -o 'for example: .*' <<< "${WY}")"
 if locale -a 2>/dev/null | grep -qi 'pl_PL.utf'; then

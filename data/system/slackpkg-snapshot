@@ -270,14 +270,16 @@ grub_is_current() {
 # missing_files <packages before> - files of the packages installed since then that
 # are not on the disk. installpkg hides the errors of tar, a full disk included; what
 # it leaves then is files cut short, usually to nothing, and an entry without a list of
-# files. An empty file is an error only where one makes no sense. Left out: device nodes, and what the scripts of packages move into place.
+# files. An empty file is an error only where one makes no sense. Left out: device nodes,
+# and what the scripts of packages move into place. In the full set of 28.12.2026 that is
+# one more file, the database rpm brings in a directory its script empties.
 missing_files() {
     local entry file files
     LC_ALL=C comm -13 <(printf '%s\n' "$1") <(package_list) | while IFS= read -r entry; do
         files=$(sed '1,/^FILE LIST:/d' "${PACKAGES}/${entry}")
         if [[ $(wc -l <<< "${files}") -lt 2 ]]; then printf 'anything of %s\n' "${entry}"; fi
         printf '%s\n' "${files}"
-    done | grep -vE '^(\./|install/|dev/)|incoming/|\.new$|/$|\\' | LC_ALL=C sort -u | while IFS= read -r file; do
+    done | grep -vE '^(\./|install/|dev/|var/lib/rpm/tmp/)|incoming/|\.new$|/$|\\' | LC_ALL=C sort -u | while IFS= read -r file; do
         if [[ ! -e "${R}/${file}" && ! -L "${R}/${file}" ]]; then
             printf '%s\n' "${file}"
         elif [[ "/${file}" =~ /s?bin/[^/]+$|\.so(\.[0-9.]+)?$|\.ko(\.[a-z0-9]+)?$ && -f "${R}/${file}" && ! -s "${R}/${file}" ]]; then
