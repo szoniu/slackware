@@ -527,6 +527,17 @@ _pkg_make_markers() {
     done
 }
 
+# _pkg_accounts <passwd|group> — The file with the accounts of Slackware
+#
+# Scripts of packages say "chown root:utmp" while they run on the live medium, and
+# utmp has the number 14 on Void: uucp in Slackware. So installpkg gets a view of its
+# own (unshare -m) in which /etc/passwd and /etc/group are the ones of the target, or
+# of the package "etc" as long as that is not installed. (Found by the sister project
+# multiboot, 29.12.2026.)
+_pkg_accounts() {
+    if [[ -s "${MOUNTPOINT}/etc/$1" ]]; then echo "${MOUNTPOINT}/etc/$1"; else echo "${_PKG_TOOLS}/accounts/$1"; fi
+}
+
 # _pkg_install_one <package file> <name with version>
 #
 # installpkg throws away the errors of tar and exits with 0 on a full disk, so
@@ -541,7 +552,10 @@ _pkg_make_markers() {
 # 29.12.2026). It still does with --absolute-names; the signatures have been checked.
 _pkg_install_one() {
     local file="$1" short="$2" lines free
-    env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
+    # shellcheck disable=SC2016  # expanded by the inner bash
+    unshare -m bash -c 'mount --bind "$1" /etc/passwd && mount --bind "$2" /etc/group || exit 1; shift 2; exec "$@"' _ \
+        "$(_pkg_accounts passwd)" "$(_pkg_accounts group)" \
+        env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
         INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" TAR_OPTIONS="--numeric-owner --absolute-names" \
         "${_PKG_TOOLS}/sbin/installpkg" --root "${MOUNTPOINT}" --terse --terselength 78 "${file}" \
         < /dev/null || return 1
@@ -607,6 +621,17 @@ pkg_install() {
     if [[ -f "${dir}/files/${path}" ]]; then
         tar -xf "${dir}/files/${path}" -C "${_PKG_TOOLS}" || die "Cannot unpack ${path}"
     fi
+    # The accounts, see _pkg_accounts
+    mkdir "${_PKG_TOOLS}/accounts" || die "Cannot write to ${_PKG_TOOLS}"
+    path=$(awk '$4 == "etc" { print $3 }' "${dir}/index/list")
+    local name_file
+    for name_file in passwd group; do
+        if [[ -f "${dir}/files/${path}" ]]; then
+            { tar -xOf "${dir}/files/${path}" "etc/${name_file}.new" 2>/dev/null || tar -xOf "${dir}/files/${path}" "./etc/${name_file}.new"; } \
+                > "${_PKG_TOOLS}/accounts/${name_file}" 2>>"${LOG_FILE}" || true
+        fi
+        if [[ ! -s "$(_pkg_accounts "${name_file}")" ]]; then die "The package 'etc' has no ${name_file} file"; fi
+    done
     _pkg_make_markers
     # Scripts of pipewire and kscreenlocker end the sound server and the screen lock
     # by name, whatever runs them. Here that would be those of the live medium.

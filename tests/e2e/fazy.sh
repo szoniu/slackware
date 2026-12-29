@@ -72,9 +72,13 @@ zgodnosc() {
     vm ssh 'cd / && tr "\n" "\0" | xargs -0 md5sum 2>/dev/null; true' < "${t}.sciezki" > "${t}.sumy"
     { python3 -I "${HERE}/pakiety.py" porownaj "${s}" "${t}.pakiety" "${t}.sumy"
       sed 's/^/pakiet /' "${t}.pakiety"
+      # Wszystko, co nie należy do roota albo ma prawa specjalne: skrypty pakietów nadają to
+      # po nazwach, a te na live ISO mają inne numery
+      vm ssh 'find / /var/log -xdev ! -type l \( ! -uid 0 -o ! -gid 0 -o -perm /7000 \) -printf "wlasciciel %U:%G %m %p\n" 2>/dev/null' | \
+          grep -vE ' /(home|root|tmp|run|proc|sys|dev|usr/doc|var/(tmp|cache|run|lib/(sddm|NetworkManager|AccountsService|colord|dbus)))(/|$)'
       vm ssh 'cd / && sed -s "1,/^FILE LIST:/d" var/lib/pkgtools/packages/* | grep -vE "^(\./|install/)|\.new$|/$" | LC_ALL=C sort -u | while IFS= read -r f; do [ -e "$f" ] || [ -L "$f" ] || echo "z-bazy-brak $f"; done'
     } | LC_ALL=C sort > "$1"
-    echo "różnic względem pakietów: $(grep -cvE '^(pakiet|bez-plików) ' "$1" || true), pustych: $(grep -c '^pusty ' "$1" || true), pakietów: $(wc -l < "${t}.pakiety")"
+    echo "różnic względem pakietów: $(grep -cvE '^(pakiet|bez-plików|wlasciciel) ' "$1" || true), pustych: $(grep -c '^pusty ' "$1" || true), pakietów: $(wc -l < "${t}.pakiety")"
 }
 
 wzorzec() {

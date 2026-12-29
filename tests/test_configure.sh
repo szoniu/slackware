@@ -109,6 +109,7 @@ printf 'KERNEL=/boot/vmlinuz-generic\n  GENERATOR="mkinitrd"\n' > "${T}/geninitr
 assert_eq "nowy plik z pakietu nie zmieni generatora: geninitrd woła przedtem ten skrypt" "GENERATOR=dracut GENERATOR=dracut" \
     "$( cp "${R}/etc/default/geninitrd" "${T}/kopia"; cp "${T}/geninitrd.new" "${R}/etc/default/geninitrd"
         for _ in 1 2; do SLACKPKG_SNAPSHOT_ROOT="${R}" "${PILNUJ}" >/dev/null; grep GENERATOR "${R}/etc/default/geninitrd"; done | paste -sd' ' -; cp "${T}/kopia" "${R}/etc/default/geninitrd" )"
+assert_eq "opcje montowania z live ISO nie trafią do initrd (seclabel z Fedory)" 'hostonly_cmdline="no"' "$(grep -v '^#' "${R}/etc/dracut.conf.d/zz-cmdline.conf")"
 assert_eq "generatorem jest dracut, reszta pliku bez zmian" "KERNEL=/boot/vmlinuz-generic GENERATOR=dracut AUTO_UPDATE_GRUB=true" "$(grep -v '^#' "${R}/etc/default/geninitrd" | paste -sd' ' -)"
 export DEPMOD_ROBI=1; _atrapa depmod '[ -z "$DEPMOD_ROBI" ] || echo lista > "$SYS_ROOT/lib/modules/$1/modules.dep"'
 MODULY="" _initrd 'echo nowy > "$IMG"' "${DOBRY}"

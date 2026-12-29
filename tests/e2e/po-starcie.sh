@@ -81,6 +81,7 @@ ok "właściciel /home/jan" "jan" "$(stat -c %U /home/jan)"
 tak "jan może użyć sudo" bash -c 'sudo -l -U jan | grep -q "(ALL"'
 # Pakiety rozpakowuje tar z live ISO; po nazwach dałby plikom numery kont stamtąd
 ok "pomocnik D-Bus: grupa messagebus ze Slackware" "0:81" "$(stat -c %u:%g /usr/libexec/dbus-daemon-launch-helper 2>/dev/null)"
+ok "wtmp: grupa utmp, shadow: grupa shadow, poczta roota: grupa mail" "0:22 0:43 0:12" "$(stat -c %u:%g /var/log/wtmp /etc/shadow /var/spool/mail/root 2>/dev/null | paste -sd' ' -)"
 [[ ! -d /etc/polkit-1/rules.d ]] || ok "reguły polkit: grupa polkitd" "0:87" "$(stat -c %u:%g /etc/polkit-1/rules.d)"
 # Dokumentacja python2 ma numer budującego już w pakiecie (4 pliki)
 ok "pliki bez właściciela albo grupy" "" "$(find / -xdev -path /usr/doc -prune -o \( -nouser -o -nogroup \) -print 2>/dev/null | head -5 | paste -sd' ' -)"

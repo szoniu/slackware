@@ -45,6 +45,9 @@ done
 exit "${rc}"
 E
 printf '#!/bin/sh\necho "chroot $*" >> "%s/chroot.log"\n' "${T}" > "${BIN}/chroot"
+# Własna przestrzeń montowań wymaga roota; tu zostaje ślad, co miało trafić na /etc/passwd i /etc/group
+printf '#!/bin/bash\n[[ "$1" == -m ]] && shift && exec "$@"\n' > "${BIN}/unshare"
+printf '#!/bin/bash\necho "$2 -> $3: $(head -1 "$2")" >> "%s/podmiana"\n' "${T}" > "${BIN}/mount"
 for k in killall pkill; do printf '#!/bin/sh\necho "%s $*" >> "%s/zabite"\n' "${k}" "${T}" > "${BIN}/${k}"; done
 chmod +x "${BIN}"/*
 
@@ -52,6 +55,9 @@ chmod +x "${BIN}"/*
 _pakiet() {
     local d="${T}/buduj"; rm -rf "${d}"; mkdir -p "${d}/usr/share/$2" "${TREE}/slackware64/$1"
     echo "${3:-$2}" > "${d}/usr/share/$2/plik"
+    if [[ "$2" == etc-* ]]; then
+        mkdir -p "${d}/etc"; echo "root:x:0:0" > "${d}/etc/passwd.new"; echo "utmp:x:22:" > "${d}/etc/group.new"
+    fi
     if [[ "$2" == pkgtools-* ]]; then
         mkdir -p "${d}/sbin"
         cat > "${d}/sbin/installpkg" <<'E'
@@ -271,6 +277,15 @@ assert_false "…ani jednego żądania" test -e "${T}/zadania"
 assert_false "skrypty pakietów nie kończą programów live ISO" test -e "${T}/zabite"
 # polkitd ma na Fedorze i Debianie inny numer niż w Slackware (przegląd etapu 7)
 assert_eq "właściciele plików według numerów z pakietu, nie nazw z live ISO; zapis także przez dowiązanie z .." "--numeric-owner --absolute-names" "$(sort -u "${T}/wlasciciele")"
+
+echo "=== Skrypty pakietów widzą konta Slackware, nie live ISO ==="
+# "chown root:utmp" na Voidzie dawało grupę 14, czyli uucp w Slackware
+_od_nowa; rm -f "${T}/podmiana"; _fazy >/dev/null
+assert_eq "pierwszy pakiet, gdy etc jeszcze nie ma: pliki z pakietu etc" "/etc/passwd: root:x:0:0|/etc/group: utmp:x:22:" "$(head -2 "${T}/podmiana" | sed 's/^.* -> //' | paste -sd'|' -)"
+assert_contains "…rozpakowane na boku" "slackware-pkgtools" "$(head -1 "${T}/podmiana")"
+assert_eq "każdy pakiet dostaje oba pliki" "18" "$(wc -l < "${T}/podmiana")"
+_od_nowa; mkdir -p "${MOUNTPOINT}/etc"; echo "nowe:x:99:" > "${MOUNTPOINT}/etc/group"; rm -f "${T}/podmiana"; _fazy >/dev/null
+assert_contains "gdy są już w systemie: te, bo pakiety dopisują do nich swoje konta" "${MOUNTPOINT}/etc/group -> /etc/group: nowe:x:99:" "$(cat "${T}/podmiana")"
 
 echo "=== Plik, którego tar nie zapisał, a installpkg o tym milczy ==="
 _od_nowa; touch "${T}/zgub-grub-2-x86_64-1"; : > "${SKIPPED_LOG}"

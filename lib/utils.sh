@@ -233,7 +233,7 @@ missing_live_tools() {
     local -a need=(
         sfdisk blkid lsblk mount umount mountpoint findmnt chroot
         mkfs.vfat curl xz gpg md5sum awk sed split find xargs
-        flock numfmt tput du
+        flock numfmt tput du unshare
     )   # the last line is what installpkg runs
     case "${FILESYSTEM:-btrfs}" in
         btrfs) need+=(mkfs.btrfs btrfs) ;;
