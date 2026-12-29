@@ -24,6 +24,13 @@
 # VM_RTC='+1 hour' przesuwa zegar sprzętowy maszyny, jak po Windows, który trzyma w
 # nim czas lokalny. Bez tego jest dokładny i w UTC, więc błędów zegara nie widać.
 #
+# VM_SECBOOT=1 (z VM_LIVE=fedora): firmware z kluczami Microsoftu i włączonym Secure
+# Bootem. Live ISO rusza wtedy z napędu, przez swój podpisany shim, a klucz SSH wpuszcza
+# "klopoty.sh secureboot", bo konsoli szeregowej nie ma.
+#
+# VM_DRUGI=<nazwa> dokłada drugi dysk (4 GB, numer seryjny OBCY-DYSK), a VM_ZAMIANA=1
+# zamienia ich kolejność, jak bywa po restarcie: nasz jest wtedy /dev/sdb.
+#
 # Wszystko leży w $VM_DIR (dyski w plikach) i słucha tylko na 127.0.0.1. Sieć
 # gospodarza bez zmian: QEMU w trybie użytkownika. Partycjonowanie zawsze w
 # środku maszyny, nigdy na dyskach gospodarza.
@@ -145,17 +152,30 @@ start() {   # live|disk <dysk> [GB]
         [[ "${mode}" == "live" ]] || die "nie ma dysku ${disk}.qcow2"
         w_obrazie qemu-img create -q -f qcow2 "${disk}.qcow2" "${size}G"
     fi
-    [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf VARS)" > "${disk}.vars.fd"
+    local sb="" maszyna="q35,accel=kvm"
+    if [[ "${VM_SECBOOT:-0}" == 1 ]]; then sb=".secboot" maszyna+=",smm=on"; fi
+    [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf "VARS${sb}")" > "${disk}.vars.fd"
     chmod u+w "${disk}.vars.fd"
+
+    local -a drugi=()
+    local nasz=0 obcy=1
+    if [[ "${VM_ZAMIANA:-0}" == 1 ]]; then nasz=1 obcy=0; fi
+    if [[ -n "${VM_DRUGI:-}" ]]; then
+        local plik; plik="$(disk_name "${VM_DRUGI}").qcow2"
+        [[ -f "${plik}" ]] || w_obrazie qemu-img create -q -f qcow2 "${plik}" 4G
+        # shellcheck disable=SC2054
+        drugi=(-drive "file=${VM_DIR}/${plik},if=none,id=d1,format=qcow2" -device "ide-hd,drive=d1,bus=ide.${obcy},serial=OBCY-DYSK,rotation_rate=1")
+    fi
 
     # shellcheck disable=SC2054  # przecinki należą do opcji QEMU
     local -a q=(
-        -name "${NAME}" -machine q35,accel=kvm -cpu host -smp "${CPUS}" -m "${GUEST_MEM}"
-        -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf CODE)"
+        -name "${NAME}" -machine "${maszyna}" -cpu host -smp "${CPUS}" -m "${GUEST_MEM}"
+        -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf "CODE${sb}")"
         -drive "if=pflash,format=raw,file=${VM_DIR}/${disk}.vars.fd"
         -drive "file=${VM_DIR}/${disk}.qcow2,if=none,id=d0,format=qcow2,discard=unmap"
         # Jak dysk SSD na SATA: nieobrotowy, z TRIM i sektorem fizycznym 4 KB
-        -device "ide-hd,drive=d0,bus=ide.0,bootindex=1,serial=${DISK_SERIAL},rotation_rate=1,logical_block_size=512,physical_block_size=4096"
+        -device "ide-hd,drive=d0,bus=ide.${nasz},bootindex=1,serial=${DISK_SERIAL},rotation_rate=1,logical_block_size=512,physical_block_size=4096"
+        "${drugi[@]}"
         -device virtio-rng-pci
         -rtc "base=$(date -u -d "${VM_RTC:-now}" +%Y-%m-%dT%H:%M:%S)"
         -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=n0
@@ -175,7 +195,10 @@ start() {   # live|disk <dysk> [GB]
              dri=(--device /dev/dri/renderD128 --group-add "$(stat -c %g /dev/dri/renderD128)" -e HOME=/tmp) ;;
         *)   die "VM_GPU: std albo 3d" ;;
     esac
-    if [[ "${mode}" == "live" ]]; then
+    if [[ "${mode}" == "live" && -n "${sb}" ]]; then
+        # shellcheck disable=SC2054
+        q+=(-global driver=cfi.pflash01,property=secure,value=on -drive "file=${VM_DIR}/${LIVE_ISO},if=none,id=cd,media=cdrom,readonly=on" -device ide-cd,drive=cd,bus=ide.2,bootindex=0)
+    elif [[ "${mode}" == "live" ]]; then
         q+=(-cdrom "${VM_DIR}/${LIVE_ISO}" -kernel "${VM_DIR}/${LIVE_BOOT}vmlinuz" -initrd "${VM_DIR}/${LIVE_BOOT}initrd" -append "${LIVE_CMDLINE}")
     fi
 

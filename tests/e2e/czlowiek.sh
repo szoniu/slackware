@@ -82,7 +82,7 @@ case "${cmd}" in
         moze narzedzia_luks "Missing Tools" ret "LUKS Passphrase"
         ekran haslo_pomylka1 "LUKS Passphrase" "t:pierwsza proba"
         ekran haslo_pomylka2 "Confirm Passphrase" "t:druga proba"
-        moze haslo_rozne "do not match" ret "LUKS Passphrase"
+        moze haslo_rozne "Passphrases Differ" ret "LUKS Passphrase"
         ekran haslo1 "LUKS Passphrase" "t:${HASLO}"
         ekran haslo2 "Confirm Passphrase" "t:${HASLO}"
         ekran trim "TRIM on the Encrypted Disk" y
