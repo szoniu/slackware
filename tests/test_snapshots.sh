@@ -307,13 +307,14 @@ _obcy() {
 }
 # _spis — listy slackpkg po aktualizacji: pełna nazwa jest szóstym polem
 _spis() { printf 'slackware64 x 1 x 1 %s ./slackware64/a txz\n' bash-2-x-1 grub-1-x-1 slackpkg-1-x-1 kernel-generic-7.2.11-x86_64-1 > "${S}.lista"; }
-_lista() { sed -n '/^These packages/,/^Build them/p' <<< "${WY}" | grep '^  ' | sed 's/^  //' | paste -sd'|' -; }
+# _lista [początek zdania] — pakiety wymienione pod nim
+_lista() { sed -n "/^${1:-These packages}/,/^[BU]/p" <<< "${WY}" | grep '^  ' | sed 's/^  //' | paste -sd'|' -; }
 DOBRY='\tlinux-vdso.so.1 (0x1)\n\tlibc.so.6 => /lib64/libc.so.6 (0x2)'
 _system "bash"; _spis; _obcy dotf-dobry-1-x86_64-1dotf usr/bin/dobry "${DOBRY}"; _snap --yes
 assert_eq "wszystko się uruchamia: ani słowa" "0 " "${KOD} $(_lista)"
 assert_not_contains "…naprawdę" "not from Slackware" "${WY}"
 _system "bash"; _spis
-_obcy dotf-qs-0.3-x86_64-1dotf usr/bin/qs "/usr/bin/qs: /usr/lib64/libQt6Core.so.6: version \`Qt_6.11_PRIVATE_API' not found (required by /usr/bin/qs)\n${DOBRY}"
+_obcy edytor-3-x86_64-1abc usr/bin/edytor "/usr/bin/edytor: /usr/lib64/libfoo.so.1: version \`FOO_2.0' not found (required by /usr/bin/edytor)\n${DOBRY}"
 _obcy gra-1-x86_64-1_SBo usr/games/gra "\tlibicuuc.so.78 => not found"
 _obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibicuuc.so.78 => not found\n\tlibicudata.so.78 => not found\n${DOBRY}"
 _obcy gra-1-x86_64-1_SBo usr/bin/gra-ustawienia "\tlibicuuc.so.78 => not found"
@@ -324,12 +325,17 @@ _obcy skrypt-1-noarch-1_SBo usr/bin/skrypt "\tnot a dynamic executable"
 _obcy bash-2-x-1 usr/bin/swoj "\tlibnie-nasza-sprawa.so.1 => not found"
 rm "${S}/var/lib/pkgtools/packages/bash-2-x-1"; _snap --yes
 assert_eq "brak biblioteki i obca wersja: pakiet, a przy nim, czego mu brakuje; aktualizacja jest udana" \
-    "0 nie dotf-qs-0.3-x86_64-1dotf: libQt6Core.so.6 (Qt_6.11_PRIVATE_API)|gra-1-x86_64-1_SBo: libicudata.so.78 libicuuc.so.78|pod-local-1-x86_64-1_SBo: libjxl.so.0.12|sama-biblioteka-1-x86_64-1_SBo: libjxl.so.0.12" \
+    "0 nie edytor-3-x86_64-1abc: libfoo.so.1 (FOO_2.0)|gra-1-x86_64-1_SBo: libicudata.so.78 libicuuc.so.78|pod-local-1-x86_64-1_SBo: libjxl.so.0.12|sama-biblioteka-1-x86_64-1_SBo: libjxl.so.0.12" \
     "${KOD} $(_znacznik) $(_lista)"
 assert_eq "pakiety z dystrybucji nie są oglądane, jest ich prawie 2000" "0" "$(grep -c swoj "${S}.ldd")"
 assert_contains "lista zostaje w dzienniku, bo ekran mógł zniknąć" "gra-1-x86_64-1_SBo: libicudata.so.78" "$(cat "${S}/var/log/slackpkg-snapshot.log")"
 : > "${S}.log"; _snap --yes
 assert_eq "nic nowego, a programy dalej zepsute: lista jeszcze raz, bez migawki" "0 4 upgrade" "${KOD} $(_lista | tr '|' '\n' | wc -l) $(_migawki)"
+_system "bash"; _spis
+printf 'kde/kcalutils-26.08.3-x86_64-2.txz:  Removed.\nl/gtk+-1-x86_64-1.txz:  Removed.\nkde/inny-2-x86_64-1.txz:  Upgraded.\n' > "${S}/var/lib/slackpkg/ChangeLog.txt"
+for p in kcalutils-26.08.2-x86_64-1 gtk+-1-x86_64-9_SBo inny-1-x86_64-1; do _obcy "${p}" "usr/lib64/lib${p%%-*}.so.6" "\tlibKPim6.so.6 => not found"; done; _snap --yes
+assert_eq "pakiet usunięty ze Slackware i osierocony: osobno, z inną radą" "0 kcalutils-26.08.2-x86_64-1: libKPim6.so.6" "${KOD} $(_lista "Slackware has dropped")"
+assert_eq "…a ze znacznikiem kogoś innego albo bez wzmianki o usunięciu: do przebudowania" "gtk+-1-x86_64-9_SBo: libKPim6.so.6|inny-1-x86_64-1: libKPim6.so.6" "$(_lista)"
 _system "bash"; _obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibx.so.1 => not found"; _snap --yes
 assert_eq "lista slackpkg w nieznanej postaci: cisza, a nie cała dystrybucja jako obca" "0 nie" \
     "${KOD} $(if [[ -e "${S}.ldd" || "${WY}" == *"not from Slackware"* ]]; then echo tak; else echo nie; fi)"

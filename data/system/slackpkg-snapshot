@@ -584,9 +584,10 @@ foreign_packages() {
 }
 
 # missing_libraries <package> - what its programs, and its libraries in the common
-# directories, do not find: "libicuuc.so.78", or "libQt6Core.so.6 (Qt_6.11_PRIVATE_API)"
-# when the library is there without the version they were built with. Left out: private
-# directories, where a program often finds the libraries next to it by itself.
+# directories, do not find: "libicuuc.so.78", or "libfoo.so.1 (FOO_2.0)" when the library
+# is there without the version they were built with. Left out: private directories, where
+# a program often finds the libraries next to it by itself. Not seen: a change without a
+# trace in the names. Quickshell needs a rebuild after every Qt, and ldd finds no fault.
 missing_libraries() {
     local file
     sed '1,/^FILE LIST:/d' "${PACKAGES}/$1" | \
@@ -597,19 +598,37 @@ missing_libraries() {
         LC_ALL=C sort -u | paste -sd' ' -
 }
 
+# dropped_names - packages Slackware has removed. upgrade-all leaves them installed.
+dropped_names() {
+    sed -n -E 's#^.*/([^/]+)-[^-/]+-[^-/]+-[^-/]+\.t[a-z]z: +Removed\..*#\1#p' "${R}/var/lib/slackpkg/ChangeLog.txt" 2>/dev/null
+}
+
 # report_broken - programs from outside Slackware that will not start any more. Not a
 # problem of the upgrade: the system itself is complete, so the status stays 0.
 report_broken() {
-    local entry libraries broken=""
+    local entry libraries dropped broken="" left="" text=""
+    dropped=$(dropped_names)
     while IFS= read -r entry; do
         libraries=$(missing_libraries "${entry}")
-        if [[ -n "${libraries}" ]]; then broken+="  ${entry}: ${libraries}"$'\n'; fi
+        if [[ -z "${libraries}" ]]; then continue; fi
+        # A build number with letters is the tag of somebody else, who may have taken
+        # over what Slackware has dropped
+        if [[ "${entry##*-}" =~ ^[0-9]+$ ]] && grep -qxF -- "${entry%-*-*-*}" <<< "${dropped}"; then
+            left+="  ${entry}: ${libraries}"$'\n'
+        else
+            broken+="  ${entry}: ${libraries}"$'\n'
+        fi
     done < <(foreign_packages)
-    if [[ -z "${broken}" ]]; then return 0; fi
-    broken="These packages are not from Slackware, and libraries they need are gone:
-${broken}Build them again, the way they were built before. Until then they do not start."
-    printf '%s\n' "${broken}" >> "${LOG}"
-    say "${broken}"
+    if [[ -n "${broken}" ]]; then
+        text+="These packages are not from Slackware, and libraries they need are gone:"$'\n'"${broken}"
+        text+="Build them again, the way they were built before. Until then they do not start."$'\n'
+    fi
+    if [[ -n "${left}" ]]; then
+        text+="Slackware has dropped these packages, and libraries they need are gone:"$'\n'"${left}"
+        text+="Unless you use them, remove them: removepkg NAME"$'\n'
+    fi
+    if [[ -z "${text}" ]]; then return 0; fi
+    printf '%s' "${text}" | tee -a "${LOG}"
 }
 
 list_new_configs() {

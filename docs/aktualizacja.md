@@ -70,12 +70,15 @@ Slackware nie zna zależności, więc wymiana biblioteki po cichu psuje programy
 
 ```
 These packages are not from Slackware, and libraries they need are gone:
-  gra-1.0-x86_64-1_SBo: libicuuc.so.78
+  dotf-hyprgraphics-0.8.0-x86_64-1dotf: libjxl.so.0.12 libjxl_cms.so.0.12 libjxl_threads.so.0.12
 Build them again, the way they were built before. Until then they do not start.
 ```
 
+To prawdziwy wynik z 29.12.2026: 40 programów zbudowanych na stanie z 19.10.2026, aktualizacja do 28.12.2026.
+
 - **Co jest „spoza dystrybucji”:** pakiet, którego pełnej nazwy nie ma w listach `slackpkg`. Znacznik w nazwie nie ma znaczenia, więc działa to dla SlackBuildów i własnych pakietów.
-- **Co jest sprawdzane:** programy w `bin`, `sbin`, `games` i `libexec` oraz biblioteki leżące wprost w `/usr/lib64`, przez `ldd`. Wykrywa brak pliku i brak wersji, z którą program powstał (tak przestaje działać Quickshell po nowym Qt).
-- **Czego nie wykryje:** programów zainstalowanych bez pakietu, w `/opt` i w prywatnych katalogach (te często same wskazują swoje biblioteki, więc `ldd` dawałby fałszywy alarm) oraz zmian, które nie ruszyły numeru biblioteki.
+- **Co jest sprawdzane:** programy w `bin`, `sbin`, `games` i `libexec` oraz biblioteki leżące wprost w `/usr/lib64`, przez `ldd`. Wykrywa brak pliku i brak wersji, z którą program powstał.
+- **Czego nie wykryje:** programów zainstalowanych bez pakietu, w `/opt` i w prywatnych katalogach (te często same wskazują swoje biblioteki, więc `ldd` dawałby fałszywy alarm) oraz zmian, po których nazwy bibliotek zostają te same. **Quickshell trzeba przebudować po każdym nowym Qt, a na tej liście go nie będzie**; wizard pilnuje tego sam.
+- **Osobno wymienia pakiety, które Slackware usunął** (`Removed.` w ChangeLogu). `upgrade-all` zostawia je w systemie, więc z czasem też tracą biblioteki. Przebudowywać ich nie ma po co, wystarczy `removepkg`.
 - **Niczego nie przebudowuje** i nie zmienia kodu wyjścia: system jest cały, a droga powrotu działa jak zwykle. Migawka cofa też pakiety spoza dystrybucji.
 - `slackpkg clean-system` usuwa wszystko, czego nie ma w dystrybucji. Kto z niego korzysta, dopisuje znacznik swoich pakietów do `/etc/slackpkg/blacklist`; wizard robi to sam.

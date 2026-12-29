@@ -5,7 +5,7 @@
 # dobudować resztę i czy przeżywa ona aktualizację. Wizard to prywatne repo autora, więc
 # katalog z nim podaje się jawnie; bez niego tej próby nie ma.
 # Przedtem: VM_GPU=3d, system z PACKAGE_SET=full (instalacja.sh calosc albo aktualizacja.sh stary).
-#   kompozytory.sh wgraj <katalog wizarda>    kopia do /home/jan/dotfiles; sudo bez hasła na czas próby
+#   kompozytory.sh wgraj <katalog wizarda>    kopia do /home/jan/dotfiles
 #   kompozytory.sh buduj [opcje wizarda]      wizard --pulpity jako jan; wypisuje czas i podsumowanie
 #   kompozytory.sh sesja <dysk> <mango|niri> [zrzut.png]   zimny start, logowanie przez SDDM, kontrola
 #   kompozytory.sh ekran_dla_innych [plik.png]   udostępnianie ekranu przez portal, w trwającej sesji
@@ -33,14 +33,16 @@ wgraj() {
     [[ -f "${kat}/wizard.sh" ]] || die "w ${kat} nie ma wizard.sh"
     vm ssh 'rm -rf /home/jan/dotfiles && install -d -o jan -g users /home/jan/dotfiles'
     git -C "${kat}" archive HEAD | vm ssh 'su jan -c "tar -C /home/jan/dotfiles -xf - && cd /home/jan/dotfiles && git init -q"'
-    # Pytanie o hasło w środku budowy zatrzymałoby próbę
-    vm ssh 'echo "Defaults:jan !authenticate" > /etc/sudoers.d/99-proba && chmod 440 /etc/sudoers.d/99-proba'
 }
 
 # _wizard <polecenie> <log> — jako jan, w powłoce logowania i z terminalem, bez odpowiadającego
 _wizard() {
     local rc=0 t0=${SECONDS}
-    vm ssh "su -l jan -c 'cd ~/dotfiles && script -qec \"$1\" /dev/null' < /dev/null" 2>&1 | tr -d '\r' > "$2" || rc=$?
+    # Pytanie o hasło w środku budowy zatrzymałoby próbę
+    vm ssh 'echo "Defaults:jan !authenticate" > /etc/sudoers.d/99-proba && chmod 440 /etc/sudoers.d/99-proba'
+    vm ssh "su -l jan -c 'cd ~/dotfiles && script -qec \"$1\" /dev/null' < /dev/null" > "$2" 2>&1 || rc=$?
+    sed -i 's/\r$//' "$2"
+    vm ssh 'rm -f /etc/sudoers.d/99-proba; sync'
     echo "kod ${rc}, $(( SECONDS - t0 )) s, log: $2"
     return "${rc}"
 }
@@ -56,18 +58,19 @@ buduj() {
 # aktualizuj — te same funkcje i kolejność co "Aktualizuj WSZYSTKO", bez programów spoza systemu
 aktualizuj() {
     local rc=0 log="${VM_DIR}/log/wizard-aktualizuj.txt"
-    vm ssh 'cat > /home/jan/dotfiles/proba.sh' <<'PROBA'
-source <(sed '/^case "${1:-}" in$/,$d' wizard.sh | sed 's|$(dirname "${BASH_SOURCE\[0\]}")|.|; s|$(dirname "$0")|.|')
+    # shellcheck disable=SC2016  # rozwija powłoka w maszynie
+    vm ssh 'cd /home/jan/dotfiles && { sed "/^case \"\${1:-}\" in\$/,\$d" wizard.sh; cat; } > wizard-proba.sh' <<'PROBA'
 update_system_packages; echo "AKTUALIZACJA kod $?"
 zrodla_przebuduj; echo "PRZEBUDOWA kod $?"
 PROBA
-    _wizard "bash proba.sh" "${log}" || rc=$?
+    _wizard "bash wizard-proba.sh" "${log}" || rc=$?
     grep -vE '^(dracut|Skipping|[[:space:]]*$)' "${log}" | tail -n "${1:-70}"
     return "${rc}"
 }
 
 sesja() {
     local dysk="$1" co="$2" plik
+    vm stan >/dev/null || inst start_z_dysku "${dysk}"
     vm ssh 'cat > /root/w-sesji.sh && chmod 700 /root/w-sesji.sh' < "${HERE}/w-sesji.sh"
     plik=$(vm ssh "ls /usr/share/wayland-sessions/${co}-dbus.desktop /usr/share/wayland-sessions/${co}.desktop 2>/dev/null | head -1")
     [[ -n "${plik}" ]] || die "nie ma sesji ${co}"
