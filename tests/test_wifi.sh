@@ -56,6 +56,11 @@ assert_eq "trzecia z listy" "0 Dom" "$(_pick 3)"
 assert_eq "nazwa wpisana ręcznie" "0 ukryta" "$(_pick manual)"
 assert_eq "pominięcie" "2 " "$(_pick skip)"
 
+echo "=== Router z WPA2 i WPA3 naraz ==="
+_profil() { ( _wifi_write_nm_keyfile "${T}/p.nm" Dom "$1" "$2"; sed -n '/^\[wifi-security\]/,/^$/p' "${T}/p.nm" | sed '/^$/d' | paste -sd' ' - ); }
+assert_eq "z samym kluczem zostaje przy WPA2, bo do WPA3 trzeba hasła" "[wifi-security] key-mgmt=wpa-psk psk=abc pmf=1" "$(_profil abc 0)"
+assert_eq "sieć otwarta: bez zabezpieczeń" "" "$(_profil "" 1)"
+
 echo "=== Sieć ukryta ==="
 _ukryta() { ( _WIFI_HIDDEN="$1"; _wifi_write_nm_keyfile "${T}/u.nm" Dom "$(printf 'a%.0s' {1..64})" 0; grep -c '^hidden=true$' "${T}/u.nm" || true
               wpa_supplicant() { cat "${*: -1}" > "${T}/u.wpa"; return 1; }; _wifi_stop_supplicants() { :; }

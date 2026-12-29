@@ -98,8 +98,9 @@ Wi-Fi up by hand before starting the installer."
     if ! _wifi_connect "${iface}" "${ssid}" "${psk_hex}" "${open_network}"; then
         dialog_msgbox "Connection Failed" \
             "Could not connect to \"${ssid}\".\n\n\
-Common causes: wrong passphrase, 5 GHz-only network the\n\
-card's firmware does not support, or a captive portal.\n\n\
+Common causes: wrong passphrase, a network with WPA3 only\n\
+(this screen knows WPA2), a 5 GHz network the card's\n\
+firmware does not support, or a captive portal.\n\n\
 Log: ${LOG_FILE:-/tmp/slackware-installer.log}"
         return "${TUI_BACK}"
     fi
@@ -400,6 +401,10 @@ _wifi_write_nm_keyfile() {
             echo "[wifi-security]"
             echo "key-mgmt=wpa-psk"
             echo "psk=${psk_hex}"
+            # Routers that speak WPA2 and WPA3 at once: NetworkManager would take WPA3,
+            # which needs the passphrase itself and not the key made from it. Without
+            # protected management frames (1 = off) it stays with WPA2. Seen on a T490s.
+            echo "pmf=1"
         fi
         echo ""
         echo "[ipv4]"
