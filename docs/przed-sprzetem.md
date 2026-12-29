@@ -54,7 +54,7 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Karta Wi-Fi i jej firmware | w maszynie działa tylko wirtualny nadajnik | instalacja po kablu albo telefonie USB; system bez sieci do czasu dogrania firmware |
 | Bateria, usypianie, wybudzanie, klapa | maszyna ich nie ma | praca do rozładowania, zawieszenie po wybudzeniu |
 | Prawdziwa karta graficzna, jasność, dwa monitory | sprawdzone tylko virtio z 3D, zwykły VGA i brak sterownika | w najgorszym razie logowanie tekstowe zamiast czarnego ekranu |
-| Wpis startowy w firmware | OVMF przyjmuje każdy; część laptopów gubi wpisy albo startuje tylko `EFI/BOOT` | kopia programu GRUB-a leży w `EFI/BOOT/BOOTX64.EFI` od pierwszej aktualizacji GRUB-a |
+| Wpis startowy w firmware | OVMF przyjmuje każdy; część laptopów gubi wpisy albo startuje tylko `EFI/BOOT` | kopia programu GRUB-a leży w `EFI/BOOT/BOOTX64.EFI` od instalacji, tam zagląda każdy firmware |
 | Dysk, który przy braku prądu gubi własną pamięć podręczną | dysk maszyny zapisuje wszystko, co dostał | niepełne pliki mimo `sync`; wykryje je `fazy.sh zgodnosc`, nie baza pakietów |
 | Bluetooth z prawdziwym urządzeniem, kamera, czytnik linii papilarnych | brak w maszynie | brak funkcji, system działa |
 | Klawisze funkcyjne i mikrofon | brak w maszynie | jak wyżej |
