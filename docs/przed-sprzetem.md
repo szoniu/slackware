@@ -49,7 +49,7 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 
 ## Przebiegi
 
-Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pamięci (chyba że napisano inaczej), dysk 45 GB w pliku, SATA. Drzewo: kopia `-current` z 28.12.2026, live ISO Void 02.2025, LUKS2 z Argon2id i migawki, chyba że napisano inaczej. Kolejne commity różnią się poprawkami znalezionymi po drodze.
+Wszystkie 29.12.2026 (ostatni po północy) na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pamięci (chyba że napisano inaczej), dysk 45 GB w pliku, SATA. Drzewo: kopia `-current` z 28.12.2026, live ISO Void 02.2025, LUKS2 z Argon2id i migawki, chyba że napisano inaczej. Kolejne commity różnią się poprawkami znalezionymi po drodze.
 
 | Przebieg | Commit | Wynik |
 |---|---|---|
@@ -82,14 +82,17 @@ Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pami
 | ext4 z LUKS z live ISO Fedory 45 | 119a4de | zielony |
 | ext4, pełny zestaw, dysk 38 GB | 893fc2d | zielony |
 | Aktualizacja z migawką, przerwana, z uszkodzonym initrd, z uszkodzonym GRUB-em | 119a4de | cztery próby zielone; ze stanu 19.10.2026 zainstalowanego z 893fc2d |
-| Zwykły `slackpkg` na ext4 | 119a4de | zielony; pierwsza kontrola szukała subwolumenów btrfs, bo próba źle podała system plików, powtórzona osobno |
+| Zwykły `slackpkg` na ext4 | 119a4de | aktualizacja i zimny start na nowym jądrze dobre. Kontrola po starcie zgłasza tylko 32 pliki `.new`, które `slackpkg` zostawia do przejrzenia (README). Pierwsza kontrola szukała też subwolumenów btrfs, bo próba źle podała system plików |
 | Dwa dyski, po zmianie podglądu | 4dab9ec | zielony, obcy dysk bez zmian |
 | xfs, prąd odcięty w trzech fazach zaraz po punkcie | b7ecc2a | zielony; dwie wcześniejsze próby (119a4de, 4dab9ec) zatrzymały się na błędach samej próby, nie instalatora |
 | **Końcowa runda:** pełny zestaw, LUKS, migawki, zimny start | fbb2bd6 | zielony |
 | …pliki względem wzorca z 6261428 | fbb2bd6 | te same; jedyna różnica to `etc/default/zram`, bo wzorzec miał wymianę w pliku |
 | …pulpit | fbb2bd6 | zielony |
 | …krótka lista z live ISO Fedory 45 | fbb2bd6 | zielony, te same pliki i właściciele co z Voida |
-| …prąd odcięty po każdej fazie | fbb2bd6 | @@FAZY@@ |
+| …prąd odcięty po każdej fazie | fbb2bd6 | **usterka:** w gotowym systemie została kopia `/etc/shadow` z hashami (`shadow.cioXXXXXX`), poza tym zgodny |
+| To samo po poprawce (30.12.2026) | dd7e85c | zielony, 16 odcięć, pliki i właściciele jak we wzorcu |
+
+Od końcowej rundy (fbb2bd6) kod instalatora zmienił się w jednym miejscu: faza kont usuwa resztki po przerwanym `useradd` i `chpasswd` (dd7e85c). Pełnego zestawu po tej zmianie nie powtarzano. Odcięcia w środku faz i zaraz po zapisaniu punktu są z commitów c520a2d i f368ddf.
 
 ## Czego maszyna wirtualna nie sprawdzi
 
