@@ -40,7 +40,7 @@ Instalator ich nie buduje. Decyzja Macieja z 29.12.2026, zmienia plan z 28.12.20
 
 ## Co słucha w sieci
 
-Zapory instalator nie zakłada, a `sshd` jest wyłączony. Z ustawień dystrybucji odpowiadają:
+Zapory instalator nie zakłada, a `sshd` jest wyłączony. Odpowiadają (`ntpd` włącza instalator, resztę dystrybucja):
 
 | Program | Port | Jak wyłączyć |
 |---|---|---|

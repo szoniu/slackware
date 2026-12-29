@@ -19,12 +19,22 @@ uwagi() { cut -f2 "${SKIPPED_LOG}"; }
 zapis() { if grep -F 'hwclock --utc --systohc' "${T}/slad" >/dev/null; then echo zapisany; else echo nietkniety; fi; }
 
 echo "=== Zapis do zegara sprzętowego ==="
-MIRROR_URL=https://serwer.example.org/slackware PACKAGE_SET=full
+MIRROR_URL=https://serwer.example.org/slackware
+RC="${MOUNTPOINT}/etc/rc.d/rc.ntpd"; mkdir -p "${RC%/*}"; install -m 755 /dev/null "${RC}"
 _zegar 0
 assert_eq "dobry czas: zapisany w UTC, bez uwag" "zapisany " "$(zapis) $(uwagi)"
 assert_contains "…programem z zainstalowanego systemu" "${MOUNTPOINT} /usr/bin/env -i" "$(cat "${T}/slad")"
+_zegar 90
+assert_eq "półtorej minuty różnicy: już nie" "nietkniety" "$(zapis)"
 _zegar 20
 assert_eq "kilkanaście sekund różnicy: dalej dobry" "zapisany " "$(zapis) $(uwagi)"
+# Pamięć podręczna po drodze: stara data i jej wiek
+_zegar 2400; _atrapa curl 'printf "HTTP/1.1 302 Found\r\nAge: 99999\r\n\r\nHTTP/2 200\r\nage: 2400\r\ndate: %s\r\n\r\n" "${SERWER}"'
+: > "${SKIPPED_LOG}"; : > "${T}/slad"; save_hardware_clock >/dev/null 2>&1
+assert_eq "odpowiedź sprzed 40 minut z pamięci podręcznej, zegar dobry: zapisany" "zapisany " "$(zapis) $(uwagi)"
+_zegar 0; _atrapa curl 'printf "HTTP/1.1 302 Found\r\nAge: 99999\r\n\r\nHTTP/2 200\r\ndate: %s\r\n\r\n" "${SERWER}"'
+: > "${SKIPPED_LOG}"; : > "${T}/slad"; save_hardware_clock >/dev/null 2>&1
+assert_eq "wiek dotyczy tylko swojej odpowiedzi, nie przekierowania przed nią" "zapisany " "$(zapis) $(uwagi)"
 _zegar 3600
 assert_eq "godzina do przodu, jak po Windows: zegar nietknięty" "nietkniety" "$(zapis)"
 assert_contains "…a podsumowanie mówi, o ile" "differ by 36" "$(uwagi)"
@@ -32,8 +42,20 @@ assert_contains "…i że system poprawi to sam" "takes the time from the networ
 _zegar -7200
 assert_eq "dwie godziny do tyłu: tak samo" "nietkniety" "$(zapis)"
 assert_contains "…różnica bez znaku" "differ by 7" "$(uwagi)"
-( PACKAGE_SET=minimal; _zegar 3600 )
-assert_not_contains "krótka lista nie ma ntpd, więc nic nie obiecuje" "by itself" "$(uwagi)"
+chmod 644 "${RC}"; _zegar 3600
+assert_contains "bez działającego ntpd: ta sama uwaga" "differ by 36" "$(uwagi)"
+assert_not_contains "…ale bez obietnicy, że czas poprawi się sam" "by itself" "$(uwagi)"
+chmod 755 "${RC}"
+_zegar 0; _atrapa curl "echo \"\$*\" >> '${T}/slad'"
+: > "${T}/slad"; save_hardware_clock >/dev/null 2>&1
+assert_contains "pyta wybrany serwer, tylko przez https i raz" "--proto =https --proto-redir =https" "$(cat "${T}/slad")"
+assert_contains "…o mały plik z drzewa" "https://serwer.example.org/slackware/slackware64-current/CHECKSUMS.md5.asc" "$(cat "${T}/slad")"
+assert_eq "…bez ponawiania w nieskończoność" "--retry 0" "$(grep -oE -- '--retry [0-9]+' "${T}/slad" | tail -1)"
+: > "${T}/slad"; ( PKG_MIRROR=https://lustro.example.org/s; save_hardware_clock ) >/dev/null 2>&1
+assert_contains "serwer, na którym stanęło po przekierowaniu, ma pierwszeństwo" "https://lustro.example.org/s/slackware64-current/" "$(cat "${T}/slad")"
+_atrapa curl 'printf "HTTP/1.1 302 Found\r\nDate: %s\r\n\r\nHTTP/2 200\r\n\r\n" "$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S GMT")"'
+: > "${T}/slad"; : > "${SKIPPED_LOG}"; save_hardware_clock >/dev/null 2>&1
+assert_eq "odpowiedź bez daty: data przekierowania jej nie zastępuje" "nietkniety 1" "$(zapis) $(uwagi | grep -c 'could not be compared')"
 _zegar 0 1
 assert_contains "hwclock się nie udał: ślad" "could not be set" "$(uwagi)"
 _zegar 0; _atrapa curl 'exit 6'; : > "${T}/slad"; save_hardware_clock >/dev/null 2>&1
