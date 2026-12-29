@@ -128,9 +128,12 @@ hibernacja() {
     moze=$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')
     echo "  elogind: czy można hibernować: ${moze}"
     if [[ "${moze}" != *yes* ]]; then echo "HIBERNACJA NIEDOSTĘPNA"; return 0; fi
-    vm ssh 'touch /run/niezapisana-praca; sync; nohup sh -c "sleep 1; loginctl hibernate" > /dev/null 2>&1 < /dev/null &'
+    vm ssh 'touch /run/niezapisana-praca; sync; nohup sh -c "sleep 1; loginctl hibernate" > /root/hibernacja.log 2>&1 < /dev/null &'
     for i in $(seq 1 90); do vm stan >/dev/null || break; sleep 1; done
-    if vm stan >/dev/null; then die "maszyna nie zahibernowała w 90 s"; fi
+    if vm stan >/dev/null; then
+        vm ssh 'cat /root/hibernacja.log; dmesg | grep -iE "PM: |hibern|swap" | tail -12; free -m | head -3; cat /proc/swaps /sys/power/state /sys/power/disk /sys/power/resume' || vm shot "${VM_DIR}/pulpit-blad.png"
+        die "maszyna nie zahibernowała w 90 s"
+    fi
     echo "  zapisała pamięć i wyłączyła się po ${i} s"
     inst start_z_dysku "$1" | tail -1
     if vm ssh 'test -e /run/niezapisana-praca'; then echo "HIBERNACJA DZIAŁA"; else die "po hibernacji system wstał od zera: niezapisana praca przepadła"; fi
