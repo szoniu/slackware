@@ -276,6 +276,18 @@ unset -f chroot
 assert_contains "sieć ustawiona dopiero przy wznowieniu trafia do systemu, choć faza system_config już była" "install_staged_wifi_profile" \
     "$(sed -n '/^_do_chroot_phases() {/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep '^    run_step ')"
 
+echo "=== Ctrl+C w trakcie oglądania cudzej partycji ==="
+# W podpowłoce, jak większość podglądów. Partycja nie może zostać tylko do odczytu.
+K3="${T}/ctrlc"; mkdir -p "${K3}/katalog"; for _x in lib tui data presets hooks; do [[ ! -e "${SCRIPT_DIR}/${_x}" ]] || ln -s "${SCRIPT_DIR}/${_x}" "${K3}/${_x}"; done
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; cat <<'PODGLAD'
+findmnt() { return 1; }; blockdev() { echo "$*" >> "${SLAD}"; [[ "$1" != --getro ]] || echo 0; }; umount() { echo "umount" >> "${SLAD}"; }
+mount() { kill -INT $$; sleep 1; }; x=$(mount_untouched /dev/x1 ext4 "${K3}/katalog"); echo NIE-PRZERWANE
+PODGLAD
+} > "${K3}/install.sh"
+out=$(export SLAD="${K3}/slad" K3 TMPDIR="${K3}"; bash "${K3}/install.sh" 2>&1 < /dev/null || true)
+assert_eq "sprzątanie odmontowuje i zdejmuje blokadę" "--getro /dev/x1|--setro /dev/x1|umount|--setrw /dev/x1" "$(paste -sd'|' - < "${K3}/slad")"
+assert_eq "…i nic po sobie nie zostawia" "" "$(find "${K3}" -maxdepth 1 \( -name 'slackware-untouched*' -o -name katalog \); grep -o NIE-PRZERWANE <<< "${out}" || true)"
+
 echo "=== Wi-Fi także poza kreatorem ==="
 _oferta() { ( eval "$(sed -n '/^offer_network() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"; NON_INTERACTIVE="$1" DRY_RUN=0; n=0
               eval "screen_wifi_config() { n=\$(( n + 1 )); [[ \${n} -ge $2 ]]; }"

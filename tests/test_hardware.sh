@@ -171,13 +171,22 @@ assert_not_contains "przy ext4 narzędzia btrfs też nie" "btrfs" "${out}"
 
 echo "=== Szukanie innych systemów niczego nie zapisuje ==="
 out=$( mkdir -p "${T}/obce"; TMPDIR="${T}"
-       lsblk() { printf '%s\n' '/dev/sdb1 ext4' '/dev/sdb2 xfs' '/dev/sdb3 btrfs'; }; findmnt() { return 1; }; umount() { :; }
+       lsblk() { printf '%s\n' '/dev/sdb1 ext4' '/dev/sdb2 xfs' '/dev/sdb3 btrfs' '/dev/sdb4 ntfs'; }; findmnt() { return 1; }; umount() { :; }
        blockdev() { if [[ "$1" == --getro ]]; then echo 0; else echo "$1" >> "${T}/obce/opcje"; fi; }
        mount() { echo "$2 $3" >> "${T}/obce/opcje"; return 32; }
        detect_installed_oses >/dev/null 2>&1; paste -sd'|' "${T}/obce/opcje" )
 assert_eq "bez odtwarzania dziennika cudzego systemu, a na czas montowania samo urządzenie tylko do odczytu" \
-    "--setro|ro,noload /dev/sdb1|--setrw|--setro|ro,norecovery /dev/sdb2|--setrw|--setro|ro,rescue=nologreplay /dev/sdb3|--setrw|--setro|ro,rescue=nologreplay,subvol=@ /dev/sdb3|--setrw" "${out}"
-out=$( blockdev() { if [[ "$1" == --getro ]]; then echo 1; else echo "$1"; fi; }; mount() { :; }; mount_untouched /dev/x ext4 /m )
+    "--setro|ro,noload /dev/sdb1|--setrw|--setro|ro,norecovery /dev/sdb2|--setrw|--setro|ro,rescue=nologreplay /dev/sdb3|--setrw|--setro|ro,rescue=nologreplay,subvol=@ /dev/sdb3|--setrw|--setro|ro /dev/sdb4|--setrw" "${out}"
+out=$( blockdev() { if [[ "$1" == --getro ]]; then echo 1; else echo "$1"; fi; }; mount() { :; }; umount() { :; }; mount_untouched /dev/x ext4 /m; release_untouched /m )
 assert_eq "urządzenie, które już było tylko do odczytu, takie zostaje" "" "${out}"
+# btrfs na dwóch dyskach: findmnt zna tylko pierwszy. Blokada drugiego psułaby zapisy działającego systemu.
+mkdir -p "${T}/sys/fs/btrfs/u-u-i-d/devices" "${T}/sys/class/block/sdx3/holders"; touch "${T}/sys/fs/btrfs/u-u-i-d/devices/sdx2" "${T}/sys/class/block/sdx3/holders/dm-0"
+_uzywane() { ( export SYSFS_ROOT="${T}/sys"; findmnt() { [[ "${*: -1}" == /dev/sdx1 ]]; }; mount() { echo "$2"; }; umount() { :; }
+               blockdev() { if [[ "$1" == --getro ]]; then echo "${STAN-0}"; else echo "$1"; fi; }; rc=0; mount_untouched "$1" btrfs /m subvol=@ || rc=$?; release_untouched /m || true; echo "kod ${rc}" ) | paste -sd' ' -; }
+assert_eq "zamontowane: bez blokady" "ro,subvol=@ kod 0" "$(_uzywane /dev/sdx1)"
+assert_eq "drugi dysk zamontowanego btrfs: bez blokady" "ro,subvol=@ kod 0" "$(_uzywane /dev/sdx2)"
+assert_eq "partycja pod LUKS albo LVM: bez blokady" "ro,subvol=@ kod 0" "$(_uzywane /dev/sdx3)"
+assert_eq "wolna: z blokadą" "--setro ro,rescue=nologreplay,subvol=@ --setrw kod 0" "$(_uzywane /dev/sdx4)"
+assert_eq "blokady nie da się założyć: nic nie jest montowane" "kod 1" "$(STAN='' _uzywane /dev/sdx4)"
 
 finish

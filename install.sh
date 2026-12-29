@@ -134,6 +134,7 @@ cleanup() {
         ewarn "Cleaning up mount points..."
         chroot_teardown || true
     fi
+    release_all_untouched || true
     if [[ -n "${_DRY_DIR}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_DRY_LUKS_OPENED:-}" ]]; then cryptsetup luksClose "${_DRY_LUKS_OPENED}" 2>/dev/null || true; fi
     release_lock
@@ -147,6 +148,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'trap - EXIT; cleanup; exit 130' INT
 trap 'trap - EXIT; cleanup; exit 143' TERM
+
+# Partitions that are read-only while they are looked at: cleanup gives them back
+UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/slackware-untouched.XXXXXX")
 
 # --- Parse arguments ---
 MODE="full"

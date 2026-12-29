@@ -228,9 +228,13 @@ initrd() {
 zwykla() {
     vm stan >/dev/null || zimny "$1"
     przygotuj
-    for co in update install-new upgrade-all; do
+    local wy
+    for co in update install-new upgrade-all "upgrade-all"; do
         echo "== slackpkg ${co} ($(date +%T))"
-        vm ssh "slackpkg -batch=on -default_answer=y ${co} > /root/slackpkg-${co}.log 2>&1 < /dev/null; echo kod \$?; tail -3 /root/slackpkg-${co}.log" | tail -4
+        wy=$(vm ssh "slackpkg -batch=on -default_answer=y ${co} > /root/slackpkg-${co}.log 2>&1 < /dev/null; echo kod \$?; tail -3 /root/slackpkg-${co}.log" | tail -4)
+        echo "${wy}"
+        # 50: wymienił sam siebie i prosi o powtórzenie, jak w README
+        if [[ "${co}" == upgrade-all && "${wy}" != *"kod 50"* ]]; then break; fi
     done
     ok "nic nie zostało do zrobienia" "20" "$(vm ssh 'slackpkg -batch=on -default_answer=n upgrade-all > /dev/null 2>&1 < /dev/null; echo $?')"
     vm ssh sync; zimny "$1"

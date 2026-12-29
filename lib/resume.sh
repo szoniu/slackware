@@ -29,13 +29,13 @@ RESUME_LOCKED=""
 # was invisible to --resume (void#36).
 _mount_installed_root() {
     local part="$1" fstype="$2" mp="$3" subvol=""
-    if [[ "${fstype}" == "btrfs" ]] && mount_untouched "${part}" "${fstype}" "${mp}" @; then
+    if [[ "${fstype}" == "btrfs" ]] && mount_untouched "${part}" "${fstype}" "${mp}" subvol=@; then
         subvol="@"
     else
         mount_untouched "${part}" "${fstype}" "${mp}" || return 1
     fi
     [[ -d "${mp}${TARGET_STATE_DIR}" ]] || return 0
-    umount "${mp}" 2>/dev/null || return 1
+    release_untouched "${mp}" || return 1
     mount -o "ro${subvol:+,subvol=${subvol}}" "${part}" "${mp}" 2>/dev/null
 }
 
@@ -62,7 +62,7 @@ with_installed_root() {
         return 1
     fi
     "$@" "${mp}" || rc=$?
-    umount "${mp}" 2>/dev/null || umount -l "${mp}" 2>/dev/null || true
+    release_untouched "${mp}" || true
     rmdir "${mp}" 2>/dev/null || true
     return "${rc}"
 }

@@ -65,15 +65,22 @@ assert_true "drugie wywołanie niczego nie kasuje" checkpoint_reached disks
 
 echo "=== xfs: katalog od razu na swoim miejscu, bo --resume szuka go bez dziennika ==="
 fsfreeze() { echo "$1 ${2/#${MOUNTPOINT}/CEL} $([[ -f "${TARGET}/disks" ]] && echo po || echo przed)" >> "${T}/mroz"; [[ "$1" != -f || -z "${BEZ_MROZU:-}" ]]; }
+mountpoint() { [[ "${NIE_ZAMONTOWANY:-}" != 1 ]]; }
 for _fs in xfs ext4 btrfs; do
     _reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
-    FILESYSTEM="${_fs}" checkpoint_migrate_to_target
+    DRY_RUN=0 FILESYSTEM="${_fs}" checkpoint_migrate_to_target
     assert_eq "${_fs}" "$([[ "${_fs}" != xfs ]] || echo "-f CEL po|-u CEL po")" "$(paste -sd'|' - < "${T}/mroz")"
 done
 _reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
-BEZ_MROZU=1 FILESYSTEM=xfs checkpoint_migrate_to_target
+BEZ_MROZU=1 DRY_RUN=0 FILESYSTEM=xfs checkpoint_migrate_to_target
 assert_eq "czego nie zamrożono, tego nie odmraża" "-f CEL po" "$(paste -sd'|' - < "${T}/mroz")"
-unset -f fsfreeze
+# fsfreeze zamraża system plików, na którym leży katalog: w próbie na sucho dysk gospodarza
+for _co in DRY_RUN NIE_ZAMONTOWANY; do
+    _reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
+    ( DRY_RUN=0; export "${_co}=1"; FILESYSTEM=xfs checkpoint_migrate_to_target )
+    assert_eq "${_co}: niczego nie zamraża" "" "$(cat "${T}/mroz")"
+done
+unset -f fsfreeze mountpoint
 
 echo "=== Zacznij od nowa czyści oba miejsca ==="
 _reset

@@ -10,26 +10,93 @@ btrfs_root_on_subvolume() {
     [[ "${FILESYSTEM:-}" == "btrfs" && -n "${BTRFS_SUBVOLUMES-@}" ]]
 }
 
-# mount_untouched <partition> <fstype> <dir> [subvolume] — Look at a filesystem of
-# somebody else without writing to it
+# mount_untouched <partition> <fstype> <dir> [option] — Look at a filesystem of
+# somebody else without writing to it. The option is a subvolume, as in
+# "subvol=@". Always followed by release_untouched <dir>.
 #
 # "ro" alone does write: after an unclean shutdown ext4, xfs and btrfs replay their
 # journal first, read-only mount or not. Under a system that is only hibernated that
 # destroys the filesystem. ext4 also finishes deleting files that were still open, with
-# "noload" as well; only a device that is read-only itself keeps it from doing so. That
-# happens while mounting, so the device can be given back right after it.
+# "noload" as well, and notes errors it meets while reading; only a device that is
+# read-only itself keeps it from doing so. So the device stays read-only until the
+# filesystem is unmounted.
+#
+# Without a filesystem type the journal is not skipped: the kernel then refuses the
+# mount if there is anything in it.
+#
+# What is seen can be older than what the journal knows. Never take "nothing there" for
+# an answer that allows formatting.
 mount_untouched() {
-    local opts="ro" was=1 rc=0
+    local opts="ro" rc=0
+    # In use: whoever mounted it has replayed the journal, and their writes must not fail
+    if _device_in_use "$1"; then
+        mount -o "ro${4:+,$4}" "$1" "$3" 2>/dev/null || return
+        return 0
+    fi
     case "$2" in
         ext3|ext4) opts+=",noload" ;;
         xfs)       opts+=",norecovery" ;;
         btrfs)     opts+=",rescue=nologreplay" ;;
     esac
-    was=$(blockdev --getro "$1" 2>/dev/null) || was=1
-    if [[ "${was}" == "0" ]]; then blockdev --setro "$1" 2>/dev/null || return 1; fi
-    mount -o "${opts}${4:+,subvol=$4}" "$1" "$3" 2>/dev/null || rc=$?
-    if [[ "${was}" == "0" ]]; then blockdev --setrw "$1" 2>/dev/null || true; fi
+    case "$(blockdev --getro "$1" 2>/dev/null)" in
+        0) # Noted first, so that cleanup can give it back after Ctrl+C. In a file,
+           # because many looks are taken in a subshell.
+           if [[ -z "${UNTOUCHED_LIST:-}" ]]; then UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/slackware-untouched.XXXXXX") || return 1; fi
+           echo "$1 $3" >> "${UNTOUCHED_LIST}" || return 1
+           blockdev --setro "$1" 2>/dev/null || rc=1 ;;
+        1) ;;
+        *) return 1 ;;    # no way to protect it
+    esac
+    if [[ ${rc} -eq 0 ]]; then mount -o "${opts}${4:+,$4}" "$1" "$3" 2>/dev/null || rc=$?; fi
+    if [[ ${rc} -ne 0 ]]; then _unlock_untouched "$3"; fi
     return "${rc}"
+}
+
+# release_untouched <dir> — Unmount it and let the device be written to again
+# Fails when it was busy and could only be detached: the filesystem is then still open
+# in the kernel, and mounting it once more would show the same view of it.
+release_untouched() {
+    local rc=0
+    umount "$1" 2>/dev/null || { rc=1; umount -l "$1" 2>/dev/null || true; }
+    _unlock_untouched "$1"
+    return "${rc}"
+}
+
+# release_all_untouched — For cleanup: what a look has left behind when it was stopped
+release_all_untouched() {
+    [[ -n "${UNTOUCHED_LIST:-}" && -f "${UNTOUCHED_LIST}" ]] || return 0
+    local dir
+    while read -r _ dir; do
+        if [[ -z "${dir}" ]]; then continue; fi
+        umount "${dir}" 2>/dev/null || umount -l "${dir}" 2>/dev/null || true
+        _unlock_untouched "${dir}"
+        rmdir "${dir}" 2>/dev/null || true
+    done <<< "$(cat "${UNTOUCHED_LIST}")"
+    rm -f "${UNTOUCHED_LIST}"
+}
+
+# _unlock_untouched <dir> — The devices mount_untouched has locked for this directory
+_unlock_untouched() {
+    local dev dir rest=""
+    [[ -n "${UNTOUCHED_LIST:-}" && -f "${UNTOUCHED_LIST}" ]] || return 0
+    while read -r dev dir; do
+        if [[ -z "${dev}" ]]; then continue; fi
+        if [[ "${dir}" != "$1" ]]; then rest+="${dev} ${dir}"$'\n'; continue; fi
+        blockdev --setrw "${dev}" 2>/dev/null || ewarn "${dev} stays read-only until a restart (blockdev --setrw ${dev})"
+    done <<< "$(cat "${UNTOUCHED_LIST}")"
+    printf '%s' "${rest}" > "${UNTOUCHED_LIST}"
+}
+
+# _device_in_use — Is the device part of something that is mounted or open?
+#
+# findmnt names one device of a btrfs, although others can belong to it: those are in
+# sysfs, for as long as it is mounted. Holders are LUKS, LVM and RAID on top of it.
+_device_in_use() {
+    local name sys="${SYSFS_ROOT:-/sys}"
+    findmnt -rn -S "$1" >/dev/null 2>&1 && return 0
+    name=$(readlink -f "$1") || return 1
+    name="${name##*/}"
+    compgen -G "${sys}/fs/btrfs/*/devices/${name}" >/dev/null || compgen -G "${sys}/class/block/${name}/holders/*" >/dev/null
 }
 
 # stay_awake — No sleep while the installer works, for as long as this process lives
@@ -443,8 +510,11 @@ checkpoint_migrate_to_target() {
     export CHECKPOINT_DIR
     # --resume looks for this directory without replaying a journal. xfs keeps there what
     # sync has written, for up to half a minute; freezing it puts everything in its place.
-    if [[ "${FILESYSTEM:-}" == "xfs" ]] && fsfreeze -f "${MOUNTPOINT}" 2>/dev/null; then
-        fsfreeze -u "${MOUNTPOINT}" || die "Cannot thaw ${MOUNTPOINT}: fsfreeze -u ${MOUNTPOINT}"
+    # Only a mounted target: fsfreeze takes any directory and freezes what it lies on, in
+    # a dry run the disk of the running system. Ctrl+C must not come in between.
+    if [[ "${FILESYSTEM:-}" == "xfs" && "${DRY_RUN:-0}" != "1" ]] && mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
+        ( trap '' INT TERM HUP; if fsfreeze -f "${MOUNTPOINT}" 2>/dev/null; then fsfreeze -u "${MOUNTPOINT}"; fi ) || \
+            die "Cannot thaw ${MOUNTPOINT}: fsfreeze -u ${MOUNTPOINT}"
     fi
 }
 

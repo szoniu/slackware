@@ -55,6 +55,9 @@ echo "$*" >> "${STAN}/mount"
 [[ "$2" == ro,*subvol=@ && "$3" == "/dev/mapper/${LUKS_NAME}" ]] || exit 32
 cp -a "${DYSK}/@/." "$4/"
 A
+_atrapa blockdev <<'A'
+[[ "$1" != --getro ]] || echo 0
+A
 _atrapa umount <<'A'
 case "$1" in "${TMPDIR}"/slackware-resume.*) find "$1" -mindepth 1 -delete ;; esac
 A

@@ -423,7 +423,7 @@ _detect_linux_on_partition() {
     else
         tmp_mount=$(mktemp -d /tmp/os-detect-XXXXXX)
 
-        if ! mount_untouched "${part}" "${fstype}" "${tmp_mount}" "${subvol}"; then
+        if ! mount_untouched "${part}" "${fstype}" "${tmp_mount}" "${subvol:+subvol=${subvol}}"; then
             rmdir "${tmp_mount}" 2>/dev/null || true
             return
         fi
@@ -440,7 +440,7 @@ _detect_linux_on_partition() {
     fi
 
     if [[ "${needs_umount}" -eq 1 ]]; then
-        umount "${tmp_mount}" 2>/dev/null || true
+        release_untouched "${tmp_mount}" || true
         rmdir "${tmp_mount}" 2>/dev/null || true
     fi
 }
@@ -458,7 +458,7 @@ _detect_ntfs_on_partition() {
     else
         tmp_mount=$(mktemp -d /tmp/os-detect-XXXXXX)
 
-        if ! mount -o ro "${part}" "${tmp_mount}" 2>/dev/null; then
+        if ! mount_untouched "${part}" ntfs "${tmp_mount}"; then
             rmdir "${tmp_mount}" 2>/dev/null || true
             return
         fi
@@ -471,7 +471,7 @@ _detect_ntfs_on_partition() {
     fi
 
     if [[ "${needs_umount}" -eq 1 ]]; then
-        umount "${tmp_mount}" 2>/dev/null || true
+        release_untouched "${tmp_mount}" || true
         rmdir "${tmp_mount}" 2>/dev/null || true
     fi
 }
