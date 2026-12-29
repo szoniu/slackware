@@ -326,6 +326,12 @@ _post() {
       echo "$1"; echo run_post_install; } > "${K}/install.sh"
     I="${K}/install.sh"; _run "${@:2}"; I="${SCRIPT_DIR}/install.sh"
 }
+# Kreator na sucho zaczyna od nowa, czyli czyści uwagi poprzedniej próby: swoje, nie prawdziwej
+echo "uwaga z prawdziwej instalacji" > "${T}/run.skipped"
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'take_lock() { :; }; init_dialog() { :; }'
+  echo 'run_configuration_wizard() { checkpoint_clear; record_problem sucho; echo KREATOR; exit 0; }; main'; } > "${K}/install.sh"
+out=$(I="${K}/install.sh"; _run --dry-run)
+assert_eq "próba na sucho nie rusza uwag prawdziwej, przerwanej instalacji" "KREATOR uwaga z prawdziwej instalacji" "$(grep -o KREATOR <<< "${out}") $(cat "${T}/run.skipped" 2>/dev/null)"
 out=$(_post '') && rc=0 || rc=$?
 assert_eq "Esc na ostatnim oknie nie przerywa (dialog zwraca 1)" "0" "${rc}"
 assert_contains "udana instalacja" "OKNO: Installation Complete" "${out}"

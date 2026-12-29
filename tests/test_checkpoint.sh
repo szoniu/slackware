@@ -96,9 +96,7 @@ echo "=== Uwagi z faz przed chrootem przeżywają odcięcie prądu ==="
 _reset; SKIPPED_LOG="${T}/uwagi"; echo "czas zgubione pliki" > "${SKIPPED_LOG}"
 checkpoint_set "preflight" 2>/dev/null
 assert_false "zanim jest dysk: zostają na live ISO" test -e "${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
-( DRY_RUN=1 CHECKPOINT_DIR="${TARGET}"; checkpoint_set "disks" 2>/dev/null )
-assert_eq "próba na sucho ich nie rusza" "czas zgubione pliki" "$(cat "${SKIPPED_LOG}")"
-CHECKPOINT_DIR="${TARGET}"; DRY_RUN=0 checkpoint_set "pkg_install" 2>/dev/null; DRY_RUN=0 checkpoint_set "chroot" 2>/dev/null
+CHECKPOINT_DIR="${TARGET}"; checkpoint_set "pkg_install" 2>/dev/null; checkpoint_set "chroot" 2>/dev/null
 assert_eq "z punktem kontrolnym są na dysku, raz" "czas zgubione pliki" "$(cat "${MOUNTPOINT}/var/log/slackware-installer-skipped.log")"
 assert_eq "…więc po wznowieniu trafią do podsumowania" "" "$(cat "${SKIPPED_LOG}")"
 

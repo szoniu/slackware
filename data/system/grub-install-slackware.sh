@@ -18,6 +18,9 @@ SPARE="$ESP/EFI/BOOT/BOOTX64.EFI"
 # "<checksum of the loader> <boot id>": what was installed, and during which run of
 # the system. Next to the modules, because a rollback takes those along.
 RECORD="$R/boot/grub/x86_64-efi/slackware-loader"
+# "<pending|done> <boot id>": does EFI/BOOT still have to get the new loader, and during
+# which run of the system was the copy beside it (.old) made
+SPARE_STATE="$R/boot/grub/x86_64-efi/slackware-spare"
 BOOT_ID=$(cat "${R}/proc/sys/kernel/random/boot_id" 2>/dev/null)
 MODULES="normal configfile linux echo test true sleep search search_fs_uuid search_fs_file search_label
     part_gpt fat btrfs ext2 xfs gzio zstd all_video efi_gop efi_uga video video_fb gfxterm font terminal loadenv
@@ -65,10 +68,14 @@ if loader_is_proven; then copy_to_spare || fail "cannot save the present loader 
 
 device=$(findmnt -nro SOURCE -M "$ESP" | tail -n 1)
 guid=$(blkid -s PARTUUID -o value "$device")
-# Installed before, and the entry is gone: this firmware forgets them
-forgotten="" last_id=""
-if [ -r "$RECORD" ]; then read -r _ last_id < "$RECORD"; fi
-if [ -s "$RECORD" ] && [ -n "$guid" ] && ! entry_exists "$guid"; then forgotten=yes; fi
+# Installed before, and the entry is gone: this firmware forgets them. Noted, because the
+# entry made below is there until the restart, also for a second try.
+spare="" old_id=""
+if [ -r "$SPARE_STATE" ]; then read -r spare old_id < "$SPARE_STATE"; fi
+if [ -s "$RECORD" ] && [ -n "$guid" ] && ! entry_exists "$guid"; then
+    spare=pending
+    echo "$spare $old_id" > "$SPARE_STATE" || fail "cannot write $SPARE_STATE"
+fi
 
 modules=""
 for m in $MODULES; do
@@ -101,12 +108,14 @@ fi
 # Without a lasting entry the firmware starts the spare, at every start. It would keep
 # the GRUB of the first day, so it gets the new one; the one before it stays beside it.
 # After a second new one without a restart that is still the one the machine was started by.
-if [ -n "$guid" ] && ! cmp -s "$LOADER" "$SPARE" && { [ -n "$forgotten" ] || ! entry_exists "$guid"; }; then
-    if [ ! -s "$SPARE.old" ] || [ "$last_id" != "$BOOT_ID" ]; then
-        cp "$SPARE" "$SPARE.old" || rm -f "$SPARE.old"
+if [ -n "$guid" ] && ! cmp -s "$LOADER" "$SPARE" && { [ "$spare" = pending ] || ! entry_exists "$guid"; }; then
+    if [ ! -s "$SPARE.old" ] || [ "$old_id" != "$BOOT_ID" ]; then
+        if cp "$SPARE" "$SPARE.old"; then old_id="$BOOT_ID"; else rm -f "$SPARE.old"; fi
+        echo "pending $old_id" > "$SPARE_STATE"
     fi
     copy_to_spare || { echo "$SPARE could not be replaced, the machine starts with the old GRUB" >&2; exit 1; }
 fi
+if [ -e "$SPARE_STATE" ]; then echo "done $old_id" > "$SPARE_STATE"; fi
 # Last: slackpkg-snapshot takes this for the proof that all of it is done
 echo "$(loader_sum) $BOOT_ID" > "$RECORD" || fail "cannot write $RECORD"
 sync -f "$RECORD"

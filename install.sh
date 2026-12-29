@@ -619,6 +619,7 @@ main() {
         _DRY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-dry-run.XXXXXX")
         MOUNTPOINT="${_DRY_DIR}/target"
         CHECKPOINT_DIR="${_DRY_DIR}/checkpoints"
+        SKIPPED_LOG="${_DRY_DIR}/skipped.log"
         if [[ "${MODE}" == "full" || "${MODE}" == "resume" ]]; then CONFIG_FILE="${_DRY_DIR}/config"; fi
     fi
 

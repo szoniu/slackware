@@ -623,9 +623,19 @@ WPIS=bbbb-2 _hak stary dobry; echo trzeci > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"
 sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
 assert_eq "druga wymiana w tym samym uruchomieniu: obok dalej ten sprzed pierwszej" "nowy dobry" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -)"
 _atrapa mv <<< 'if [[ -n "${PELNY_ESP:-}" && "$*" == *BOOTX64.EFI ]]; then exit 1; fi; exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"'
-export PELNY_ESP=1; WPIS=bbbb-2 _hak stary dobry; unset PELNY_ESP
+export PELNY_ESP=1; WPIS=bbbb-2 _hak stary dobry; unset PELNY_ESP; command rm -f "${ATRAPY}/mv"; hash -r
 assert_eq "zapasu nie dało się wymienić: kod 1 i bez zapisu, że gotowe" "1 dobry stary" "${KOD} ${ZAPAS} $(cut -d' ' -f1 "${S}/boot/grub/x86_64-efi/slackware-loader" | grep -qx "$(echo stary | sha256sum | cut -d' ' -f1)" && echo stary)"
-command rm -f "${ATRAPY}/mv"; hash -r
+# Drugie podejście widzi już wpis, który powstał za pierwszym i zniknie przy restarcie
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "druga próba po nieudanej: zapas dalej czeka na wymianę i ją dostaje" "nowy dobry done" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -) $(cut -d' ' -f1 "${S}/boot/grub/x86_64-efi/slackware-spare")"
+export GRUB_ODMAWIA=1; WPIS=bbbb-2 _hak stary dobry; unset GRUB_ODMAWIA
+printf 'Boot0002* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' >> "${S}.efi"; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "…także gdy pierwsza stanęła na grub-install, a wpis już powstał" "nowy" "$(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI")"
+# Wymiana na taki sam program nie jest kopią: następna dalej ma co zachować
+WPIS=bbbb-2 _hak stary dobry; echo v1 > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old"; echo "done dawny-start" > "${S}/boot/grub/x86_64-efi/slackware-spare"; printf 'nic\n' > "${S}.efi"
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1; echo v2 > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; printf 'nic\n' > "${S}.efi"
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "obok trafia ten, z którego maszyna wstała, nie starszy" "nowy v2" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -)"
 assert_eq "pierwsza instalacja, bez śladu poprzedniej: nowy wpis wystarcza" "0 dobry" "$(WPIS=bbbb-2 BEZ_SLADU=1 _hak "" dobry; echo "${KOD} ${ZAPAS}")"
 
 finish
