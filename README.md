@@ -60,7 +60,7 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 - Innych kompozytorów, na przykład mango i niri, instalator nie buduje, a dystrybucja ich nie ma. Można je dodać później ze źródeł: [`docs/pulpit.md`](docs/pulpit.md), „mango i niri”.
 - Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
 - Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
-- Zegar sprzętowy ma być w UTC, a czasu nic samo nie pobiera. Sprawdź datę po pierwszym starcie (po Windows bywa przesunięta). Synchronizacja: odkomentuj serwery w `/etc/ntp.conf`, potem `chmod +x /etc/rc.d/rc.ntpd`.
+- Czas: zegar sprzętowy jest w UTC, a `ntpd` bierze czas z `pool.ntp.org` przy każdym starcie. Instalator zapisuje czas do zegara sprzętowego, gdy zgadza się z zegarem serwera pakietów; inaczej mówi o tym w podsumowaniu (typowo po Windows) i poprawi to `ntpd`, gdy komputer ma sieć. Bez `ntpd`: `chmod -x /etc/rc.d/rc.ntpd`.
 - Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups`, od razu `/etc/rc.d/rc.cups start`.
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.

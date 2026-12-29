@@ -33,4 +33,5 @@ services_enable() {
             einfo "Service off: ${name}"
         fi
     done
+    if feature_wanted desktop; then ntpd_enable; fi
 }

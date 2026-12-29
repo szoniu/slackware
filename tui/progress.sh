@@ -240,6 +240,7 @@ _run_chroot_with_live_output() {
     # purpose — a resumed install re-copies resolv.conf, so removing it from a
     # checkpointed phase left it behind. Also runs after the after_finalize hook.
     drop_dns_info
+    save_hardware_clock
     chroot_teardown
 
     unset LIVE_OUTPUT
