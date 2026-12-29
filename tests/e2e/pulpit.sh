@@ -10,6 +10,7 @@
 #   pulpit.sh uprawnienia [zrzut.png] okno polkit przyjmuje hasło użytkownika z wheel
 #   pulpit.sh blokada [zrzut.png]     blokada, złe hasło, dobre hasło
 #   pulpit.sh wylacz [zrzut.png]      wyłączenie z menu programów
+#   pulpit.sh hibernacja <dysk>       czy system hibernuje, a jeśli tak, to czy z tego wstaje
 #   pulpit.sh calosc <dysk> <katalog zrzutów>    zimny start i wszystko po kolei
 #
 # Miejsca kliknięć są z ekranu 1920x1080 i Plasmy 6.7. Po większej zmianie wyglądu
@@ -121,6 +122,20 @@ wylacz() {
     vm shot "${VM_DIR}/pulpit-blad.png"; die "maszyna działa minutę po wyłączeniu z menu"
 }
 
+# hibernacja <dysk> — bez resume= komputer zapisuje pamięć, a potem startuje od zera
+hibernacja() {
+    local moze i; vm stop >/dev/null; inst start_z_dysku "$1" | tail -1
+    moze=$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')
+    echo "  elogind: czy można hibernować: ${moze}"
+    if [[ "${moze}" != *yes* ]]; then echo "HIBERNACJA NIEDOSTĘPNA"; return 0; fi
+    vm ssh 'touch /run/niezapisana-praca; sync; nohup sh -c "sleep 1; loginctl hibernate" > /dev/null 2>&1 < /dev/null &'
+    for i in $(seq 1 90); do vm stan >/dev/null || break; sleep 1; done
+    if vm stan >/dev/null; then die "maszyna nie zahibernowała w 90 s"; fi
+    echo "  zapisała pamięć i wyłączyła się po ${i} s"
+    inst start_z_dysku "$1" | tail -1
+    if vm ssh 'test -e /run/niezapisana-praca'; then echo "HIBERNACJA DZIAŁA"; else die "po hibernacji system wstał od zera: niezapisana praca przepadła"; fi
+}
+
 calosc() {
     local dysk="$1" z="$2"
     mkdir -p "${z}"
@@ -138,6 +153,6 @@ calosc() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|calosc) "${cmd}" "$@" ;;
-    *) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|hibernacja|calosc) "${cmd}" "$@" ;;
+    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
