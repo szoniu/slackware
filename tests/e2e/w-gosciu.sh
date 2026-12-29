@@ -8,6 +8,7 @@
 #   obcy_dysk                             na drugim dysku (vm.sh, VM_DRUGI) cudze systemy, zostawione zamontowane
 #   suma_obcego                           sha256 całego drugiego dysku
 #   podglad                               to, co kreator i --resume robią z cudzymi partycjami, zanim ktoś coś wybierze
+#   kto_trzyma                            dlaczego /dev/mapper/cryptroot nie daje się zamknąć
 #   punkt <faza>                          czy przerwana instalacja ma już zapisany punkt tej fazy
 #   odetnij <faza> <przed|w|po> <sekundy> hak, który w tej fazie startuje maszynę od nowa bez zapisu (fazy.sh)
 #
@@ -92,6 +93,16 @@ postep() {
     bez_celu
 }
 
+kto_trzyma() {
+    local p n k; n=$(lsblk -dnro MAJ:MIN /dev/mapper/cryptroot 2>/dev/null) || { echo "zamknięty"; return 0; }
+    dmsetup info -c --noheadings -o name,open cryptroot; lsblk -nro NAME,TYPE,MOUNTPOINTS /dev/mapper/cryptroot; losetup -a
+    for p in /proc/[0-9]*; do
+        k=$(tr '\0' ' ' < "${p}/cmdline" 2>/dev/null | cut -c1-90)
+        if grep -q cryptroot "${p}/mountinfo" 2>/dev/null; then echo "montowanie: ${p#/proc/} ${k}: $(grep cryptroot "${p}/mountinfo" | awk '{ print $5, $7 }' | head -3 | paste -sd';' -)"; fi
+        find "${p}/cwd" "${p}/root" "${p}/exe" "${p}/fd" -type l -printf '%l\n' 2>/dev/null | grep -E '/mnt/slackware|cryptroot' | sort -u | head -2 | sed "s|^|plik: ${p#/proc/} ${k}: |" || true
+    done
+    echo "numer urządzenia ${n}"
+}
 punkt() { cel ro,subvol=@; if [[ -e "/mnt/var/lib/slackware-installer/checkpoints/$1" ]]; then echo zapisany; else echo brak; fi; bez_celu; }
 
 # Komputer z innymi systemami, wyłączony nagle: EFI z Windows, trzy Linuksy z otwartym
