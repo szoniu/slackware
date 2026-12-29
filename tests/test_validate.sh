@@ -66,6 +66,11 @@ _bad "użytkownik root" "system account" USERNAME=root
 _bad "nazwa konta systemowego" "system account" USERNAME=games
 _bad "użytkownik wielką literą" "USERNAME" USERNAME=Jan
 _bad "użytkownik ze ścieżką" "USERNAME" USERNAME=../x
+# Przy angielskim języku live ISO bash zalicza "ł" do [a-z], a useradd nie
+if locale -a 2>/dev/null | grep -ix 'en_US.utf-\?8' >/dev/null; then
+    _bad "polska litera w nazwie, język angielski" "USERNAME" USERNAME=łukasz LC_ALL=en_US.UTF-8
+    _bad "…i w nazwie komputera" "HOSTNAME" HOSTNAME=łódź LC_ALL=en_US.UTF-8
+fi
 # chpasswd czyta linie "konto:hash": znak końca linii ustawiłby hasło innego konta
 _bad "hash z drugą linią" "USER_PASSWORD_HASH" $'USER_PASSWORD_HASH=$6$a$b\nroot:$6$c$d'
 _bad "hash z dwukropkiem" "ROOT_PASSWORD_HASH" 'ROOT_PASSWORD_HASH=$6$a:b'
