@@ -30,8 +30,17 @@ bez_zmian "obejrzany przez kreator i --resume"
 echo "== Instalacja przerwana"
 # Nazwy zamieniają się same między startami, więc cel wskazuje numer seryjny
 cel=$(vm ssh 'lsblk -dnro NAME,SERIAL' | awk '$2 == "SLACKWARE-TEST" { print "/dev/" $1 }')
-inst konf TARGET_DISK="${cel}" "$@"; inst start; inst awaria "${dysk}" 40 >/dev/null
-nasz=$(cut -d' ' -f1 "${VM_DIR}/przed-awaria.txt")
+inst konf TARGET_DISK="${cel}" "$@"; 
+# Hak w maszynie, nie liczenie pakietów przez SSH: gdy ono na chwilę stanie, instalacja
+# zdąży się skończyć
+g odetnij pkg_install w 12; inst start
+cicho=0
+for _ in $(seq 1 200); do
+    if vm ssh true 2>/dev/null; then cicho=0; else cicho=$(( cicho + 1 )); fi
+    [[ ${cicho} -lt 2 ]] || break
+    sleep 1
+done
+[[ ${cicho} -ge 2 ]] || die "prąd nie zgasł w trakcie instalowania pakietów"
 
 echo "== Kolejność dysków zamieniona"
 teraz="${cel}"
@@ -44,8 +53,9 @@ done
 [[ "${teraz}" != "${cel}" ]] || die "nazwy dysków nie dały się zamienić"
 echo "  OK   nasz dysk nazywał się ${cel}, a teraz ${teraz}"
 bez_zmian "po instalacji przerwanej odcięciem prądu"
+nasz=$(g uuid_naszego); g postep | tail -1 | sed 's/^/  pakietów w dzienniku: /'
 inst start --resume; inst czekaj
-ok "instalacja dokończona na tym samym systemie plików" "${nasz}" "$(vm ssh 'P=$(lsblk -dnro NAME,SERIAL | awk "\$2 == \"SLACKWARE-TEST\" { print \$1 }")2; if [ "$(blkid -s TYPE -o value /dev/$P)" = crypto_LUKS ]; then cryptsetup open --key-file /root/.haslo /dev/$P t; blkid -s UUID -o value /dev/mapper/t; cryptsetup close t; else blkid -s UUID -o value /dev/$P; fi')"
+ok "instalacja dokończona na tym samym dysku, bez formatowania" "${nasz}" "$(g uuid_naszego)"
 bez_zmian "po --resume przy zamienionej kolejności"
 
 echo "== Zimny start, w obu kolejnościach"

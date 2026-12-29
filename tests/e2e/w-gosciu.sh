@@ -143,6 +143,7 @@ sam_noload() {
     po=$(sha256sum < /root/kopia.img); rm /root/kopia.img
     if [[ "${przed}" == "${po}" ]]; then echo "  (samo ro,noload tego ext4 nie zmienia)"; else echo "  OK   samo ro,noload zmienia ten ext4, więc urządzenie musi być tylko do odczytu"; fi
 }
+uuid_naszego() { blkid -s UUID -o value "${CZESC}"; }
 suma_obcego() { sha256sum < "$(dysk_o_numerze OBCY-DYSK)" | cut -d' ' -f1; }
 podglad() {
     # shellcheck source=/dev/null
