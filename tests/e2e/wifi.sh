@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/e2e/wifi.sh <dysk> <katalog zrzutów> — ekran Wi-Fi kreatora z prawdziwym połączeniem
+# tests/e2e/wifi.sh <dysk> <katalog zrzutów> [mieszana] — ekran Wi-Fi kreatora z prawdziwym połączeniem
 #
 # Live ISO Fedory z punktem dostępowym w środku (wifi-w-gosciu.sh). Klawiszami: złe hasło,
 # potem dobre, i dalej na sucho do wyboru dysku. Przedtem: VM_LIVE=fedora vm.sh setup.
@@ -12,7 +12,7 @@ dysk="${1:?dysk}"; OUT="${2:?katalog zrzutów}"; mkdir -p "${OUT}"
 source "${HERE}/okna.sh"
 g() { vm ssh "bash /root/slackware/tests/e2e/wifi-w-gosciu.sh $*"; }
 
-vm stop >/dev/null; vm live "${dysk}"; vm wpusc; vm wgraj; g start
+vm stop >/dev/null; vm live "${dysk}"; vm wpusc; vm wgraj; g start "${3:-}"
 vm qmp key ctrl-alt-f3; sleep 2; vm qmp type 'root\n'; sleep 2
 vm qmp type 'clear; cd /root/slackware && script -qfc "./install.sh --dry-run" /root/ekran.txt\n'
 ekran witaj "Press OK to check" ret;     ekran wymagania "Prerequisites" ret
