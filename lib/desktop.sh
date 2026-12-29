@@ -13,7 +13,6 @@ source "${LIB_DIR}/protection.sh"
 readonly DESKTOP_COLOR="#4682B4"
 readonly DESKTOP_COLOR_RGB="70,130,180"    # the same, as KDE writes it
 
-# desktop_install — Phase
 # _desktop_no_hibernation — Not offered, because nothing would wake up from it
 #
 # With swap on the disk Plasma shows "Hibernate" and may choose it by itself when the
@@ -28,6 +27,7 @@ _desktop_no_hibernation() {
         "[Sleep]" AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no > "${dir}/10-no-hibernation.conf"
 }
 
+# desktop_install — Phase
 desktop_install() {
     _desktop_keyboard
     _desktop_color
