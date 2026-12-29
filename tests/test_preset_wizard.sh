@@ -295,6 +295,7 @@ _account() {
         _configure_sudo_wheel() { :; }
         _set_password_hash() { :; }
         ROOT_PASSWORD_HASH=x
+        export SYS_ROOT="${T}/puste"  # nigdy /etc maszyny, na której działa test
         USER_GROUPS="wheel"
         system_create_users >/dev/null 2>&1
         cat "${CALLS}"
@@ -309,7 +310,7 @@ USER_FULLNAME=""
 assert_eq "bez pełnego imienia: useradd bez -c" \
     "[useradd][-m][-G][wheel][-s][/bin/bash][jan]" "$(_account 0)"
 
-out=$( ( DRY_RUN=1 USERNAME=games ROOT_PASSWORD_HASH=x; id() { [[ "$1" == -u ]] && echo 12; return 0; }
+out=$( ( export SYS_ROOT="${T}/puste"; DRY_RUN=1 USERNAME=games ROOT_PASSWORD_HASH=x; id() { [[ "$1" == -u ]] && echo 12; return 0; }
          getent() { :; }; _set_password_hash() { :; }; system_create_users ) 2>&1 ) && rc=0 || rc=$?
 assert_eq "konto systemowe o tej nazwie: stop zamiast hasła na koncie bez powłoki" "1" "${rc}"
 assert_contains "…z powodem" "system account" "${out}"

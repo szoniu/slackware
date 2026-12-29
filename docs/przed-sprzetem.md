@@ -19,33 +19,33 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Kreator i instalacja jednym ciągiem | tylko krótka lista (etap 1); od etapu 2 kreator tylko na sucho | **tak**, pełny zestaw, wszystko klawiszami (`czlowiek.sh`) |
 | Wstecz i zmiana wyborów | test na zaślepkach | **tak**: odmowa na dysku, ext4 i partycja wymiany, powrót o dwa ekrany, btrfs z LUKS, pomyłka w haśle; podsumowanie zgodne z ostatnimi wyborami |
 | `--dry-run` nie zmienia dysku | maszyna, każdy etap | **tak**, obejrzane też przez krytyka: każde polecenie zapisujące jest za warunkiem |
-| `--configure` zapisuje plik, a `--install` go bierze | test na zaślepkach | |
+| `--configure` zapisuje plik, a `--install` go bierze | test na zaślepkach | **tak**, dwa osobne uruchomienia, pełny zestaw; po zimnym starcie te same pliki co po kreatorze jednym ciągiem |
 | Preset zapisany na jednej maszynie działa na drugiej | test na zaślepkach | **tak**, preset z kreatora na czystej maszynie; haseł ani dysku w nim nie ma |
 | **Dysk** | | |
 | Nietknięte inne dyski | logika wyboru dysku; maszyna z jednym dyskiem | **tak**, suma całego obcego dysku z trzema brudnymi systemami bez zmian (`dwa-dyski.sh`) |
 | Kolejność dysków inna po restarcie | odtworzone na kodzie i pętlach, nie na dwóch dyskach maszyny | **tak**, przerwana na `/dev/sda`, dokończona na `/dev/sdb` |
-| ext4 i xfs z pełnym zestawem | nie; ext4 tylko partycjonowanie i montowanie | |
-| Próg 40 GB i zapas na pakiety | policzone z pomiaru, dysk maszyny ma 45 GB | |
+| ext4 i xfs z pełnym zestawem | nie; ext4 tylko partycjonowanie i montowanie | **ext4 tak**, pełny zestaw i zimny start. **xfs tylko z krótką listą** (instalacja, zimny start, prąd odcięty w trzech fazach); pełnego zestawu na xfs nie było |
+| Próg 40 GB i zapas na pakiety | policzone z pomiaru, dysk maszyny ma 45 GB | **tak** od dołu: pełny zestaw mieści się na ext4 na dysku 38 GB, czyli poniżej progu. Na btrfs dysk miał 45 GB |
 | **Pakiety** | | |
-| Zły podpis albo suma zatrzymuje instalację | maszyna (`instalacja.sh most`), krótka lista | |
+| Zły podpis albo suma zatrzymuje instalację | maszyna (`instalacja.sh most`), krótka lista | **tak**, powtórzone: podmieniona lista sum odpada na podpisie, podmieniony pakiet na sumie, w obu razach nic nie zostało zainstalowane |
 | Prawdziwy serwer pakietów | krótka lista (etap 1); pełny zestaw tylko z kopii | **tak**, pełny zestaw z `mirrors.slackware.com` (jeden przebieg) |
-| Lista starsza niż 30 dni wymaga zgody | test na zaślepkach | |
+| Lista starsza niż 30 dni wymaga zgody | test na zaślepkach | **tak**, serwer z listą sprzed 70 dni: odmowa i wskazówka, dysk nietknięty (`klopoty.sh stara_lista`) |
 | Brak sieci w trakcie pobierania | test na zaślepkach | **tak**: 15 s przerwy przechodzi samo; bez powrotu sieci koniec po 3 min z nazwą kroku, potem `--resume` i te same pliki |
 | Pełny dysk w trakcie | test na zaślepkach | **tak**, staje z nazwą pakietu; po zwolnieniu miejsca `--resume` i te same pliki |
 | **Wznowienie** | | |
 | `--resume` w każdej fazie | odcięcie tylko w `pkg_install` (krótka lista) | **tak**, trzy łańcuchy (`fazy.sh`): 16 odcięć po fazie, 16 zaraz po zapisaniu punktu, 14 w środku fazy (bez `services` i `desktop`, za krótkie) |
 | Po wznowieniu żaden plik nie jest pusty ani stary | baza pakietów i `po-starcie.sh`; treści plików nikt nie porównał z pakietami | **tak**, suma każdego pliku z zawartością pakietów (`pakiety.py`), różnice jak po instalacji bez awarii |
-| `--resume` z zamkniętego kontenera, także po złym haśle | maszyna, etap 2 | |
+| `--resume` z zamkniętego kontenera, także po złym haśle | maszyna, etap 2 | z dobrym hasłem **tak**, w każdej fazie. Złe hasło przy `--resume` **niepowtórzone**: dowód z etapu 2 i testy |
 | **System** | | |
-| LUKS2 z Argon2id, jedno hasło, trzy warianty | maszyna, zimny start, etap 2 | |
-| Plasma, SDDM, dźwięk, sieć, polkit, blokada, wyłączenie | maszyna, etap 4 | **tak** na instalacji z prawdziwego serwera; wyłączenie z menu do powtórzenia (zmieniło się położenie przycisku) |
+| LUKS2 z Argon2id, jedno hasło, trzy warianty | maszyna, zimny start, etap 2 | wariant domyślny (jedno hasło w GRUB-ie) **tak**, w każdym przebiegu z LUKS. Dwa pozostałe **niepowtórzone**: dowód z etapu 2 |
+| Plasma, SDDM, dźwięk, sieć, polkit, blokada, wyłączenie | maszyna, etap 4 | **tak**, razem z wyłączeniem z menu, także na końcowym kodzie |
 | mango i niri po wizardzie z dotfiles | maszyna, system ze stanu z 19.10.2026, etap 5 | **tak**, zimny start, logowanie w SDDM, pasek, terminal ze skrótu, menu, program X11 (`komplet.sh`, zrzuty obejrzane); wizard zbudował wszystko w 37 minut |
 | Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | **tak**, jądro 7.2.11 -> 7.3.11 i z powrotem, pełny zestaw z trzema sesjami, każdy plik jak przed aktualizacją |
 | Aktualizacja i cofnięcie, gdy są też mango i niri | aktualizacja tak (etap 5), cofnięcie nie | **tak**, logowanie do wszystkich trzech sesji przed aktualizacją, po niej (z przebudową hyprgraphics i quickshella) i po cofnięciu |
 | Zegar sprzętowy i `ntpd` (#12) | nie było | **tak**, zimny start z zegarem o godzinę do przodu, poprawiony po ok. 14 s |
-| Komputer nie gubi pracy przez hibernację | nie było | bez blokady **gubi**: zapisuje pamięć, wyłącza się i wstaje od zera. Stąd blokada; że działa, sprawdza końcowa runda. Sama hibernacja to #13 |
+| Komputer nie gubi pracy przez hibernację | nie było | bez blokady **gubi**: zapisuje pamięć, wyłącza się i wstaje od zera. Po blokadzie system odpowiada, że hibernować nie umie, a Plasma tego nie proponuje. Sama hibernacja to #13 |
 | Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | **tak** (`obietnice.sh`) |
-| Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | |
+| Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | **tak**, na ext4, jądro 7.2.11 -> 7.3.11, zimny start. `upgrade-all` trzeba uruchomić dwa razy (za pierwszym `slackpkg` wymienia sam siebie), a po aktualizacji zostają 32 pliki `.new` do przejrzenia; README mówi o obu |
 
 ## Przebiegi
 
@@ -74,6 +74,22 @@ Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pami
 | Kreator klawiszami, pełny zestaw z prawdziwego serwera | c6ab5cc | zielony |
 | Pulpit na tej instalacji | c6ab5cc | zielony poza wyłączeniem z menu |
 | Preset na czystej maszynie, stan `-current` z 19.10.2026 | c6ab5cc | zielony |
+| `--configure`, potem osobno `--install`, pełny zestaw | c520a2d | zielony, 685 390 plików jak we wzorcu |
+| Pulpit na tej instalacji, z wyłączeniem z menu | c520a2d | zielony |
+| Hibernacja po blokadzie | c520a2d | niedostępna, tak jak ma być |
+| Podmieniony pakiet i podmieniona lista; lista sprzed 70 dni | c520a2d | trzy odmowy, nic nie zainstalowane |
+| xfs, krótka lista | c520a2d | zielony |
+| ext4 z LUKS z live ISO Fedory 45 | 119a4de | zielony |
+| ext4, pełny zestaw, dysk 38 GB | 893fc2d | zielony |
+| Aktualizacja z migawką, przerwana, z uszkodzonym initrd, z uszkodzonym GRUB-em | 119a4de | cztery próby zielone; ze stanu 19.10.2026 zainstalowanego z 893fc2d |
+| Zwykły `slackpkg` na ext4 | 119a4de | zielony; pierwsza kontrola szukała subwolumenów btrfs, bo próba źle podała system plików, powtórzona osobno |
+| Dwa dyski, po zmianie podglądu | 4dab9ec | zielony, obcy dysk bez zmian |
+| xfs, prąd odcięty w trzech fazach zaraz po punkcie | b7ecc2a | zielony; dwie wcześniejsze próby (119a4de, 4dab9ec) zatrzymały się na błędach samej próby, nie instalatora |
+| **Końcowa runda:** pełny zestaw, LUKS, migawki, zimny start | fbb2bd6 | zielony |
+| …pliki względem wzorca z 6261428 | fbb2bd6 | te same; jedyna różnica to `etc/default/zram`, bo wzorzec miał wymianę w pliku |
+| …pulpit | fbb2bd6 | zielony |
+| …krótka lista z live ISO Fedory 45 | fbb2bd6 | zielony, te same pliki i właściciele co z Voida |
+| …prąd odcięty po każdej fazie | fbb2bd6 | @@FAZY@@ |
 
 ## Czego maszyna wirtualna nie sprawdzi
 

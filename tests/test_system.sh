@@ -7,7 +7,7 @@ DRY_RUN=0
 echo "=== Konto root nigdy nie zostaje z pustym hasłem ==="
 # Pakiet etc instaluje /etc/shadow z linią "root::9804:0:::::".
 _root() {
-    ( ROOT_PASSWORD_HASH="$1"; unset USERNAME
+    ( export SYS_ROOT="${T}/puste"; ROOT_PASSWORD_HASH="$1"; unset USERNAME
       SHADOW_FILE="${T}/shadow"; echo 'root::9804:0:::::' > "${SHADOW_FILE}"
       _set_password_hash() { [[ "${BREAK:-0}" == 0 ]] && sed -i "s|^root::|root:$2:|" "${SHADOW_FILE}"; return 0; }
       usermod() { [[ "${BREAK:-0}" == 0 ]] && sed -i "s|^root::|root:$2:|" "${SHADOW_FILE}"; return 0; }
@@ -19,7 +19,7 @@ assert_eq "pominięty krok ustawiania hasła zatrzymuje instalację" "stop" "$(B
 
 echo "=== Grupy użytkownika z /etc/group systemu ==="
 printf 'root:x:0:root\nwheel:x:10:root\naudio:x:17:root,pulse\nvideo:x:18:sddm\n' > "${T}/grupy"
-out=$( ( ROOT_PASSWORD_HASH='$6$a' USERNAME=jan USER_GROUPS="wheel,audio,video,nie-ma,oot,r..t,.*"; export GROUP_FILE="${T}/grupy" SHADOW_FILE=/dev/null
+out=$( ( export SYS_ROOT="${T}/puste"; ROOT_PASSWORD_HASH='$6$a' USERNAME=jan USER_GROUPS="wheel,audio,video,nie-ma,oot,r..t,.*"; export GROUP_FILE="${T}/grupy" SHADOW_FILE=/dev/null
          _set_password_hash() { :; }; _configure_sudo_wheel() { :; }; id() { return 1; }; useradd() { echo "useradd $*"; }
          getent() { return 1; }; system_create_users; cat "${LOG_FILE}" ) 2>/dev/null )
 assert_contains "istniejące grupy, bez programu getent" "useradd -m -G wheel,audio,video -s" "${out}"
@@ -53,6 +53,11 @@ _konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 755 "${SYS_ROOT}
 assert_eq "…a oddany użytkownikowi jeszcze nie został: prawa z ustawień" "rwx------" "$(file_mode "${T}/konto/home/jan")"
 _konto '' >/dev/null
 assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
+
+# useradd i chpasswd piszą obok i zmieniają nazwę; po odcięciu prądu zostawała kopia z hashami
+_konto '' 'touch "${SYS_ROOT}"/etc/{shadow.ciomTZntL,passwd.cioABCDEF,gshadow.lock,passwd.812,passwd,passwd-,shadow.new,shadow.cio}' >/dev/null
+assert_eq "resztki po przerwanym useradd i chpasswd znikają, inne pliki zostają" "passwd passwd- shadow.cio shadow.new skel" \
+    "$(find "${T}/konto/etc" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | paste -sd' ' -)"
 
 echo "=== sudo dla grupy wheel ==="
 _sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"

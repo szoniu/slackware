@@ -200,6 +200,13 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Partycja zamontowana przez `/dev/disk/by-*` i wymiana pod nazwą `dm-N` nierozpoznane przy zwalnianiu dysku (#11) | tablica partycji zapisana na zajętym dysku | `test_disk` | tak |
 | Nieudany odczyt subwolumenów brany za ich brak (#11) | instalacja idzie dalej w innym miejscu niż istniejące `@` | `test_disk` | tak |
 
+| `mount -o ro` nie wystarcza do podglądu: ext4 zapisuje licznik błędów w superbloku także wtedy | na cudzym dysku zostaje ślad; partycja jest teraz zablokowana do zapisu aż do odmontowania | `test_hardware`, `dwa-dyski.sh` | poprawione razem z podglądem |
+| `fsfreeze` bierze dowolny katalog, a przy próbie na sucho cel nie jest zamontowany | zamrożony zostałby system plików, na którym stoi live ISO (znalezione w przeglądzie, nie zdarzyło się) | `test_checkpoint` | poprawione |
+| Katalog domowy po przerwanym `useradd` dostawał prawa, zanim znany był właściciel | użytkownik bez dostępu do własnego katalogu | `test_system` | poprawione |
+| Nazwa z polską literą przechodziła przy angielskim języku live ISO | konto albo host z nazwą, której reszta systemu nie przyjmie | `test_validate` | poprawione |
+| Pytanie o Wi-Fi przy wznowieniu, choć brakowało tylko serwera nazw; bez karty Wi-Fi okno za oknem | wznowienie po kablu zatrzymane na zbędnym pytaniu | `test_install` | poprawione |
+| `useradd` i `chpasswd` piszą `/etc/shadow` obok, jako `shadow.cioXXXXXX`, i zmieniają nazwę; prąd odcięty pomiędzy | w gotowym systemie zostaje na zawsze kopia z hashami haseł (czyta ją root i grupa `shadow`); wyszło w ostatnim łańcuchu `fazy.sh` | `test_system`, `fazy.sh` | tak samo zbudowane, niesprawdzone |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -323,10 +330,10 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 
 ## Handoff
 
-- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze.
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze. Etap 7 (#8) 29.12.2026: wszystkie próby i czego nie obejmują w [`przed-sprzetem.md`](przed-sprzetem.md).
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues).
 - **Wi-Fi:** hasło i zajęta karta na live ISO Voida poprawione w PR 9; prawdziwe połączenie WPA2 i WPA2+WPA3 sprawdzone w etapie 7 na live ISO Fedory z wirtualnym nadajnikiem (`wifi.sh`). Z live ISO bez NetworkManagera i z prawdziwą kartą dalej nie.
-- **Następna sesja zaczyna od:** etapu 7 (#8, całość przed sprzętem). Drugi live ISO, `--resume` w każdej fazie, przebieg z prawdziwego serwera.
+- **Następna sesja zaczyna od:** decyzji Macieja o bramce przed sprzętem (#8). Po zgodzie: wybór komputera, dane z listy w [`przed-sprzetem.md`](przed-sprzetem.md) i próba GRUB-a z pendrive'a, zanim cokolwiek ruszy jego dysk.
 - **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`) zrobione w etapie 7, #12 (zegar) w PR 10, #13 (hibernacja) otwarte: dziś jest wyłączona, bo bez `resume=` gubi pracę. #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
 - **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
@@ -341,7 +348,7 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
   - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
   - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).
   - Z etapu 3: `zz-luks.conf` dla dracuta, plik wymiany na `@swap`, odrzucanie układu btrfs z dwukropkiem na końcu, `grub-install` przez skrypt w systemie, `install_system_file`.
-- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; ext4 i xfs z pełnym zestawem; inne live ISO niż Void (etap 7).
+- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; xfs z pełnym zestawem (z krótką listą tak); live ISO inne niż Void i Fedora; `--resume` ze złym hasłem i dwa rzadsze warianty LUKS na obecnym kodzie (dowód z etapu 2).
 - **Znane ograniczenia:**
   - Monitor podłączony po pierwszym logowaniu dostaje obraz Breeze, nie kolor ([`pulpit.md`](pulpit.md)).
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.

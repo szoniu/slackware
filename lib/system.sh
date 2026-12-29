@@ -314,9 +314,24 @@ _finish_account() {
     try "Setting the mode of ${home}" chmod "${mode}" "${home}"
 }
 
+# _drop_account_leftovers — What a power cut leaves behind useradd and chpasswd
+#
+# They write a new /etc/shadow as shadow.cioXXXXXX and rename it. Cut in between, the
+# finished system kept a copy with password hashes for good (29.12.2026, in the test
+# machine). Nobody else changes accounts in here, so a lock is a leftover, too.
+_drop_account_leftovers() {
+    local file left
+    for file in passwd shadow group gshadow subuid subgid; do
+        for left in "${SYS_ROOT:-}/etc/${file}".cio?????? "${SYS_ROOT:-}/etc/${file}".[0-9]* "${SYS_ROOT:-}/etc/${file}.lock"; do
+            if [[ -e "${left}" ]]; then try "Removing ${left}" rm -f "${left}"; fi
+        done
+    done
+}
+
 # system_create_users — Create root password and user account
 system_create_users() {
     einfo "Creating users..."
+    _drop_account_leftovers
 
     # Slackware ships root with an EMPTY password (root:: in /etc/shadow), so a
     # skipped or failed step here leaves a system anyone can log into as root.
