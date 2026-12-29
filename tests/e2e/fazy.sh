@@ -39,7 +39,7 @@ przygotuj() {
     ( umask 077; sed -n 's/^HASLO_LUKS="\(.*\)" .*/\1/p' "${HERE}/instalacja.sh" | tr -d '\n' > "${VM_DIR}/haslo.tmp"
       bash "${HERE}/konf.sh" "$@" > "${VM_DIR}/konf.tmp" )
     [[ -s "${VM_DIR}/haslo.tmp" ]] || die "nie znam hasła z instalacja.sh"
-    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|PACKAGE_SET)' > "${VM_DIR}/konf.txt" || true
+    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|PACKAGE_SET|FILESYSTEM)' > "${VM_DIR}/konf.txt" || true
     vm stop >/dev/null; rm -f "${VM_DIR}/${dysk}.qcow2" "${VM_DIR}/${dysk}.vars.fd"
     vm live "${dysk}"; gotowe_live
 }
