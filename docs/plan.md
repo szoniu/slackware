@@ -239,7 +239,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Test po zimnym starcie na LUKS (`pulpit.sh calosc`):** logowanie przez SDDM klawiszami, sesja `wayland` w elogind, PipeWire z prawdziwym wyjściem, rozłączenie i połączenie sieci z apletu, okno polkit, blokada ze złym i dobrym hasłem, wyłączenie z menu. Kolor sprawdzany co do piksela.
 - **Nieznana karta (void#38):** trzy próby na kartach, których instalator nie rozpoznaje. virtio z 3D: Plasma na karcie. Zwykły VGA bez 3D: Plasma na Waylandzie rysowana przez procesor (`llvmpipe`). Karta bez sterownika w jądrze (zablokowany moduł, nie ma `/dev/dri`): SDDM czeka, a na monitorze jest zwykłe logowanie tekstowe.
 - **Bluetooth:** w maszynie nie ma kontrolera. Z wirtualnym (`hci_vhci`) `rc.bluetooth` uruchamia `bluetoothd`, a ten odpowiada na magistrali. Parowanie niesprawdzone.
-- **Migawki na pełnym zestawie:** @MIGAWKI@
+- **Migawki na pełnym zestawie:** ze stanu z 19.10.2026 do 28.12.2026 (1009 pakietów, jądro 7.2.11 -> 7.3.11, 32 minuty) przy zalogowanej, bezczynnej Plasmie, potem start z migawki i cofnięcie, po którym suma każdego pliku jest jak przed aktualizacją. Osobno 13 pakietów z prawdziwego serwera (`ftp.slackware.pl`) i cofnięcie. Po każdym zimnym starcie logowanie do Plasmy. Gdy maszyna zgasła w połowie wymiany, system nie miał pulpitu, a migawka z menu wstała z działającą Plasmą.
 - **Kreator** przechodzi cały na konsoli maszyny, z zrzutem każdego ekranu.
 
 ### Etap 5: mango
