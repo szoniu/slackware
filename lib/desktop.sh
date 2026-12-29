@@ -17,6 +17,7 @@ readonly DESKTOP_COLOR_RGB="70,130,180"    # the same, as KDE writes it
 desktop_install() {
     _desktop_keyboard
     _desktop_color
+    _desktop_admin
     _desktop_login
 }
 
@@ -118,6 +119,28 @@ _desktop_color() {
     # back. Plasma runs each script in this directory once per account.
     sed "s/@COLOR@/${DESKTOP_COLOR_RGB}/" "${DATA_DIR}/system/plasma-color.js" > "${shell}/slackware_installer_color.js"
     einfo "Desktop colour: ${DESKTOP_COLOR}"
+}
+
+# _desktop_admin — the password sudo takes is also the one Plasma asks for
+#
+# Slackware's 50-default.rules makes root the only administrator. The first user has
+# sudo with a password of their own and would be asked for the other one in every
+# window that needs rights. The first rule with an answer counts, in order of names.
+_desktop_admin() {
+    local dir="${SYS_ROOT:-}/etc/polkit-1/rules.d"
+    # Exists already with an owner of its own; polkitd has to be able to read it
+    if [[ ! -d "${dir}" ]]; then
+        record_problem "polkit is not installed - windows that need administrator rights will not open"
+        return 0
+    fi
+    cat > "${dir}/49-wheel.rules" <<'RULES'
+// Written by the Slackware installer: members of wheel have sudo, so windows
+// asking for administrator rights take their password as well
+polkit.addAdminRule(function(action, subject) {
+    return ["unix-group:wheel"];
+});
+RULES
+    chmod 644 "${dir}/49-wheel.rules"
 }
 
 # _desktop_login — start to SDDM instead of the console, if it can draw anything

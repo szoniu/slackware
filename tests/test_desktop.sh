@@ -9,7 +9,7 @@ DRY_RUN=0
 # _system — każde wywołanie to nowy katalog
 _system() {
     R=$(mktemp -d "${T:?}/sys.XXXXXX"); export SYS_ROOT="${R}"
-    mkdir -p "${R}"/{etc/rc.d,usr/bin,usr/lib64,usr/share/{wayland-sessions,xkeyboard-config-2/rules,sddm/themes/breeze}} \
+    mkdir -p "${R}"/{etc/{rc.d,polkit-1/rules.d},usr/bin,usr/lib64,usr/share/{wayland-sessions,xkeyboard-config-2/rules,sddm/themes/breeze}} \
         "${R}/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates"
     touch "${R}"/etc/rc.d/rc.4 "${R}"/usr/bin/{sddm,X,startplasma-wayland} "${R}/usr/lib64/libgallium-26.3.3.so" \
         "${R}/usr/share/wayland-sessions/plasma.desktop"
@@ -93,6 +93,13 @@ if command -v node >/dev/null; then
     assert_eq "wybrany obraz zostaje" "org.kde.image -" "$(_pulpit org.kde.image file:///home/jan/kot.jpg)"
     assert_eq "inna wtyczka zostaje" "org.kde.slideshow -" "$(_pulpit org.kde.slideshow "")"
 fi
+echo "=== Uprawnienia ==="
+_system; _desktop_admin >/dev/null 2>&1
+assert_eq "okna administratora: hasło użytkownika z wheel, a polkitd może to przeczytać" 'unix-group:wheel rw-r--r--' \
+    "$(grep -o 'unix-group:[a-z]*' "${R}/etc/polkit-1/rules.d/49-wheel.rules") $(file_mode "${R}/etc/polkit-1/rules.d/49-wheel.rules")"
+_system; rm -r "${R}/etc/polkit-1"; _desktop_admin >/dev/null 2>&1
+assert_contains "bez polkit: ślad" "polkit" "$(cut -f2 "${SKIPPED_LOG}")"
+
 _system; rm -r "${R}/usr/share/plasma"; _desktop_color >/dev/null 2>&1
 assert_contains "Plasma gdzie indziej: ślad" "wallpaper" "$(cut -f2 "${SKIPPED_LOG}")"
 
