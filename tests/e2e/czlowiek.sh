@@ -64,12 +64,12 @@ case "${cmd}" in
     kreator)
         poczatek file "$@"
         ekran preset "Load Preset" ret;          ekran sprzet "Hardware Detected" ret
-        ekran dysk "Select Target Disk" ret;     ekran pusty_dysk_nie "Confirm Disk" n
+        ekran dysk "Select Target Disk" ret;     ekran pusty_dysk_nie "Confirm Disk" "k:down ret"
         # Odmowa cofa do sprzętu, a nie dalej
         moze sprzet_znowu "Hardware Detected" ret "Select Target Disk"
         ekran dysk_znowu "Select Target Disk" ret; ekran pusty_dysk_tak "Confirm Disk" ret
         ekran ext4 "Root Filesystem" "k:down ret"
-        ekran bez_luks "Disk Encryption" n
+        ekran bez_luks "Disk Encryption" "k:down ret"
         ekran wymiana_partycja "Swap Configuration" "k:down ret"
         ekran rozmiar_partycji "Swap Partition Size" "n:3000"
         # Rozmyśla się: wstecz przez wymianę do systemu plików
@@ -78,14 +78,15 @@ case "${cmd}" in
         ekran btrfs "Root Filesystem" "k:up ret"
         ekran uklad "Btrfs Subvolumes" ret
         ekran migawki "Btrfs Snapshots" ret
-        ekran luks "Disk Encryption" y
+        # Po poprzednim "nie" pierwsze na liście jest No
+        ekran luks "Disk Encryption" "k:down ret"
         moze narzedzia_luks "Missing Tools" ret "LUKS Passphrase"
         ekran haslo_pomylka1 "LUKS Passphrase" "t:pierwsza proba"
         ekran haslo_pomylka2 "Confirm Passphrase" "t:druga proba"
         moze haslo_rozne "Passphrases Differ" ret "LUKS Passphrase"
         ekran haslo1 "LUKS Passphrase" "t:${HASLO}"
         ekran haslo2 "Confirm Passphrase" "t:${HASLO}"
-        ekran trim "TRIM on the Encrypted Disk" y
+        ekran trim "TRIM on the Encrypted Disk" "k:down ret"
         ekran wymiana_plik "Swap Configuration" "k:down ret"
         ekran rozmiar_pliku "Swap File Size" "n:2048"
         ekran host "Hostname" "n:proba"
@@ -95,7 +96,7 @@ case "${cmd}" in
         ekran jezyk "System Locale" "k:down down down down down down ret"
         ekran klawiatura "Console Keymap" "k:down down down down down down ret"
         konta nowe
-        ekran zapis_presetu "Save Preset" y
+        ekran zapis_presetu "Save Preset" ret
         ekran plik_presetu "Preset File" "n:/root/proba.conf"
         ekran preset_zapisany "Preset Saved" ret
         zgoda ;;
@@ -128,6 +129,6 @@ case "${cmd}" in
         # Preset z kreatora dla następnej maszyny; na live ISO zniknie razem z nim
         vm ssh 'cat /root/proba.conf 2>/dev/null' > "${OUT}/proba.conf" || rm -f "${OUT}/proba.conf"
         ekran koniec "Installation Complete" ret
-        ekran restart "Reboot" n
+        ekran restart "Reboot" "k:down ret"
         echo "instalacja skończona" ;;
 esac
