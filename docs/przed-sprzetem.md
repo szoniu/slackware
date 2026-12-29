@@ -33,14 +33,14 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Brak sieci w trakcie pobierania | test na zaślepkach | **tak**: 15 s przerwy przechodzi samo; bez powrotu sieci koniec po 3 min z nazwą kroku, potem `--resume` i te same pliki |
 | Pełny dysk w trakcie | test na zaślepkach | **tak**, staje z nazwą pakietu; po zwolnieniu miejsca `--resume` i te same pliki |
 | **Wznowienie** | | |
-| `--resume` w każdej fazie | odcięcie tylko w `pkg_install` (krótka lista) | **tak**, po fazie i po zapisaniu punktu: 16 odcięć w jednej instalacji, dwa razy (`fazy.sh`) |
+| `--resume` w każdej fazie | odcięcie tylko w `pkg_install` (krótka lista) | **tak**, trzy łańcuchy (`fazy.sh`): 16 odcięć po fazie, 16 zaraz po zapisaniu punktu, 14 w środku fazy (bez `services` i `desktop`, za krótkie) |
 | Po wznowieniu żaden plik nie jest pusty ani stary | baza pakietów i `po-starcie.sh`; treści plików nikt nie porównał z pakietami | **tak**, suma każdego pliku z zawartością pakietów (`pakiety.py`), różnice jak po instalacji bez awarii |
 | `--resume` z zamkniętego kontenera, także po złym haśle | maszyna, etap 2 | |
 | **System** | | |
 | LUKS2 z Argon2id, jedno hasło, trzy warianty | maszyna, zimny start, etap 2 | |
 | Plasma, SDDM, dźwięk, sieć, polkit, blokada, wyłączenie | maszyna, etap 4 | **tak** na instalacji z prawdziwego serwera; wyłączenie z menu do powtórzenia (zmieniło się położenie przycisku) |
 | mango i niri po wizardzie z dotfiles | maszyna, system ze stanu z 19.10.2026, etap 5 | **tak**, zimny start, logowanie w SDDM, pasek, terminal ze skrótu, menu, program X11 (`komplet.sh`, zrzuty obejrzane); wizard zbudował wszystko w 37 minut |
-| Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | **tak**, jądro 7.2.11 -> 7.3.11 i z powrotem, pełny zestaw z trzema sesjami |
+| Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | **tak**, jądro 7.2.11 -> 7.3.11 i z powrotem, pełny zestaw z trzema sesjami, każdy plik jak przed aktualizacją |
 | Aktualizacja i cofnięcie, gdy są też mango i niri | aktualizacja tak (etap 5), cofnięcie nie | **tak**, logowanie do wszystkich trzech sesji przed aktualizacją, po niej (z przebudową hyprgraphics i quickshella) i po cofnięciu |
 | Zegar sprzętowy i `ntpd` (#12) | nie było | **tak**, zimny start z zegarem o godzinę do przodu, poprawiony po ok. 14 s |
 | Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | **tak** (`obietnice.sh`) |
@@ -64,7 +64,8 @@ Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pami
 | Dwa dyski, obcy z trzema nagle wyłączonymi systemami | c6ab5cc | zielony; obie próby kontrolne zmieniają obcy dysk, instalator nie |
 | Wi-Fi, WPA2 | d0acb61 | zielony |
 | Wi-Fi, WPA2 i WPA3 naraz | 14704af, ad0a3a1 | stary profil się nie łączy, poprawiony tak |
-| Prąd odcięty w środku faz | b6974b7 | 12 odcięć i wznowień dobrych, łańcuch niedokończony: `snapshots` trwa krócej niż ustawiony czas odcięcia. Powtarzany |
+| Prąd odcięty w środku faz | b6974b7 | 12 odcięć i wznowień dobrych, łańcuch przerwany przez próbę: `snapshots` trwa krócej niż ustawiony czas odcięcia |
+| To samo, krótsze czasy, porównani też właściciele plików | c520a2d | zielony, 14 odcięć, pliki i właściciele jak we wzorcu. `services` i `desktop` trwają ułamek sekundy i w środku nie dały się trafić |
 | mango, niri i Plasma z wizardem z dotfiles 7f5365cd, na systemie z presetu | b6974b7 | zielony |
 | Aktualizacja tego systemu do `-current` z 28.12.2026, przebudowa, trzy sesje | b6974b7 | zielony |
 | Start z migawki, cofnięcie, trzy sesje | b6974b7 | zielony; jedyny inny plik założyła sama próba (`sudoers.d/99-proba`), kontrola bazy pakietów powtarzana |
