@@ -17,6 +17,7 @@ vm()   { bash "${HERE}/vm.sh" "$@"; }
 inst() { bash "${HERE}/instalacja.sh" "$@"; }
 die()  { echo "kompozytory.sh: $*" >&2; exit 1; }
 ok()   { if [[ "$2" == "$3" ]]; then echo "  OK   $1: $3"; else echo "  ŹLE  $1: oczekiwano '$2', jest '$3'"; exit 1; fi; }
+mkdir -p "${VM_DIR}/log"
 HASLO="jan-haslo-1"      # z konf.sh, istnieje tylko w maszynie testowej
 
 w_sesji() { vm ssh "/root/w-sesji.sh $*"; }
@@ -39,6 +40,7 @@ wgraj() {
 _wizard() {
     local rc=0 t0=${SECONDS}
     # Pytanie o hasło w środku budowy zatrzymałoby próbę
+    trap 'vm ssh "rm -f /etc/sudoers.d/99-proba; sync"' EXIT
     vm ssh 'echo "Defaults:jan !authenticate" > /etc/sudoers.d/99-proba && chmod 440 /etc/sudoers.d/99-proba'
     vm ssh "su -l jan -c 'cd ~/dotfiles && script -qec \"$1\" /dev/null' < /dev/null" > "$2" 2>&1 || rc=$?
     sed -i 's/\r$//' "$2"
@@ -48,7 +50,6 @@ _wizard() {
 }
 buduj() {
     local rc=0 log="${VM_DIR}/log/wizard-buduj.txt"
-    mkdir -p "${VM_DIR}/log"
     _wizard "bash wizard.sh --pulpity --tak $*" "${log}" || rc=$?
     tail -45 "${log}"
     vm ssh 'cat /home/jan/.cache/dotfiles-zrodla/logi/*.log 2>/dev/null | grep -c "^== instalacja" | sed "s/^/zbudowane ze źródeł: /"; df -h / | tail -1; sync'
@@ -64,7 +65,7 @@ update_system_packages; echo "AKTUALIZACJA kod $?"
 zrodla_przebuduj; echo "PRZEBUDOWA kod $?"
 PROBA
     _wizard "bash wizard-proba.sh" "${log}" || rc=$?
-    grep -vE '^(dracut|Skipping|[[:space:]]*$)' "${log}" | tail -n "${1:-70}"
+    { grep -vE '^(dracut|Skipping|[[:space:]]*$)' "${log}" || true; } | tail -n "${1:-70}"
     return "${rc}"
 }
 
@@ -110,5 +111,5 @@ ekran_dla_innych() {
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
     wgraj|buduj|sesja|aktualizuj|ekran_dla_innych) "${cmd}" "$@" ;;
-    *) sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

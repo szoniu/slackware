@@ -18,6 +18,7 @@ tak "jest wyjście dźwięku, nie zaślepka" bash -c '/root/w-sesji.sh wpctl ins
 echo "  udostępnianie ekranu, źródła według portalu: $(w gdbus call --session --dest org.freedesktop.portal.Desktop --object-path /org/freedesktop/portal/desktop \
     --method org.freedesktop.DBus.Properties.Get org.freedesktop.portal.ScreenCast AvailableSourceTypes || echo brak)"
 ok "w katalogu domowym nic nie należy do roota" "" "$(find /home/jan ! -user jan | head -5 | paste -sd' ' -)"
-ok "programy bez bibliotek" "" "$(for f in /var/lib/pkgtools/packages/dotf-*; do sed '1,/^FILE LIST:/d' "${f}" | grep -E '^usr/(bin|libexec)/.*[^/]$|^usr/lib64/[^/]*\.so' | while read -r p; do [[ -f "/${p}" ]] && ldd "/${p}" 2>&1 | grep 'not found'; done; done | sort -u | head -3 | paste -sd' ' -)"
+tak "są pakiety z wizarda" compgen -G "/var/lib/pkgtools/packages/dotf-*"
+ok "programy bez bibliotek" "" "$(for f in /var/lib/pkgtools/packages/dotf-*; do sed '1,/^FILE LIST:/d' "${f}" | grep -E '^usr/(bin|libexec)/.*[^/]$|^usr/lib64/[^/]*\.so' | while IFS= read -r p; do [[ -f "/${p}" ]] && ldd "/${p}" 2>&1 | grep 'not found'; done; done | sort -u | head -3 | paste -sd' ' -)"
 echo; if [[ ${zle} -eq 0 ]]; then echo "SESJA $1 OK"; else echo "SĄ BŁĘDY"; fi
 exit "${zle}"

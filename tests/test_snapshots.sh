@@ -306,7 +306,10 @@ _obcy() {
     echo "$2" >> "${spis}"; mkdir -p "${S}/${2%/*}"; printf '%b\n' "$3" > "${S}/$2"
 }
 # _spis — listy slackpkg po aktualizacji: pełna nazwa jest szóstym polem
-_spis() { printf 'slackware64 x 1 x 1 %s ./slackware64/a txz\n' bash-2-x-1 grub-1-x-1 slackpkg-1-x-1 kernel-generic-7.2.11-x86_64-1 > "${S}.lista"; }
+_spis() {
+    local p
+    for p in bash-2-x-1 grub-1-x-1 slackpkg-1-x-1 kernel-generic-7.2.11-x86_64-1 wrocil-3-x-1; do echo "slackware64 ${p%-*-*-*} 1 x 1 ${p} ./slackware64/a txz"; done > "${S}.lista"
+}
 # _lista [początek zdania] — pakiety wymienione pod nim
 _lista() { sed -n "/^${1:-These packages}/,/^[BU]/p" <<< "${WY}" | grep '^  ' | sed 's/^  //' | paste -sd'|' -; }
 DOBRY='\tlinux-vdso.so.1 (0x1)\n\tlibc.so.6 => /lib64/libc.so.6 (0x2)'
@@ -321,6 +324,7 @@ _obcy gra-1-x86_64-1_SBo usr/bin/gra-ustawienia "\tlibicuuc.so.78 => not found"
 _obcy sama-biblioteka-1-x86_64-1_SBo usr/lib64/libsama.so.1.2 "\tlibjxl.so.0.12 => not found"
 _obcy pod-local-1-x86_64-1_SBo usr/local/sbin/polokalny "\tlibjxl.so.0.12 => not found"
 _obcy wtyczka-1-x86_64-1_SBo usr/lib64/wtyczka/plugin.so "\tlibobok.so => not found"
+_obcy wtyczka-1-x86_64-1_SBo usr/libexec/wtyczka/program "\tlibobok.so => not found"
 _obcy skrypt-1-noarch-1_SBo usr/bin/skrypt "\tnot a dynamic executable"
 _obcy bash-2-x-1 usr/bin/swoj "\tlibnie-nasza-sprawa.so.1 => not found"
 rm "${S}/var/lib/pkgtools/packages/bash-2-x-1"; _snap --yes
@@ -331,11 +335,16 @@ assert_eq "pakiety z dystrybucji nie są oglądane, jest ich prawie 2000" "0" "$
 assert_contains "lista zostaje w dzienniku, bo ekran mógł zniknąć" "gra-1-x86_64-1_SBo: libicudata.so.78" "$(cat "${S}/var/log/slackpkg-snapshot.log")"
 : > "${S}.log"; _snap --yes
 assert_eq "nic nowego, a programy dalej zepsute: lista jeszcze raz, bez migawki" "0 4 upgrade" "${KOD} $(_lista | tr '|' '\n' | wc -l) $(_migawki)"
+for x in "bash blad:--yes" "nie:--yes" "bash:"; do    # część pakietów niepobrana; nic nie wymienione; odmowa właściciela
+    _system "${x%:*}"; _spis; _obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibx.so.1 => not found"; _snap ${x##*:}
+    assert_eq "lista także przy innym zakończeniu (plan: ${x})" "gra-1-x86_64-1_SBo: libx.so.1" "$(_lista)"
+done
 _system "bash"; _spis
-printf 'kde/kcalutils-26.08.3-x86_64-2.txz:  Removed.\nl/gtk+-1-x86_64-1.txz:  Removed.\nkde/inny-2-x86_64-1.txz:  Upgraded.\n' > "${S}/var/lib/slackpkg/ChangeLog.txt"
-for p in kcalutils-26.08.2-x86_64-1 gtk+-1-x86_64-9_SBo inny-1-x86_64-1; do _obcy "${p}" "usr/lib64/lib${p%%-*}.so.6" "\tlibKPim6.so.6 => not found"; done; _snap --yes
+printf 'kde/kcalutils-26.08.3-x86_64-2.txz:  Removed.\nl/gtk+-1-x86_64-1.txz:  Removed.\nx/wrocil-3-x-1.txz:  Added.\nl/wrocil-1-x-1.txz:  Removed.\nkde/inny-2-x86_64-1.txz:  Upgraded.\n' > "${S}/var/lib/slackpkg/ChangeLog.txt"
+for p in kcalutils-26.08.2-x86_64-1 gtk+-1-x86_64-9_SBo inny-1-x86_64-1 wrocil-2-x-1; do _obcy "${p}" "usr/lib64/lib${p%%-*}.so.6" "\tlibKPim6.so.6 => not found"; done; _snap --yes
 assert_eq "pakiet usunięty ze Slackware i osierocony: osobno, z inną radą" "0 kcalutils-26.08.2-x86_64-1: libKPim6.so.6" "${KOD} $(_lista "Slackware has dropped")"
-assert_eq "…a ze znacznikiem kogoś innego albo bez wzmianki o usunięciu: do przebudowania" "gtk+-1-x86_64-9_SBo: libKPim6.so.6|inny-1-x86_64-1: libKPim6.so.6" "$(_lista)"
+assert_eq "…a ze znacznikiem kogoś innego, bez wzmianki o usunięciu albo przywrócony: do przebudowania" \
+    "gtk+-1-x86_64-9_SBo: libKPim6.so.6|inny-1-x86_64-1: libKPim6.so.6|wrocil-2-x-1: libKPim6.so.6" "$(_lista)"
 _system "bash"; _obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibx.so.1 => not found"; _snap --yes
 assert_eq "lista slackpkg w nieznanej postaci: cisza, a nie cała dystrybucja jako obca" "0 nie" \
     "${KOD} $(if [[ -e "${S}.ldd" || "${WY}" == *"not from Slackware"* ]]; then echo tak; else echo nie; fi)"
@@ -350,8 +359,11 @@ for kod in 130 0; do
     _system "bash"; echo gra-1-x-1.txz > "${S}.nowe"; export CTRLC_PRZY_ZNACZNIKU="${kod}"; _snap --yes; unset CTRLC_PRZY_ZNACZNIKU
     assert_eq "Ctrl+C przy zapisie znacznika (sync: ${kod}): ani znacznika, ani migawki, ani zmian" "1  nie 0 0" "${KOD} $(_migawki) $(_znacznik) $(_ile 'install-new$') $(_ile 'upgrade-all$')"
 done
-_system "bash jadro"; setsid --wait "${S}/usr/local/sbin/slackpkg-snapshot" --yes 2>&1 < /dev/null | sed '/^== slackpkg install-new/q' > /dev/null || true
+_system "bash jadro"; _spis; _obcy gra-1-x86_64-1_SBo usr/bin/gra "\tlibicuuc.so.78 => not found"
+setsid --wait "${S}/usr/local/sbin/slackpkg-snapshot" --yes 2>&1 < /dev/null | sed '/^== slackpkg install-new/q' > /dev/null || true
 for _ in {1..50}; do if [[ "$(_znacznik)" == nie && $(_ile 'upgrade-all$') -gt 0 ]]; then break; fi; sleep 0.1; done
+for _ in {1..30}; do if grep -q 'gra-1' "${S}/var/log/slackpkg-snapshot.log"; then break; fi; sleep 0.1; done
+assert_contains "nikt już nie czyta wyjścia: lista zepsutych programów i tak jest w dzienniku" "gra-1-x86_64-1_SBo: libicuuc.so.78" "$(cat "${S}/var/log/slackpkg-snapshot.log")"
 assert_eq "nikt już nie czyta wyjścia (ssh bez terminala): dobiega końca" "nie bash-2-x-1 vmlinuz-7.3.11" "$(_znacznik) $(command ls "${S}/var/lib/pkgtools/packages" | grep bash) $(readlink "${S}/boot/vmlinuz-generic")"
 _system "ctrlc"; _snap --yes
 assert_eq "Ctrl+C, zanim coś się zmieniło: migawka znika" "1  nie" "${KOD} $(_migawki) $(_znacznik)"

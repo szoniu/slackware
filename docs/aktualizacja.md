@@ -66,7 +66,7 @@ Zmierzone: przy aktywnym pliku wymiany w `@` btrfs odmawia migawki (`Text file b
 
 ## Programy spoza dystrybucji
 
-Slackware nie zna zależności, więc wymiana biblioteki po cichu psuje programy zbudowane poza dystrybucją. Na końcu aktualizacji, a także gdy nie ma czego aktualizować, polecenie wypisuje pakiety, których programy się nie uruchomią, i czego im brakuje:
+Slackware nie zna zależności, więc wymiana biblioteki po cichu psuje programy zbudowane poza dystrybucją. Na końcu aktualizacji, także nieudanej w części, i gdy nie ma czego aktualizować, polecenie wypisuje pakiety, których programy się nie uruchomią, i czego im brakuje:
 
 ```
 These packages are not from Slackware, and libraries they need are gone:
@@ -77,7 +77,7 @@ Build them again, the way they were built before. Until then they do not start.
 To prawdziwy wynik z 29.12.2026: 40 programów zbudowanych na stanie z 19.10.2026, aktualizacja do 28.12.2026.
 
 - **Co jest „spoza dystrybucji”:** pakiet, którego pełnej nazwy nie ma w listach `slackpkg`. Znacznik w nazwie nie ma znaczenia, więc działa to dla SlackBuildów i własnych pakietów.
-- **Co jest sprawdzane:** programy w `bin`, `sbin`, `games` i `libexec` oraz biblioteki leżące wprost w `/usr/lib64`, przez `ldd`. Wykrywa brak pliku i brak wersji, z którą program powstał.
+- **Co jest sprawdzane:** programy leżące wprost w `bin`, `sbin`, `games` i `libexec` oraz biblioteki wprost w `lib` i `lib64`, także pod `/usr` i `/usr/local`, przez `ldd`. Wykrywa brak pliku i brak wersji, z którą program powstał.
 - **Czego nie wykryje:** programów zainstalowanych bez pakietu, w `/opt` i w prywatnych katalogach (te często same wskazują swoje biblioteki, więc `ldd` dawałby fałszywy alarm) oraz zmian, po których nazwy bibliotek zostają te same. **Quickshell trzeba przebudować po każdym nowym Qt, a na tej liście go nie będzie**; wizard pilnuje tego sam.
 - **Osobno wymienia pakiety, które Slackware usunął** (`Removed.` w ChangeLogu). `upgrade-all` zostawia je w systemie, więc z czasem też tracą biblioteki. Przebudowywać ich nie ma po co, wystarczy `removepkg`.
 - **Niczego nie przebudowuje** i nie zmienia kodu wyjścia: system jest cały, a droga powrotu działa jak zwykle. Migawka cofa też pakiety spoza dystrybucji.

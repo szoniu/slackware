@@ -488,6 +488,7 @@ and then upgrade again. slackpkg alone may offer to remove both versions of a pa
     fi
 
     if [[ ${new} -eq 1 ]] && ! ask_owner; then
+        report_broken
         say "Nothing was changed."
         return 0
     fi
@@ -530,6 +531,7 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
                 drop_snapshots "${NAME}"
             fi
             [[ ${result} -eq 0 ]] || die "slackpkg was interrupted or reports errors, and has upgraded nothing"
+            report_broken
             say "Nothing was upgraded."
             return 0
         fi
@@ -556,6 +558,7 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
     sync
     if [[ ${result} -ne 0 ]]; then
         mark errors
+        report_broken
         die "some packages are still the old ones (see above). Run slackpkg-snapshot again; the snapshot ${NAME} stays."
     fi
     unmark
@@ -585,22 +588,25 @@ foreign_packages() {
 
 # missing_libraries <package> - what its programs, and its libraries in the common
 # directories, do not find: "libicuuc.so.78", or "libfoo.so.1 (FOO_2.0)" when the library
-# is there without the version they were built with. Left out: private directories, where
-# a program often finds the libraries next to it by itself. Not seen: a change without a
+# is there without the version they were built with. Left out: private directories (also
+# those in libexec), whose programs often find their libraries only when started by a script. Not seen: a change without a
 # trace in the names. Quickshell needs a rebuild after every Qt, and ldd finds no fault.
 missing_libraries() {
     local file
     sed '1,/^FILE LIST:/d' "${PACKAGES}/$1" | \
-        grep -E '^(usr/(local/)?)?((s?bin|games|libexec)/.*[^/]|lib(64)?/[^/]+\.so(\.[^/]*)?)$' | \
+        grep -E '^(usr/(local/)?)?((s?bin|games|libexec)/[^/]+|lib(64)?/[^/]+\.so(\.[^/]*)?)$' | \
         while IFS= read -r file; do
             if [[ -f "${R}/${file}" ]]; then LC_ALL=C ldd "${R}/${file}" 2>&1; fi
         done | sed -n -E 's/^[[:space:]]+([^ ]+) => not found.*/\1/p; s/^.*\/([^/ ]+): version .([^ ]+). not found.*/\1 (\2)/p' | \
         LC_ALL=C sort -u | paste -sd' ' -
 }
 
-# dropped_names - packages Slackware has removed. upgrade-all leaves them installed.
+# dropped_names - packages Slackware has removed and not brought back, in another series
+# or years later. upgrade-all leaves them installed.
 dropped_names() {
-    sed -n -E 's#^.*/([^/]+)-[^-/]+-[^-/]+-[^-/]+\.t[a-z]z: +Removed\..*#\1#p' "${R}/var/lib/slackpkg/ChangeLog.txt" 2>/dev/null
+    LC_ALL=C comm -23 \
+        <(sed -n -E 's#^.*/([^/]+)-[^-/]+-[^-/]+-[^-/]+\.t[a-z]z: +Removed\..*#\1#p' "${R}/var/lib/slackpkg/ChangeLog.txt" 2>/dev/null | LC_ALL=C sort -u) \
+        <(awk '{ print $2 }' "${R}/var/lib/slackpkg/pkglist" 2>/dev/null | LC_ALL=C sort -u)
 }
 
 # report_broken - programs from outside Slackware that will not start any more. Not a
@@ -628,7 +634,9 @@ report_broken() {
         text+="Unless you use them, remove them: removepkg NAME"$'\n'
     fi
     if [[ -z "${text}" ]]; then return 0; fi
-    printf '%s' "${text}" | tee -a "${LOG}"
+    # The log first, and no tee: with nobody left to read the output it would die of it
+    printf '%s' "${text}" >> "${LOG}"
+    printf '%s' "${text}"
 }
 
 list_new_configs() {
