@@ -405,9 +405,11 @@ validate_config() {
         partition) size_phase="disks" ;;
         file)      size_phase="swap" ;;
     esac
-    if [[ -n "${size_phase}" && ! "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]*$ ]] && \
+    # Nine digits are a petabyte; more is a size in bytes, and sfdisk would give the
+    # whole disk to swap without a word
+    if [[ -n "${size_phase}" && ! "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]{0,8}$ ]] && \
        _validate_phase_pending "${mode}" "${size_phase}"; then
-        errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB > 0")
+        errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB, a number of MiB (got '${SWAP_SIZE_MIB:-}')")
     fi
 
     # --- Block device checks (skip in DRY_RUN) ---

@@ -74,6 +74,14 @@ de_CH-latin1 ch -
 sg-latin1-lk450 ch -
 sg ch -
 cf ca -
+bg-cp1251 bg phonetic
+bg-cp855 bg phonetic
+bg_pho-utf8 bg phonetic
+bg_bds-utf8 bg -
+il-phonetic il phonetic
+il il -
+lv-tilde lv tilde
+ro_std ro std
 cz cz -
 cz-qwerty cz qwerty
 cz-lat2-prog cz qwerty ~

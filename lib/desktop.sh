@@ -41,6 +41,11 @@ _xkb_for_keymap() {
         fr-bepo-latin9)     echo "fr bepo_latin9" ;;
         br-abnt*|br-latin1-abnt2) echo "br -" ;;
         cf)                 echo "ca -" ;;
+        bg-cp*|bg_pho-*)    echo "bg phonetic" ;;
+        bg_bds-*)           echo "bg -" ;;
+        il-phonetic)        echo "il phonetic" ;;
+        lv-tilde)           echo "lv tilde" ;;
+        ro_std)             echo "ro std" ;;
         cz-qwerty)          echo "cz qwerty" ;;
         cz-lat2*|cz-cp1250) echo "cz qwerty ~" ;;
         sk-qwerty|sk-prog-qwerty) echo "sk qwerty ~" ;;

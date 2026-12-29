@@ -80,6 +80,9 @@ assert_eq "slackware_mirror podnosi do https i zdejmuje ukośnik" "https://examp
 _bad "plik wymiany bez rozmiaru" "SWAP_SIZE_MIB" SWAP_TYPE=file
 _bad "partycja wymiany z rozmiarem 0" "SWAP_SIZE_MIB" SWAP_TYPE=partition SWAP_SIZE_MIB=0
 _ok  "partycja wymiany z rozmiarem" SWAP_TYPE=partition SWAP_SIZE_MIB=4096
+for t in partition file; do
+    _bad "wymiana (${t}) z rozmiarem w bajtach zamiast w MiB" "a number of MiB" SWAP_TYPE=${t} SWAP_SIZE_MIB=4294967296
+done
 
 echo "=== Układ btrfs i migawki ==="
 _bad "nieparzysta liczba pól" "pairs" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@home

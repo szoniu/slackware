@@ -21,19 +21,19 @@ git clone https://github.com/szoniu/slackware.git && cd slackware
 ## Czego wymaga
 
 - 64-bitowe UEFI z wyłączonym Secure Bootem (instalator sprawdza jedno i drugie, zanim ruszy dysk),
-- **cały dysk** od 40 GB, a z ext4 albo xfs i wymianą na dysku większy o tę wymianę; dual-bootu pierwsza wersja nie obsługuje,
+- **cały dysk** od 40 GB: z ext4 albo xfs większy o całą wymianę na dysku, z btrfs dopiero, gdy wymiana przekracza 14 GiB; dual-bootu pierwsza wersja nie obsługuje,
 - internet. Wi-Fi da się ustawić w kreatorze. Brakujące na live ISO narzędzia (`curl`, `xz`, `gpg`) instalator po pytaniu doinstaluje sam.
 
 ## Ile to trwa i zajmuje
 
-Pomiar z 29.12.2026: maszyna wirtualna, 4 rdzenie (Core Ultra 9 285H), 5 GB pamięci, dysk w pliku na NVMe, pakiety z serwera na tym samym komputerze, LUKS2 i btrfs z kompresją zstd.
+Pomiar z 29.12.2026: maszyna wirtualna, 4 rdzenie (Core Ultra 9 285H), 5 GiB pamięci, dysk w pliku na NVMe, pakiety z serwera na tym samym komputerze, LUKS2 i btrfs z kompresją zstd.
 
 | | Pełny zestaw, 1917 pakietów |
 |---|---|
 | Instalacja od startu do końca | 13 min 26 s, z tego ok. 10 min rozpakowywanie pakietów |
-| Pobranie | 5,4 GB; tu ok. minuty, przez internet tyle, ile trwa pobranie 5,4 GB |
-| Zajęte po instalacji | 13 GB (25 GB przed kompresją) |
-| Pamięć po zalogowaniu do Plasmy | 1,4 GB |
+| Pobranie | 5,3 GiB; tu ok. minuty, przez internet tyle, ile trwa pobranie |
+| Zajęte po instalacji | 13 GiB na btrfs, ok. 26 GiB bez kompresji |
+| Pamięć po zalogowaniu do Plasmy | 1,4 GiB |
 
 W trakcie instalacji pobrane pakiety leżą na tym samym dysku i znikają dopiero na końcu.
 
@@ -58,7 +58,7 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 - Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
 - Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
 - Zegar sprzętowy ma być w UTC, a czasu nic samo nie pobiera. Sprawdź datę po pierwszym starcie (po Windows bywa przesunięta). Synchronizacja: odkomentuj serwery w `/etc/ntp.conf`, potem `chmod +x /etc/rc.d/rc.ntpd`.
-- Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups /etc/rc.d/rc.cups-browsed`.
+- Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups`, od razu `/etc/rc.d/rc.cups start`.
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
 - Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).
