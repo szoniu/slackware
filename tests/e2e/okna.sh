@@ -4,7 +4,8 @@
 vm() { bash "${HERE}/vm.sh" "$@"; }
 
 n=0
-tekst() { vm ssh 'tr -d "\0" < /dev/vcs1' 2>/dev/null; }
+# KONSOLA=3: na live ISO z pulpitem pierwsza jest zajęta, więc kreator idzie na trzeciej
+tekst() { vm ssh "tr -d '\0' < /dev/vcs${KONSOLA:-1}" 2>/dev/null; }
 # ekran <nazwa> <tytuł okna> <klawisz | t:tekst>
 ekran() {
     local i przed

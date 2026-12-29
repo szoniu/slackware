@@ -171,6 +171,15 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | `wpa_passphrase` 2.11 z live ISO Voida (02.2025) czyta hasło tylko z terminala, nie z potoku | każde hasło do Wi-Fi odrzucone jako złe | `test_wifi` |
 | Działający na live ISO `wpa_supplicant -M` trzyma kartę, a w argumentach nie ma jej nazwy | nasz nie rusza (kod 255), połączenie nieudane mimo dobrego hasła | `test_wifi` |
 
+### Znalezione w etapie 7
+
+| Usterka | Skutek | Test | W void |
+|---|---|---|---|
+| Podgląd cudzych partycji przez `mount -o ro` odtwarza dziennik ext4, xfs i btrfs, czyli zapisuje | kreator i `--resume` zmieniają inne dyski w komputerze; pod zahibernowanym systemem niszczy to jego pliki | `test_hardware`, `test_resume`, `dwa-dyski.sh` | tak, ten sam kod |
+| `ntpd` ze źródłem `127.127.1.0` z pakietu po pięciu minutach bez sieci zużywa na nie jedyną dużą poprawkę | laptop po Windows, który łączy się z Wi-Fi po zalogowaniu: `ntpd` kończy pracę, zegar zostaje przesunięty o godzinę (#12) | `test_clock`, próba w maszynie | nie dotyczy |
+| Partycja zamontowana przez `/dev/disk/by-*` i wymiana pod nazwą `dm-N` nierozpoznane przy zwalnianiu dysku (#11) | tablica partycji zapisana na zajętym dysku | `test_disk` | tak |
+| Nieudany odczyt subwolumenów brany za ich brak (#11) | instalacja idzie dalej w innym miejscu niż istniejące `@` | `test_disk` | tak |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).

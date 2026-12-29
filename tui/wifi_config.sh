@@ -324,10 +324,6 @@ _wifi_nm_active() {
     nmcli -t -f RUNNING general 2>/dev/null | grep -q '^running$'
 }
 
-# _wifi_connect_nm — Connect through NetworkManager by dropping in a keyfile.
-# `nmcli device wifi connect ... password X` would put the passphrase in argv
-# (visible in ps); a keyfile with the derived PSK avoids that entirely and is
-# byte-identical to what the installed system will get.
 # _wifi_stop_supplicants — whichever holds the card, or ours cannot start
 #
 # The one of the Void live ISO takes every card by itself and has no card in its
@@ -345,6 +341,10 @@ _wifi_stop_supplicants() {
     ewarn "wpa_supplicant of the live medium does not stop - the connection may fail"
 }
 
+# _wifi_connect_nm — Connect through NetworkManager by dropping in a keyfile.
+# `nmcli device wifi connect ... password X` would put the passphrase in argv
+# (visible in ps); a keyfile with the derived PSK avoids that entirely and is
+# byte-identical to what the installed system will get.
 _wifi_connect_nm() {
     local ssid="$1" psk_hex="$2" open_network="$3"
 
