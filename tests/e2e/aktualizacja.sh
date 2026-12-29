@@ -86,7 +86,8 @@ z_migawki() {
 SPIS='cd / && find bin boot etc lib lib64 opt root sbin srv usr var -xdev \( -type f -exec md5sum {} + -o -type l -printf "%l  %p\n" \) | sort -k2'
 # Zmienia się samo przy każdym starcie albo ma się różnić: menu i moduły GRUB-a oraz
 # listy slackpkg, bo te są pobierane przed migawką
-ZMIENNE='boot/grub/(grub\.cfg|x86_64-efi/)|etc/(mtab|adjtime|resolv\.conf|random-seed|ld\.so\.cache|NetworkManager/)|var/(lib/(NetworkManager|dhcpcd|seedrng|slackpkg|slackpkg-snapshot|logrotate|elogind|sddm)|cache|tmp|spool)/|root/(\.|akt\.log|w-sesji\.sh)'
+# 99-proba: zgoda na sudo, którą kompozytory.sh zakłada na czas próby, więc jest w migawce
+ZMIENNE='etc/sudoers\.d/99-proba|boot/grub/(grub\.cfg|x86_64-efi/)|etc/(mtab|adjtime|resolv\.conf|random-seed|ld\.so\.cache|NetworkManager/)|var/(lib/(NetworkManager|dhcpcd|seedrng|slackpkg|slackpkg-snapshot|logrotate|elogind|sddm)|cache|tmp|spool)/|root/(\.|akt\.log|w-sesji\.sh)'
 
 # Pliki, które baza pakietów wymienia, a których nie ma na dysku
 BRAKI='cd / && sed -s "1,/^FILE LIST:/d" var/lib/pkgtools/packages/* | grep -vE "^(\./|install/)|\.new$|/$" | LC_ALL=C sort -u | while IFS= read -r f; do [ -e "$f" ] || [ -L "$f" ] || echo "$f"; done'
