@@ -132,6 +132,7 @@ _wifi_psk() {
     local psk
     psk=$(printf '%s\n' "$2" | wpa_passphrase "$1" 2>/dev/null | _wifi_psk_line) || true
     if [[ -z "${psk}" ]]; then
+        if ! command -v script >/dev/null 2>&1; then ewarn "No Wi-Fi key: wpa_passphrase wants a terminal and script (util-linux) is missing"; fi
         # shellcheck disable=SC2016  # the inner shell expands it
         psk=$(printf '%s\n' "$2" | WIFI_NETWORK="$1" SHELL=/bin/sh \
             script -qec 'wpa_passphrase "$WIFI_NETWORK"' /dev/null 2>/dev/null | tr -d '\r' | _wifi_psk_line) || true
