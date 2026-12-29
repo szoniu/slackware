@@ -23,6 +23,9 @@
 #
 # VM_RTC='+1 hour' przesuwa zegar sprzętowy maszyny, jak po Windows, który trzyma w
 # nim czas lokalny. Bez tego jest dokładny i w UTC, więc błędów zegara nie widać.
+# Wyłącza też kvmclock: z nim jądro bierze czas wprost od gospodarza i zegara
+# sprzętowego nie używa. HPET jest wyłączony zawsze, bo zabiera przerwania zegarowi i
+# hwclock kończy się po 10 s błędem "select() ... timed out".
 #
 # VM_SECBOOT=1 (z VM_LIVE=fedora): firmware z kluczami Microsoftu i włączonym Secure
 # Bootem. Live ISO rusza wtedy z napędu, przez swój podpisany shim, a klucz SSH wpuszcza
@@ -152,7 +155,8 @@ start() {   # live|disk <dysk> [GB]
         [[ "${mode}" == "live" ]] || die "nie ma dysku ${disk}.qcow2"
         w_obrazie qemu-img create -q -f qcow2 "${disk}.qcow2" "${size}G"
     fi
-    local sb="" maszyna="q35,accel=kvm"
+    local sb="" maszyna="q35,accel=kvm,hpet=off" procesor="host"
+    if [[ -n "${VM_RTC:-}" ]]; then procesor+=",kvmclock=off"; fi
     if [[ "${VM_SECBOOT:-0}" == 1 ]]; then sb=".secboot" maszyna+=",smm=on"; fi
     [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf "VARS${sb}")" > "${disk}.vars.fd"
     chmod u+w "${disk}.vars.fd"
@@ -169,7 +173,7 @@ start() {   # live|disk <dysk> [GB]
 
     # shellcheck disable=SC2054  # przecinki należą do opcji QEMU
     local -a q=(
-        -name "${NAME}" -machine "${maszyna}" -cpu host -smp "${CPUS}" -m "${GUEST_MEM}"
+        -name "${NAME}" -machine "${maszyna}" -cpu "${procesor}" -smp "${CPUS}" -m "${GUEST_MEM}"
         -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf "CODE${sb}")"
         -drive "if=pflash,format=raw,file=${VM_DIR}/${disk}.vars.fd"
         -drive "file=${VM_DIR}/${disk}.qcow2,if=none,id=d0,format=qcow2,discard=unmap"
