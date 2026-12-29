@@ -112,10 +112,10 @@ kontrola() {
     vm ssh "${SPIS}" > "${VM_DIR}/spis-po.txt"
     ok "pliki różne niż przed aktualizacją" "" "$(diff "${VM_DIR}/spis-przed.txt" "${VM_DIR}/spis-po.txt" | sed -n 's/^[<>] [^ ]*  //p' | sort -u | grep -vE "^(${ZMIENNE})" | paste -sd' ' -)"
     # Baza zgodna z dyskiem: brakuje tylko tego, czego brakowało przed aktualizacją (pliki,
-    # które skrypty pakietów same przenoszą)
+    # które skrypty pakietów same przenoszą). /dev jest w pamięci: vcs8 zależy od użytych konsol
     vm ssh "${BRAKI}" > "${VM_DIR}/braki-po.txt"
     [[ -s "${VM_DIR}/braki-przed.txt" ]] || die "brak pomiaru sprzed aktualizacji"
-    ok "pliki z bazy pakietów, których nie ma na dysku, a były" "" "$(comm -13 "${VM_DIR}/braki-przed.txt" "${VM_DIR}/braki-po.txt" | head -5 | paste -sd' ' -)"
+    ok "pliki z bazy pakietów, których nie ma na dysku, a były" "" "$(LC_ALL=C comm -13 "${VM_DIR}/braki-przed.txt" "${VM_DIR}/braki-po.txt" | grep -v '^dev/' | head -5 | paste -sd' ' -)"
     ok "jądro w bazie" "kernel-generic-$(cat "${VM_DIR}/jadro-przed.txt")-x86_64-1" "$(vm ssh 'ls /var/lib/pkgtools/packages | grep ^kernel-generic')"
 }
 
