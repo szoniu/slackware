@@ -120,6 +120,8 @@ case "${cmd}" in
         while [[ $(( SECONDS - t0 )) -lt ${1:-5400} ]]; do
             t=$(tekst)
             if [[ "${t}" == *"Installation Complete"* || "${t}" == *"Installation Incomplete"* ]]; then break; fi
+            # Ostatnie pytanie przed dyskiem: live ISO bez curl, xz albo gpg
+            if [[ "${t}" == *"Missing Tools"* ]]; then ekran narzedzia_przed_dyskiem "Missing Tools" ret; continue; fi
             # Menu po błędzie kroku i powłoka po przerwaniu też kończą czekanie
             if [[ "${t}" == *"Installer exited with code"* || "${t}" == *"Skip this step"* ]]; then
                 vm shot "${OUT}/blad.png"; echo "BŁĄD: instalator stanął (blad.png)" >&2; exit 1
