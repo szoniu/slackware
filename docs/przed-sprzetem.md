@@ -9,18 +9,18 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Obietnica | Dowód sprzed etapu 7 | Etap 7 |
 |---|---|---|
 | **Start** | | |
-| Dowolny live ISO z siecią | tylko Void; nazwy pakietów innych dystrybucji ze spisów, nieuruchomione | |
-| Brakujące narzędzia instalator doinstaluje | Void (`curl`, `xz`, `gpg`, `cryptsetup`) | |
+| Dowolny live ISO z siecią | tylko Void; nazwy pakietów innych dystrybucji ze spisów, nieuruchomione | **tak** dla dwóch rodzin: Void i Fedora 45 (systemd, dnf, SELinux). Fedora pokazała trzy usterki, których Void nie widzi. Debian, Arch, openSUSE, Alpine dalej nieuruchomione |
+| Brakujące narzędzia instalator doinstaluje | Void (`curl`, `xz`, `gpg`, `cryptsetup`) | **tak**, także na Fedorze przez `dnf`; pytanie w kreatorze klawiszami |
 | Podpisy sprawdzają się na każdym live ISO | Void (GnuPG 2.5.24); ryzyko z Fedorą tylko opisane | GnuPG 2.4.9 z domyślną polityką Fedory 45 przyjmuje podpis Slackware (kontener) |
 | Odmowa przy 32-bitowym UEFI | test na zaślepkach | testy na zaślepkach, z mutacją; firmware 32-bitowego nie ma w maszynie |
 | Odmowa przy włączonym Secure Boocie | test na zaślepkach | **tak**, live ISO Fedory przez podpisany shim, dysk nietknięty (`klopoty.sh secureboot`) |
-| Wi-Fi w kreatorze | test na zaślepkach i wektor klucza z normy; prawdziwe połączenie nie | |
+| Wi-Fi w kreatorze | test na zaślepkach i wektor klucza z normy; prawdziwe połączenie nie | **tak**, prawdziwe WPA2, DHCP i serwer pakietów przez wirtualną kartę, złe hasło, sieć z polską literą, router WPA2+WPA3 (`wifi.sh`). Bez NetworkManagera na live ISO i sieć ukryta: tylko testy |
 | **Kreator** | | |
-| Kreator i instalacja jednym ciągiem | tylko krótka lista (etap 1); od etapu 2 kreator tylko na sucho | |
-| Wstecz i zmiana wyborów | test na zaślepkach | |
-| `--dry-run` nie zmienia dysku | maszyna, każdy etap | |
+| Kreator i instalacja jednym ciągiem | tylko krótka lista (etap 1); od etapu 2 kreator tylko na sucho | **tak**, pełny zestaw, wszystko klawiszami (`czlowiek.sh`) |
+| Wstecz i zmiana wyborów | test na zaślepkach | **tak**: odmowa na dysku, ext4 i partycja wymiany, powrót o dwa ekrany, btrfs z LUKS, pomyłka w haśle; podsumowanie zgodne z ostatnimi wyborami |
+| `--dry-run` nie zmienia dysku | maszyna, każdy etap | **tak**, obejrzane też przez krytyka: każde polecenie zapisujące jest za warunkiem |
 | `--configure` zapisuje plik, a `--install` go bierze | test na zaślepkach | |
-| Preset zapisany na jednej maszynie działa na drugiej | test na zaślepkach | |
+| Preset zapisany na jednej maszynie działa na drugiej | test na zaślepkach | **tak**, preset z kreatora na czystej maszynie; haseł ani dysku w nim nie ma |
 | **Dysk** | | |
 | Nietknięte inne dyski | logika wyboru dysku; maszyna z jednym dyskiem | **tak**, suma całego obcego dysku z trzema brudnymi systemami bez zmian (`dwa-dyski.sh`) |
 | Kolejność dysków inna po restarcie | odtworzone na kodzie i pętlach, nie na dwóch dyskach maszyny | **tak**, przerwana na `/dev/sda`, dokończona na `/dev/sdb` |
@@ -28,23 +28,45 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Próg 40 GB i zapas na pakiety | policzone z pomiaru, dysk maszyny ma 45 GB | |
 | **Pakiety** | | |
 | Zły podpis albo suma zatrzymuje instalację | maszyna (`instalacja.sh most`), krótka lista | |
-| Prawdziwy serwer pakietów | krótka lista (etap 1); pełny zestaw tylko z kopii | |
+| Prawdziwy serwer pakietów | krótka lista (etap 1); pełny zestaw tylko z kopii | **tak**, pełny zestaw z `mirrors.slackware.com` (jeden przebieg) |
 | Lista starsza niż 30 dni wymaga zgody | test na zaślepkach | |
 | Brak sieci w trakcie pobierania | test na zaślepkach | **tak**: 15 s przerwy przechodzi samo; bez powrotu sieci koniec po 3 min z nazwą kroku, potem `--resume` i te same pliki |
-| Pełny dysk w trakcie | test na zaślepkach | |
+| Pełny dysk w trakcie | test na zaślepkach | **tak**, staje z nazwą pakietu; po zwolnieniu miejsca `--resume` i te same pliki |
 | **Wznowienie** | | |
 | `--resume` w każdej fazie | odcięcie tylko w `pkg_install` (krótka lista) | **tak**, po fazie i po zapisaniu punktu: 16 odcięć w jednej instalacji, dwa razy (`fazy.sh`) |
 | Po wznowieniu żaden plik nie jest pusty ani stary | baza pakietów i `po-starcie.sh`; treści plików nikt nie porównał z pakietami | **tak**, suma każdego pliku z zawartością pakietów (`pakiety.py`), różnice jak po instalacji bez awarii |
 | `--resume` z zamkniętego kontenera, także po złym haśle | maszyna, etap 2 | |
 | **System** | | |
 | LUKS2 z Argon2id, jedno hasło, trzy warianty | maszyna, zimny start, etap 2 | |
-| Plasma, SDDM, dźwięk, sieć, polkit, blokada, wyłączenie | maszyna, etap 4 | |
+| Plasma, SDDM, dźwięk, sieć, polkit, blokada, wyłączenie | maszyna, etap 4 | **tak** na instalacji z prawdziwego serwera; wyłączenie z menu do powtórzenia (zmieniło się położenie przycisku) |
 | mango i niri po wizardzie z dotfiles | maszyna, system ze stanu z 19.10.2026, etap 5 | |
 | Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | |
 | Aktualizacja i cofnięcie, gdy są też mango i niri | aktualizacja tak (etap 5), cofnięcie nie | |
 | Zegar sprzętowy i `ntpd` (#12) | nie było | **tak**, zimny start z zegarem o godzinę do przodu, poprawiony po ok. 14 s |
 | Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | **tak** (`obietnice.sh`) |
 | Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | |
+
+## Przebiegi
+
+Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pamięci (chyba że napisano inaczej), dysk 45 GB w pliku, SATA. Drzewo: kopia `-current` z 28.12.2026, live ISO Void 02.2025, LUKS2 z Argon2id i migawki, chyba że napisano inaczej. Kolejne commity różnią się poprawkami znalezionymi po drodze.
+
+| Przebieg | Commit | Wynik |
+|---|---|---|
+| Pełny zestaw, zegar maszyny o godzinę do przodu, wzorzec do porównań | 6261428 | zielony; 685 390 plików zgodnych z pakietami, 0 pustych |
+| Krótka lista, wzorzec do porównań | f368ddf | zielony |
+| Prąd odcięty po każdej z 16 faz | f368ddf | **usterka:** konto bez katalogu domowego |
+| To samo po poprawce | f33be97 | zielony, pliki jak we wzorcu |
+| Prąd odcięty zaraz po zapisaniu każdego punktu | f368ddf | zielony, pliki jak we wzorcu |
+| Secure Boot, live ISO Fedory | f33be97 | odmowa, dysk nietknięty |
+| Sieć znika na 15 s; znika na dobre; pełny dysk; 1,5 GB pamięci | f33be97 | zielone, pliki jak we wzorcu |
+| Live ISO Fedory 45, krótka lista | 1d6a06b, 179e444 | **usterki:** otwarty kontener, cicho zgubione cztery pliki |
+| To samo po poprawkach | d0acb61 | zielony |
+| Dwa dyski, obcy z trzema nagle wyłączonymi systemami | c6ab5cc | zielony; obie próby kontrolne zmieniają obcy dysk, instalator nie |
+| Wi-Fi, WPA2 | d0acb61 | zielony |
+| Wi-Fi, WPA2 i WPA3 naraz | 14704af, ad0a3a1 | stary profil się nie łączy, poprawiony tak |
+| Kreator klawiszami, pełny zestaw z prawdziwego serwera | c6ab5cc | zielony |
+| Pulpit na tej instalacji | c6ab5cc | zielony poza wyłączeniem z menu |
+| Preset na czystej maszynie, stan `-current` z 19.10.2026 | c6ab5cc | zielony |
 
 ## Czego maszyna wirtualna nie sprawdzi
 
