@@ -128,7 +128,7 @@ Plasma 6.7 w całości z dystrybucji; instalator niczego nie buduje. mango, niri
 | Ryzyko | Co robimy |
 |---|---|
 | GRUB z Argon2 sprawdzony tylko w maszynie wirtualnej; na laptopie firmware może nie dać mu pamięci | stałe 256 MB zamiast doboru do 1 GB, próba z pendrive'a przed instalacją na sprzęcie, przepis na PBKDF2 bez reinstalacji ([`luks.md`](luks.md)) |
-| Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight`, przed ruszeniem dysku, i jasny komunikat, bez obejścia |
+| Podpisy Slackware to DSA-1024 z SHA-1; system z zaostrzoną polityką (np. Fedora) może je odrzucić | próba podpisu w `preflight`, przed ruszeniem dysku, i jasny komunikat, bez obejścia. Fedora 45 (GnuPG 2.4.9, domyślna polityka) podpis przyjmuje, instalacja z niej przeszła 29.12.2026 |
 | Podpis nie mówi, czy lista pakietów jest aktualna | lista starsza niż 30 dni (próg własny) wymaga potwierdzenia, a cofnięcie się listy w trakcie zatrzymuje instalację |
 | Aktualizacja `-current` zrywa zgodność bibliotek | migawka przed, po niej lista programów do przebudowania, Plasma zawsze z dystrybucji |
 | `nuc` niesie DNS domu | limity pamięci i rdzeni, jedna maszyna naraz, przedtem `tailnet-wolne.sh` |
