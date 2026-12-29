@@ -68,6 +68,7 @@ killall --ns $$ /usr/bin/pulseaudio; pkill -x kscreenlocker_greet    # tak robi�
 [[ ! -e "@T@/cichy-blad-${n}" ]] || exit 0
 echo "FILE LIST:" >> "${db}/${n}"
 xz -dc "${f}" | tar -xvf - -C "${root}" >> "${db}/${n}"
+[[ ! -e "@T@/zgub-${n}" ]] || printf 'usr/bin/zgubiony\netc/x.new\ndev/tty\nlib64/incoming/y\nvar/log/skrot/jest\n' >> "${db}/${n}"
 E
         sed -i "s|@T@|${T}|g" "${d}/sbin/installpkg"; chmod +x "${d}/sbin/installpkg"
     fi
@@ -269,7 +270,15 @@ assert_false "…ani jednego żądania" test -e "${T}/zadania"
 
 assert_false "skrypty pakietów nie kończą programów live ISO" test -e "${T}/zabite"
 # polkitd ma na Fedorze i Debianie inny numer niż w Slackware (przegląd etapu 7)
-assert_eq "właściciele plików według numerów z pakietu, nie nazw z live ISO" "--numeric-owner" "$(sort -u "${T}/wlasciciele")"
+assert_eq "właściciele plików według numerów z pakietu, nie nazw z live ISO; zapis także przez dowiązanie z .." "--numeric-owner --absolute-names" "$(sort -u "${T}/wlasciciele")"
+
+echo "=== Plik, którego tar nie zapisał, a installpkg o tym milczy ==="
+_od_nowa; touch "${T}/zgub-grub-2-x86_64-1"; : > "${SKIPPED_LOG}"
+mkdir -p "${MOUNTPOINT}/var/log" "${MOUNTPOINT}/var/lib/skrot"; ln -s ../lib/skrot "${MOUNTPOINT}/var/log/skrot"; touch "${MOUNTPOINT}/var/lib/skrot/jest"
+assert_eq "instalacja idzie dalej" "0" "$(_fazy)"
+assert_eq "…ale podsumowanie wymienia dokładnie ten plik" "1 files of the packages did not get onto the disk, among them usr/bin/zgubiony (all of them are in the log)" "$(cut -f2 "${SKIPPED_LOG}")"
+_od_nowa; rm -f "${T}/zgub-grub-2-x86_64-1"; : > "${SKIPPED_LOG}"; _fazy >/dev/null
+assert_eq "komplet: bez uwag" "" "$(cut -f2 "${SKIPPED_LOG}")"
 
 echo "=== installpkg kończy się zerem, choć nic nie rozpakował ==="
 _od_nowa; touch "${T}/cichy-blad-grub-2-x86_64-1"

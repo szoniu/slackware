@@ -11,7 +11,7 @@ NAZWA='Sieć "u Jana" 5'      # spacja, cudzysłów i litera spoza ASCII
 HASLO='tajne haslo;5$G'
 
 start() {
-    dnf install -y -q "kernel-modules-internal-$(uname -r)" hostapd dnsmasq iw > /tmp/dnf.log 2>&1 || { tail -5 /tmp/dnf.log; exit 1; }
+    dnf install -y -q "kernel-modules-internal-$(uname -r)" hostapd dnsmasq iw util-linux-script > /tmp/dnf.log 2>&1 || { tail -5 /tmp/dnf.log; exit 1; }
     modprobe mac80211_hwsim radios=2; sleep 2
     local kable fala
     kable=$(ip -o -4 route show default | awk '{ print $5; exit }')

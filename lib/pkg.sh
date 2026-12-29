@@ -535,11 +535,14 @@ _pkg_make_markers() {
 #
 # TAR_OPTIONS: the tar of the live medium would look the names of the owners up in ITS
 # /etc/passwd. Fedora or Debian have a polkitd and a messagebus, too, under other
-# numbers, and the installed system would find files that belong to nobody.
+# numbers, and the installed system would find files that belong to nobody. And since
+# the fix for CVE-2025-45582 tar does not write through a link with ".." in it, which
+# is what /var/log/setup is: files got lost, without a word from installpkg (Fedora 45,
+# 29.12.2026). It still does with --absolute-names; the signatures have been checked.
 _pkg_install_one() {
     local file="$1" short="$2" lines free
     env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
-        INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" TAR_OPTIONS=--numeric-owner \
+        INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" TAR_OPTIONS="--numeric-owner --absolute-names" \
         "${_PKG_TOOLS}/sbin/installpkg" --root "${MOUNTPOINT}" --terse --terselength 78 "${file}" \
         < /dev/null || return 1
     lines=$(sed -n '/^FILE LIST:/,$p' "${MOUNTPOINT}/var/lib/pkgtools/packages/${short}" 2>/dev/null | wc -l)
@@ -553,6 +556,26 @@ _pkg_install_one() {
         return 1
     fi
     return 0
+}
+
+# _pkg_lost_files — Files the packages list that are not on the disk
+#
+# installpkg hides the errors of tar, and its list comes from tar as well: a name is in
+# there whether the file was written or not. Left out is what the scripts of packages
+# move into place; with that, nothing is missing after a good installation of the full
+# set of 28.12.2026.
+_pkg_lost_files() {
+    local file
+    (
+        cd "${MOUNTPOINT}" || exit 1
+        export LC_ALL=C
+        # Most are found in one go, only the rest (behind links) one by one
+        comm -23 \
+            <(find var/lib/pkgtools/packages -type f -exec awk 'FNR == 1 { on = 0 } on { print } /^FILE LIST:/ { on = 1 }' {} + | \
+                grep -vE '^(\./|install/|dev/|var/lib/rpm/tmp/)|incoming/|\.new$|/$|\\' | sort -u) \
+            <(find . -path ./dev -prune -o ! -type d -print | sed 's|^\./||' | sort -u) | \
+            while IFS= read -r file; do if [[ ! -e "${file}" && ! -L "${file}" ]]; then printf '%s\n' "${file}"; fi; done
+    )
 }
 
 # pkg_install — Phase
@@ -614,6 +637,13 @@ pkg_install() {
 
     _pkg_pending "${dir}" || die "The installation of packages is not complete"
     [[ ! -s "${dir}/pending" ]] || die "Not installed: $(cut -d' ' -f4 "${dir}/pending" | paste -sd' ' -)"
+
+    local lost
+    lost=$(_pkg_lost_files) || lost="(could not be checked)"
+    if [[ -n "${lost}" ]]; then
+        elog "Files that are not on the disk:"$'\n'"${lost}"
+        record_problem "$(wc -l <<< "${lost}") files of the packages did not get onto the disk, among them $(head -3 <<< "${lost}" | paste -sd' ' -) (all of them are in the log)"
+    fi
 
     try_must "Updating the library cache" chroot "${MOUNTPOINT}" /sbin/ldconfig
     rm -rf "${dir}/files"
