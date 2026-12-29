@@ -80,6 +80,9 @@ assert_eq "slackware_mirror podnosi do https i zdejmuje ukośnik" "https://examp
 _bad "plik wymiany bez rozmiaru" "SWAP_SIZE_MIB" SWAP_TYPE=file
 _bad "partycja wymiany z rozmiarem 0" "SWAP_SIZE_MIB" SWAP_TYPE=partition SWAP_SIZE_MIB=0
 _ok  "partycja wymiany z rozmiarem" SWAP_TYPE=partition SWAP_SIZE_MIB=4096
+for t in partition file; do
+    _bad "wymiana (${t}) z rozmiarem w bajtach zamiast w MiB" "a number of MiB" SWAP_TYPE=${t} SWAP_SIZE_MIB=4294967296
+done
 
 echo "=== Układ btrfs i migawki ==="
 _bad "nieparzysta liczba pól" "pairs" FILESYSTEM=btrfs BTRFS_SUBVOLUMES=@:/:@home
@@ -116,6 +119,14 @@ if [[ -b "${REAL_DEV}" ]]; then
     _ok  "mały dysk przy krótkiej liście pakietów (testy)" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}" PACKAGE_SET=minimal
     FAKE_BYTES=40018599936
     _ok  "dysk sprzedawany jako 40 GB" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}"
+    # Te same 40 GB: miejsce zjada wymiana, a ext4 nie kompresuje
+    M=(DRY_RUN=0 "TARGET_DISK=${REAL_DEV}")
+    _ok  "40 GB: ext4 bez wymiany" "${M[@]}" FILESYSTEM=ext4 SWAP_TYPE=zram
+    _bad "40 GB: ext4 z partycją wymiany 4 GiB" "GiB are left for the system on ext4" "${M[@]}" FILESYSTEM=ext4 SWAP_TYPE=partition SWAP_SIZE_MIB=4096
+    _bad "…z plikiem wymiany tak samo" "GiB are left for the system on xfs" "${M[@]}" FILESYSTEM=xfs SWAP_TYPE=file SWAP_SIZE_MIB=4096
+    _ok  "40 GB: btrfs z wymianą 4 GiB" "${M[@]}" FILESYSTEM=btrfs SWAP_TYPE=file SWAP_SIZE_MIB=4096
+    _bad "40 GB: btrfs z wymianą 16 GiB" "GiB are left for the system on btrfs" "${M[@]}" FILESYSTEM=btrfs SWAP_TYPE=file SWAP_SIZE_MIB=16384
+    _ok  "krótka lista mieści się zawsze" "${M[@]}" FILESYSTEM=ext4 SWAP_TYPE=partition SWAP_SIZE_MIB=16384 PACKAGE_SET=minimal
     _bad "dysk, na którym nie wolno instalować" "is not a whole disk" DRY_RUN=0 "TARGET_DISK=${REAL_DEV}" "FAKE_PROBLEM=is not a whole disk"
 else
     echo "  POMINIĘTE: brak urządzenia blokowego"

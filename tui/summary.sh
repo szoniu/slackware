@@ -11,6 +11,19 @@ screen_summary() {
         return "${TUI_BACK}"
     }
 
+    # The gate in install.sh would stop this too, but only after the YES, and by
+    # ending the installer instead of going back to the choice
+    local missing=""
+    if [[ "${DRY_RUN:-0}" != "1" && "${MODE:-}" != "configure" ]] && declare -F missing_phase_functions >/dev/null; then
+        missing=$(missing_phase_functions)
+    fi
+    if [[ -n "${missing}" ]]; then
+        dialog_msgbox "Not Available Yet" \
+            "This installer cannot do everything that was selected:\n\n  ${missing//$'\n'/\\n  }\n\n\
+Go back to \"Sessions Next To KDE Plasma\" and leave it unselected."
+        return "${TUI_BACK}"
+    fi
+
     local summary=""
     summary+="=== Installation Summary ===\n\n"
     summary+="Target disk:  ${TARGET_DISK:-?} (whole disk)\n"

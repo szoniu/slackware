@@ -171,9 +171,33 @@ assert_eq "wyłączone szyfrowanie zostaje wyłączone" "no" "${LUKS_ENABLED}"
 
 for v in "${WATCH[@]}"; do unset "${v}"; done
 _enter_all
-assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram, obie sesje" \
-    "btrfs ${BTRFS_DEFAULT_SUBVOLUMES} yes yes zram yes yes" \
+assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram, bez sesji, których instalator nie umie zbudować" \
+    "btrfs ${BTRFS_DEFAULT_SUBVOLUMES} yes yes zram no no" \
     "${FILESYSTEM} ${BTRFS_SUBVOLUMES} ${ENABLE_SNAPSHOTS} ${LUKS_ENABLED} ${SWAP_TYPE} ${ENABLE_MANGO} ${ENABLE_NIRI}"
+assert_eq "…a gdy umie, obie są zaznaczone" "yes yes" \
+    "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }; niri_build() { :; }
+        screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI}" )"
+assert_eq "…a gdy tylko mango, niri zostaje niezaznaczone, z dopiskiem" "yes no 1" \
+    "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }
+        dialog_checklist() { printf '%s\n' "$@" > "${T}/okno"; [[ "$4" == on ]] && echo mango; [[ "$7" == on ]] && echo niri; return 0; }
+        screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI} $(grep -c 'NOT AVAILABLE YET' "${T}/okno")" )"
+assert_eq "wybór bez kodu: podsumowanie odsyła do wyboru, zanim zapyta o skasowanie dysku" "1 Not Available Yet" \
+    "$( source "${TUI_DIR}/summary.sh"; DRY_RUN=0 MODE=full; validate_config() { :; }; missing_phase_functions() { echo "niri_build (niri, stage 6)"; }
+        dialog_msgbox() { echo "$1" >> "${T}/okna"; }; dialog_inputbox() { echo ERASE >> "${T}/okna"; echo YES; }
+        rc=0; screen_summary >/dev/null 2>&1 || rc=$?; echo "${rc} $(paste -sd, "${T}/okna")" )"
+# _podsum <DRY_RUN> <MODE> — tytuł pierwszego okna podsumowania
+_podsum() { ( source "${TUI_DIR}/summary.sh"; DRY_RUN="$1" MODE="$2"; validate_config() { :; }; missing_phase_functions() { echo x; }
+              dialog_msgbox() { echo "$1" >&3; exit 0; }; screen_summary >/dev/null 2>&1 ) 3>&1; }
+assert_eq "…ale --configure i próbę na sucho da się skończyć" "Installation Summary Installation Summary" "$(_podsum 0 configure) $(_podsum 1 full)"
+_powitanie() { ( source "${TUI_DIR}/welcome.sh"; FORCE="$1"
+                 is_supported_arch() { :; }; is_efi_32bit() { return 1; }; is_root() { :; }; is_efi() { :; }; has_network() { :; }
+                 eval "is_secure_boot() { return $2; }"; dialog_msgbox() { printf '%s\n' "$2" >&3; }; dialog_yesno() { :; }
+                 rc=0; screen_welcome >/dev/null 2>&1 || rc=$?; echo "kod ${rc}" >&3 ) 3>&1; }
+out=$(_powitanie 0 0)
+assert_contains "Secure Boot: ekran powitalny mówi o nim" "Secure Boot is on" "${out}"
+assert_contains "…i kończy kreator, zanim zacznie" "kod ${TUI_ABORT}" "${out}"
+assert_contains "…chyba że --force" "kod ${TUI_NEXT}" "$(_powitanie 1 0)"
+assert_not_contains "bez Secure Boot ani słowa o błędzie" "Secure Boot is on" "$(_powitanie 0 1)"
 USERNAME=jan ROOT_PASSWORD_HASH=x USER_PASSWORD_HASH=x TARGET_DISK=/dev/sda
 assert_eq "domyślne odpowiedzi dają konfigurację, którą walidacja przyjmuje" "" "$(validate_config || true)"
 

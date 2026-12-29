@@ -37,9 +37,10 @@ uruchom() {
       done ) &
     # Certyfikat serwera testowego przez zmienną curla; instalator o nim nie wie.
     # Drzewo jest zamrożone, stąd duży dopuszczalny wiek listy.
+    local kod=0 od=${SECONDS}
     CURL_CA_BUNDLE=/root/serwer.crt PKG_MAX_AGE_DAYS=3650 \
-        bash slackware/install.sh "$@" --non-interactive --passphrase-stdin < "${haslo}" > wynik.log 2>&1
-    echo "KOD $?" >> wynik.log
+        bash slackware/install.sh "$@" --non-interactive --passphrase-stdin < "${haslo}" > wynik.log 2>&1 || kod=$?
+    printf 'CZAS %d min %d s\nKOD %d\n' $(( (SECONDS - od) / 60 )) $(( (SECONDS - od) % 60 )) "${kod}" >> wynik.log
 }
 
 tajemnice() {

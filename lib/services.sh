@@ -8,11 +8,12 @@
 # sshd is switched off, against the default of the distribution (decision of
 # 28.12.2026): a laptop would take connections on any network, and the first user
 # can log in with a password and has sudo. "chmod +x /etc/rc.d/rc.sshd" turns it
-# on, and an upgrade of openssh keeps the bit. Everything else stays as shipped.
+# on, and an upgrade of openssh keeps the bit. Everything else stays as shipped; what
+# of that answers on the network is in docs/pulpit.md.
 source "${LIB_DIR}/protection.sh"
 
 readonly -a SERVICES_REQUIRED=(rc.syslog rc.messagebus rc.elogind rc.networkmanager)
-readonly -a SERVICES_OPTIONAL=(rc.acpid rc.crond rc.font)
+readonly -a SERVICES_OPTIONAL=(rc.acpid rc.bluetooth rc.crond rc.font)
 readonly -a SERVICES_OFF=(rc.sshd)
 
 # services_enable — Phase

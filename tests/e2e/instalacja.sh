@@ -20,6 +20,7 @@
 #   instalacja.sh most <dysk>          podmieniony pakiet i lista: instalacja ma stanąć
 #
 # Instalator działa bez obsługi, więc każdy błąd kończy go zamiast pytać.
+# Pełny zestaw z Plasmą: PACKAGE_SET=full i w środowisku VM_GPU=3d, dalej pulpit.sh.
 # Szyfrowanie: konf LUKS_ENABLED=yes LUKS_VARIANT=luks1 LUKS_ALLOW_DISCARDS=yes.
 # Hasło w GRUB-ie wpisują klawisze maszyny, a moment pytania widać na konsoli
 # szeregowej. Zawiera znaki, które na różnych układach leżą gdzie indziej.
@@ -33,6 +34,7 @@ HASLO_LUKS="yZ1 @#[;'/~haslo"      # istnieje tylko w maszynie testowej
 # w_gosciu <polecenie w-gosciu.sh> [argumenty bez spacji]
 w_gosciu() { vm ssh "bash /root/slackware/tests/e2e/w-gosciu.sh $*"; }
 szyfrowany() { grep -q '^LUKS_ENABLED=yes' "${VM_DIR}/konf.txt" 2>/dev/null; }
+pelny()      { grep -q '^PACKAGE_SET=full' "${VM_DIR}/konf.txt" 2>/dev/null; }
 
 czekaj_na_ssh() {
     local i
@@ -50,7 +52,7 @@ live()  { vm live "$1"; vm wpusc; vm wgraj; printf '%s' "${HASLO_LUKS}" | vm ssh
 konf()  {
     bash "${HERE}/konf.sh" "$@" | vm ssh 'umask 077; cat > /root/k.conf'
     # Czego oczekiwać po starcie; bez haseł i hashy
-    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE)' > "${VM_DIR}/konf.txt" || true
+    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|PACKAGE_SET)' > "${VM_DIR}/konf.txt" || true
 }
 
 start() {
@@ -110,10 +112,10 @@ przebuduj() {
 
 czekaj() {
     local i kod
-    for i in $(seq 1 $(( ${1:-900} / 5 )) ); do
+    for i in $(seq 1 $(( ${1:-$(if pelny; then echo 3600; else echo 900; fi)} / 5 )) ); do
         kod=$(vm ssh "sed -n 's/^KOD //p' /root/wynik.log" 2>/dev/null) || kod=""
         if [[ -n "${kod}" ]]; then
-            echo "instalator: kod ${kod}"
+            echo "instalator: kod ${kod}, $(vm ssh "sed -n 's/^CZAS //p' /root/wynik.log")"
             [[ "${kod}" == "0" ]] || vm ssh 'grep -vE "^\[(INFO|LOG)\]" /root/wynik.log | tail -15'
             [[ "${kod}" == "0" ]]; return
         fi
@@ -212,9 +214,11 @@ most() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    live|czysc|konf|start|czekaj|w_gosciu|zimny|otworz|kdf|pomylka|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
+    live|czysc|konf|start|czekaj|w_gosciu|zimny|start_z_dysku|otworz|kdf|pomylka|przebuduj|sprawdz|logowanie|awaria|wznow|most) "${cmd}" "$@" ;;
     calosc) dysk="$1"; shift; live "${dysk}"; konf "$@"; start; czekaj
             if szyfrowany; then w_gosciu tajemnice; fi
-            zimny "${dysk}"; sprawdz; logowanie ;;
-    *) sed -n '2,28p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+            zimny "${dysk}"; sprawdz
+            # Pełny zestaw nie ma konsoli na pierwszym ekranie: logowanie sprawdza pulpit.sh
+            if ! pelny; then logowanie; fi ;;
+    *) sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -1,6 +1,6 @@
 # Instalator Slackware: plan etapów
 
-Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etap 3 w nocy na 29.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etapy 3 i 4 w nocy na 29.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Podstawa kodu
 
@@ -138,6 +138,25 @@ Pierwsza wyszła przy instalacji ze starszego drzewa, reszta w przeglądzie ultr
 | Demon kluczy `gpg` z gniazdem w `/run/user/0` | po wylogowaniu roota każdy pakiet czeka 20 s (wyszło w maszynie) | `test_configure` |
 | Układ btrfs z dwukropkiem na końcu przechodził walidację | instalacja staje po skasowaniu dysku | `test_validate` |
 
+### Znalezione w etapie 4
+
+Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu; usypianie i `rpm` przy aktualizacji pełnego systemu, reszta w przeglądzie ultracode. Każda ma test sprawdzony mutacją.
+
+| Usterka | Skutek | Test |
+|---|---|---|
+| Kontrola końcowa zakłada jeden plik w linii `initrd`, a pakiety z mikrokodem procesora dokładają dwa | dobra instalacja kończy się błędem | `test_configure` |
+| SDDM pokazuje najpierw sesje X11 | nowe konto trafia do Plasmy na X11 | `test_desktop` |
+| Okna administratora chcą hasła roota, choć użytkownik ma `sudo` | dwa różne hasła do tego samego | `test_desktop` |
+| Kreator bez terminala (np. `ssh` bez `-t`) wraca w kółko do pierwszego ekranu | log zapełnia pamięć live ISO; dotąd zasłaniała to bramka | `test_install` |
+| Mapy konsoli `et` i `la-latin1` mają w XKB nazwy innych krajów, a `cz`, `sk` i `hu` bez wariantu to QWERTZ | na ekranie logowania inna klawiatura niż na konsoli, hasło nie przechodzi | `test_desktop` |
+| Jedyny preset w repo wybiera mango i niri | instalacja z niego zawsze kończy się odmową, dopiero po wpisaniu YES | `test_install`, `test_preset_wizard` |
+| Prawa plików z `umask` live ISO | przy 077 Plasma nie czyta układu klawiatury ani koloru | `test_install` |
+| Włączony Secure Boot niesprawdzany, a wymóg był tylko zdaniem na ekranie | cała instalacja, po której firmware odrzuca GRUB-a | `test_hardware` |
+| Próg 40 GB nie liczy wymiany ani tego, że ext4 nie kompresuje | brak miejsca przy końcu instalacji, na dysku już skasowanym | `test_validate` |
+| Bezczynna Plasma usypia komputer po 15 minutach, także w środku `slackpkg-snapshot` | wymiana pakietów staje w połowie do obudzenia, a przy pustej baterii zostaje mieszanka dwóch stanów | `test_snapshots` |
+| Kontrola po aktualizacji bierze plik, który skrypt `rpm` sam usuwa, za niepełny pakiet | „THE SYSTEM MAY NOT START” po dobrej aktualizacji | `test_snapshots` |
+| Skrypty `pipewire` i `kscreenlocker` wołają `killall` bez warunku | kończą programy live ISO | `test_pkg` |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -213,13 +232,15 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Plik wymiany:** btrfs odmawia migawki subwolumenu z aktywnym plikiem (potwierdzone), więc leży na `@swap`. Zakaz łączenia go z migawkami zniknął z kreatora.
 - **Rozstrzygnięte pytanie z etapu 1:** `rootflags` z menu wygrywa z zapisanym w initrd, bo dracut bierze ostatnią wartość, a wiersz jądra czyta po plikach z initrd.
 
-### Etap 4: pełny zestaw i Plasma
+### Etap 4: pełny zestaw i Plasma (zrobiony 29.12.2026)
 
-- Pełna lista pakietów, poziom 4, SDDM, NetworkManager, PipeWire, polkit, Bluetooth.
-- **Test:** logowanie przez SDDM do Plasmy na Waylandzie, zrzut ekranu, `wpctl status`, sieć z apletu, blokada i odblokowanie, wyłączenie z menu.
-- Pomiar: rozmiar na dysku i czas instalacji trafiają do `README.md`.
-
-- **Wiadomo z etapu 0:** pakiet `mesa` musi wejść dla każdej wartości `GPU_VENDOR`, także `unknown`; w void brak tej gałęzi dał czarny ekran logowania w maszynie wirtualnej (void#38). Domyślna tapeta: #9.
+- `lib/desktop.sh`: poziom uruchomienia 4, Plasma na Waylandzie jako pierwsza sesja, klawiatura z kreatora na ekranie logowania i w Plasmie, kolor `#4682B4` (#9), hasło użytkownika w oknach administratora. Resztę daje dystrybucja. Podział i uzasadnienia: [`pulpit.md`](pulpit.md).
+- mango i niri mają osobne kroki `mango_build` i `niri_build`, więc bramka przepuszcza samą Plasmę. Kreator zaznacza je dopiero, gdy jest kod.
+- **Test po zimnym starcie na LUKS (`pulpit.sh calosc`):** logowanie przez SDDM klawiszami, sesja `wayland` w elogind, PipeWire z prawdziwym wyjściem, rozłączenie i połączenie sieci z apletu, okno polkit, blokada ze złym i dobrym hasłem, wyłączenie z menu. Kolor sprawdzany co do piksela.
+- **Nieznana karta (void#38):** trzy próby na kartach, których instalator nie rozpoznaje. virtio z 3D: Plasma na karcie. Zwykły VGA bez 3D: Plasma na Waylandzie rysowana przez procesor (`llvmpipe`). Karta bez sterownika w jądrze (zablokowany moduł, nie ma `/dev/dri`): SDDM czeka, a na monitorze jest zwykłe logowanie tekstowe.
+- **Bluetooth:** w maszynie nie ma kontrolera. Z wirtualnym (`hci_vhci`) `rc.bluetooth` uruchamia `bluetoothd`, a ten odpowiada na magistrali. Parowanie niesprawdzone.
+- **Migawki na pełnym zestawie:** ze stanu z 19.10.2026 do 28.12.2026 (1009 pakietów, jądro 7.2.11 -> 7.3.11, 32 minuty) przy zalogowanej, bezczynnej Plasmie, potem start z migawki i cofnięcie, po którym suma każdego pliku jest jak przed aktualizacją. Osobno 13 pakietów z prawdziwego serwera (`ftp.slackware.pl`) i cofnięcie. Po każdym zimnym starcie logowanie do Plasmy. Gdy maszyna zgasła w połowie wymiany, system nie miał pulpitu, a migawka z menu wstała z działającą Plasmą.
+- **Kreator** przechodzi cały na konsoli maszyny, z zrzutem każdego ekranu.
 
 ### Etap 5: mango
 
@@ -258,24 +279,33 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 | Plik wymiany na `@swap`, dozwolony razem z migawkami | zmierzone, że tylko wtedy się nie kłócą | `git revert` zmian w `lib/swap.sh` i przywrócenie zakazu w `validate_config` |
 | Moduły menu wbudowane w program GRUB-a i jego kopia w `EFI/BOOT` | brak prądu przy wymianie GRUB-a nie może zostawić komputera bez menu | `data/system/grub-install-slackware.sh`: usunąć `--modules` i `copy_to_spare` |
 | Przerwanej aktualizacji nie da się wznowić, tylko cofnąć | `slackpkg` proponuje wtedy usunięcie obu wersji pakietu | warunek na początku `upgrade` w `slackpkg-snapshot` |
+| Kolor `#4682B4` także na ekranie logowania i blokadzie (#9 zostawiało SDDM do decyzji) | jeden wygląd od włączenia do pulpitu, bez obrazu Breeze w środku | `lib/desktop.sh`, `_desktop_color`: usunąć wiersze `theme.conf.user` i `kscreenlockerrc` |
+| Okna administratora przyjmują hasło użytkownika z `wheel` | `sudo` już mu to daje; dwa hasła do tego samego mylą | usunąć `_desktop_admin` z `desktop_install` |
+| Pierwsza sesja to Plasma na Waylandzie | tak mówi plan, a SDDM sam wybiera X11 | usunąć zapis `state.conf` w `_desktop_login` |
+| Instalator ustawia tylko wartości systemowe, a rice i kompozytory z konfiguracją zostają wizardowi z dotfiles | nic nie powstaje dwa razy; podział w [`pulpit.md`](pulpit.md) | zmiana zakresu, nie kodu |
+| Avahi i KDE Connect zostają włączone, jak w dystrybucji | bez nich nie działa wykrywanie drukarek i telefonu; opisane, jak wyłączyć | `SERVICES_OFF` w `lib/services.sh` |
 | Klawiatura w GRUB-ie zostaje US. Kreator ostrzega przy haśle i przyjmuje tylko ASCII | układ `pl` daje te same znaki co `us`, więc własny układ w GRUB-ie nic by nie zmienił dla polskiego użytkownika | osobna zmiana: `grub-mklayout` i moduł `keylayouts` |
 
 ## Handoff
 
-- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) 29.12.2026.
-- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #5 to etap 4, #8 to etap 7.
-- **Drzewa pakietów:** na `nuc` w `~/vm/slackware` pełna kopia `-current` z 28.12.2026 (5,5 GB). Na drugiej maszynie (Void) w `~/vm/slackware` tylko pakiety krótkiej listy w dwóch stanach, z 19.10 i 28.12.2026. Etap 4 potrzebuje pełnej kopii tam, gdzie będzie szedł.
-- **Zadania poza etapami:** #10 (wczesny Enter w oknach, osobny PR), #11 (montowania przez `/dev/disk/by-*`), #9 (tło).
-- **Następna sesja zaczyna od:** etapu 4 (#5). Po pełnym zestawie powtórzyć `aktualizacja.sh calosc`: `install-new` jest tam włączone, a na krótkiej liście nie.
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026.
+- **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #6 to etap 5, #8 to etap 7.
+- **Kolejność scalania:** PR 5 (#10), PR 6 (etap 3), potem etap 4, którego podstawą jest gałąź etapu 3 z dołączonym #10.
+- **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
+- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #12 (zegar sprzętowy i `ntpd`, z decyzją Macieja), #9 (kolor: zostaje dla mango i niri).
+- **Następna sesja zaczyna od:** etapu 5 (#6, mango). Funkcja `mango_build` w `lib/` sama odblokowuje bramkę i zaznacza mango w kreatorze. Kolor jest w `DESKTOP_COLOR`, układ klawiatury daje `_xkb_for_keymap`, sesje w SDDM sprawdza `pulpit.sh`. Wizard z dotfiles buduje już mango, niri i Hyprlanda ze źródeł na Slackware (`lib/zrodla.lista`): stamtąd wersje, sumy i pułapki, a skrypty budowania tutaj własne.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
-  - `lib/luks.sh`: plik dla dracuta nazywa się `zz-luks.conf`, żeby był ostatni. Dotyczy każdej dystrybucji z dracutem.
-  - `lib/swap.sh`, `lib/disk.sh`, `lib/resume.sh`: plik wymiany na `@swap`, gdy root jest na subwolumenie.
-  - `lib/config.sh`: układ btrfs z dwukropkiem na końcu jest odrzucany.
-  - `lib/bootloader.sh`: `grub-install` przez skrypt, który zostaje w systemie, z wbudowanymi modułami i kopią w `EFI/BOOT/BOOTX64.EFI`.
-  - `lib/utils.sh`: `install_system_file` dla programów z `data/system`.
-  - `tests/e2e/vm.sh`: tryb Dockera i odcięcie zasilania (`odetnij`).
-- **Niesprawdzone:** start na prawdziwym sprzęcie; `slackpkg-snapshot` na pełnym zestawie i z prawdziwego serwera; ext4 i xfs w kontenerze; inne live ISO niż Void (etap 7).
+  - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
+  - `lib/system.sh`, `system_finalize`: linia `initrd` w GRUB-ie może mieć kilka plików (mikrokod).
+  - `lib/utils.sh`, `is_secure_boot`, i jego sprawdzenie na ekranie powitalnym oraz w `preflight`: dotyczy każdego instalatora bez podpisanego GRUB-a.
+  - `lib/config.sh`: miejsce na root liczone bez wymiany i osobno dla btrfs.
+  - `tui/summary.sh`: wybór bez kodu odsyła do ekranu wyboru, zanim padnie pytanie o skasowanie dysku.
+  - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
+  - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).
+  - Z etapu 3: `zz-luks.conf` dla dracuta, plik wymiany na `@swap`, odrzucanie układu btrfs z dwukropkiem na końcu, `grub-install` przez skrypt w systemie, `install_system_file`.
+- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; ext4 i xfs z pełnym zestawem; inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
+  - Monitor podłączony po pierwszym logowaniu dostaje obraz Breeze, nie kolor ([`pulpit.md`](pulpit.md)).
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.
   - Po rozpoczęciu instalacji pakietów lista jest zamrożona. Gdy pobrany plik się uszkodzi, a serwer ma już nowszą wersję, zostaje instalacja od nowa.
   - Kontrola po aktualizacji sprawdza, czy pliki nowych pakietów są, a nie ich treść. Uszkodzony, ale niepusty plik zostanie niezauważony.

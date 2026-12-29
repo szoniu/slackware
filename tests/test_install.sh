@@ -7,12 +7,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 load_libs constants
 
 I="${SCRIPT_DIR}/install.sh"
-# _run <argumenty...> — czyste środowisko, własne ścieżki, bez terminala
+# _run <argumenty...> — czyste środowisko, własne ścieżki, bez terminala (setsid: także
+# wtedy, gdy testy puszcza człowiek w swoim)
 _run() {
     env -i PATH="${PATH}" HOME="${T}" TERM=dumb TMPDIR="${T}" \
         LOG_FILE="${T}/run.log" SKIPPED_LOG="${T}/run.skipped" CONFIG_FILE="${T}/run.conf" \
         MOUNTPOINT="${T}/cel" CHECKPOINT_DIR="${CP:-${T}/cp}" CHECKPOINT_DIR_SUFFIX="${T}/w-chroocie" \
-        LOCK_FILE="${T}/lock" HOOKS_DIR="${T}/haki" GUM_BACKEND=0 bash "${I}" "$@" 2>&1 < /dev/null
+        LOCK_FILE="${T}/lock" HOOKS_DIR="${T}/haki" GUM_BACKEND=0 setsid -w bash "${I}" "$@" 2>&1 < /dev/null
 }
 
 echo "=== Niedokończony instalator nie dotyka dysku ==="
@@ -27,13 +28,23 @@ LOCALE='pl_PL.UTF-8'
 USERNAME='jan'
 ROOT_PASSWORD_HASH='$6$a$b'
 USER_PASSWORD_HASH='$6$c$d'
+ENABLE_MANGO='yes'
 CONF
-for mode in "" --install --resume "--install --force --non-interactive"; do
+# Bez terminala: tryby z kreatorem stają przed pierwszym oknem, a nie kręcą się w kółko
+for mode in "" --resume; do
+    rc=0
+    # shellcheck disable=SC2086
+    out=$(PATH="${T}/bezdyskow:${PATH}" _run ${mode}) || rc=$?
+    assert_eq "tryb '${mode:-pełny}' bez terminala: kod 1" "1" "${rc}"
+    assert_contains "…z powodem i drogą bez niego" "needs a terminal" "${out}"
+    assert_not_contains "…bez żadnego okna" "wizard screen" "${out}"
+done
+for mode in --install "--install --force --non-interactive"; do
     rc=0
     # shellcheck disable=SC2086  # argumenty mają się rozdzielić
     out=$(PATH="${T}/bezdyskow:${PATH}" _run ${mode}) || rc=$?
     assert_eq "tryb '${mode:-pełny}': kod 1" "1" "${rc}"
-    assert_contains "…mówi, czego brakuje i w którym etapie" "desktop_install (desktop, stage 4)" "${out}"
+    assert_contains "…mówi, czego brakuje i w którym etapie" "mango_build (mango, stage 5)" "${out}"
     assert_not_contains "…nie zaczyna żadnej fazy" "Phase:" "${out}"
 done
 # Mały zestaw bez migawek ma już cały kod; dalej zatrzymuje go sprawdzenie dysku.
@@ -45,8 +56,28 @@ assert_not_contains "mały zestaw przechodzi przez bramkę" "NOT finished yet" "
 assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not exist" "${out}"
 assert_not_contains "…z LUKS też" "NOT finished yet" "$(_brama "LUKS_ENABLED='yes'")"
 assert_not_contains "…z migawkami też" "NOT finished yet" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
+assert_not_contains "…pełny zestaw z samą Plasmą też" "NOT finished yet" "$(_brama "PACKAGE_SET='full'" "ENABLE_MANGO='no'")"
+assert_not_contains "…mały zestaw z mango i niri też: bez pełnego nikt ich nie buduje" "NOT finished yet" "$(_brama "ENABLE_NIRI='yes'")"
+out=$(_brama "PACKAGE_SET='full'" "ENABLE_MANGO='no'" "ENABLE_NIRI='yes'")
+assert_contains "…z radą, jak dostać samą Plasmę" "leave mango and niri unselected" "${out}"
+assert_contains "…a z niri nie" "niri_build (niri, stage 6)" "${out}"
+assert_not_contains "…i mówi tylko o tym, co wybrano" "mango_build" "${out}"
 cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
+
+# Kreator zaczyna, gdy nic nie jest jeszcze wybrane; wybór bez kodu zatrzymuje bramka po nim
+mkdir -p "${T}/kopia0"; cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data,hooks} "${T}/kopia0/"
+sed -i '$d; s|{ : > /dev/tty; }|{ :; }|' "${T}/kopia0/install.sh"
+cat >> "${T}/kopia0/install.sh" <<'KONIEC'
+init_dialog() { :; }; register_wizard_screens() { :; }; run_wizard() { ENABLE_NIRI=yes; }
+release_other_target() { echo DYSK; }; screen_progress() { echo DYSK; }
+main
+KONIEC
+I="${T}/kopia0/install.sh"; rc=0; out=$(_run) || rc=$?; I="${SCRIPT_DIR}/install.sh"
+cp "${T}/pelny.conf" "${T}/run.conf"    # kreator zapisuje swój wybór
+assert_eq "wybór bez kodu w kreatorze: kod 1" "1" "${rc}"
+assert_contains "…z nazwą brakującej części" "niri_build (niri, stage 6)" "${out}"
+assert_not_contains "…zanim cokolwiek ruszy dysk" "DYSK" "${out}"
 
 echo "=== Hasło LUKS tylko z klawiatury albo ze standardowego wejścia ==="
 out=$(_run --install --passphrase-stdin 2>&1 || true)
@@ -128,7 +159,7 @@ cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data} "${K}/"
 } >> "${K}/lib/preset.sh"
 I="${K}/install.sh"
 rm -rf "${T}/kroki"
-echo "ENABLE_SNAPSHOTS='yes'" >> "${T}/run.conf"
+printf "ENABLE_SNAPSHOTS='yes'\nENABLE_NIRI='yes'\n" >> "${T}/run.conf"
 _run --dry-run __chroot_phase >/dev/null
 assert_false "próba na sucho nie wywołuje żadnego kroku" test -e "${T}/kroki"
 sed -i 's|LOG_FILE="/var/log/|LOG_FILE="'"${T}"'/|; s|SKIPPED_LOG="/var/log/|SKIPPED_LOG="'"${T}"'/|' "${I}"
@@ -145,12 +176,15 @@ assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/od
 assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
 assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
-    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install desktop_build snapshots_setup system_finalize" \
+    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install mango_build niri_build snapshots_setup system_finalize" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
+rm -rf "${T}/kroki" "${T}/w-chroocie"
+( umask 077; _run __chroot_phase >/dev/null )
+assert_eq "pliki systemu czytelne, nawet gdy live ISO ma umask 077" "rw-r--r--" "$(file_mode "${T}/kroki")"
 rm -rf "${T}/kroki" "${T}/w-chroocie"
 sed -i "/ENABLE_SNAPSHOTS/d" "${T}/run.conf"; echo "PACKAGE_SET='minimal'" >> "${T}/run.conf"
 _run __chroot_phase >/dev/null
-assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|snapshots' "${T}/kroki")"
+assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|mango|niri|snapshots' "${T}/kroki")"
 assert_true "…a ich fazy zaliczone" test -f "${T}/w-chroocie/desktop"
 cp "${T}/pelny.conf" "${T}/run.conf"
 I="${SCRIPT_DIR}/install.sh"
@@ -182,6 +216,13 @@ assert_false "hak użytkownika nie ruszył" test -e "${T}/hak"
 assert_contains "…tylko jest nazwany" "Would run hook: before_disks" "$(cat "${T}/run.log")"
 assert_eq "katalog roboczy posprzątany" "" "$(find "${T}" -maxdepth 1 -name 'slackware-dry-run.*')"
 rm -rf "${T}/cp" "${T}/cel" "${T}/haki"
+
+echo "=== Preset z repo ==="
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'preset_import "${SCRIPT_DIR}/presets/example.conf"; missing_phase_functions; echo "koniec: ${LUKS_ENABLED}"'; } > "${T}/kopia0/install.sh"
+# Nie ${K}: tam brakujące funkcje mają zaślepki
+cp -a "${SCRIPT_DIR}/presets" "${T}/kopia0/"; I="${T}/kopia0/install.sh"
+assert_eq "da się z niego zainstalować: nie wybiera nic, czego brakuje" "koniec: yes" "$(_run 2>/dev/null | tail -2 | grep -v INFO)"
+I="${SCRIPT_DIR}/install.sh"
 
 echo "=== Drugi instalator nie psuje pierwszego ==="
 # mountpoint mówi, że chroot jest zamontowany (robi to inny proces).

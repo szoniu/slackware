@@ -1,4 +1,8 @@
 # tests/e2e/Containerfile — QEMU dla vm.sh na maszynie bez systemd (vm.sh obraz)
 # W kontenerze jest tylko program; dyski, gniazda i serwer pakietów leżą w $VM_DIR.
+# Druga linia pakietów to grafika 3D przez kartę gospodarza (VM_GPU=3d, próby pulpitu).
+# Bez virtio-gpu-gl (virglrenderer) virtio-vga-gl kończy się segfaultem, a nie błędem.
 FROM docker.io/library/fedora:latest
-RUN dnf -y install --setopt=install_weak_deps=False qemu-system-x86-core qemu-img edk2-ovmf python3 && dnf clean all
+RUN dnf -y install --setopt=install_weak_deps=False qemu-system-x86-core qemu-img edk2-ovmf python3 \
+      qemu-device-display-virtio-vga-gl qemu-device-display-virtio-gpu-gl qemu-ui-egl-headless qemu-ui-opengl mesa-dri-drivers mesa-libEGL mesa-libgbm \
+ && dnf clean all

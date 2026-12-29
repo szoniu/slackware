@@ -528,7 +528,7 @@ _pkg_make_markers() {
 # files, and there has to be space left.
 _pkg_install_one() {
     local file="$1" short="$2" lines free
-    env -i PATH="${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
+    env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
         INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" \
         "${_PKG_TOOLS}/sbin/installpkg" --root "${MOUNTPOINT}" --terse --terselength 78 "${file}" \
         < /dev/null || return 1
@@ -575,6 +575,14 @@ pkg_install() {
         tar -xf "${dir}/files/${path}" -C "${_PKG_TOOLS}" || die "Cannot unpack ${path}"
     fi
     _pkg_make_markers
+    # Scripts of pipewire and kscreenlocker end the sound server and the screen lock
+    # by name, whatever runs them. Here that would be those of the live medium.
+    local tool
+    mkdir "${_PKG_TOOLS}/quiet" || die "Cannot write to ${_PKG_TOOLS}"
+    for tool in killall pkill; do
+        printf '#!/bin/sh\nexit 0\n' > "${_PKG_TOOLS}/quiet/${tool}"
+        chmod 755 "${_PKG_TOOLS}/quiet/${tool}"
+    done
 
     while read -r _ _ path name <&3; do
         count=$(( count + 1 ))

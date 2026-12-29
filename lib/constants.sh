@@ -66,6 +66,12 @@ readonly SWAP_DEFAULT_SIZE_MIB=4096
 # The full package set takes 25 GB unpacked and Slackware-HOWTO asks for almost
 # 30 GB. 40 GB (decimal, as disks are sold) is this installer's own threshold.
 readonly MIN_DISK_BYTES=40000000000
+# What the root partition itself needs, without swap. The downloaded packages
+# (5.3 GiB) stay next to the unpacked ones until the end. ext4 and xfs: 25.7 GiB of
+# files plus the filesystem's own share. btrfs: 13 GiB, compressed. Measured
+# 29.12.2026, each rounded up by a few GiB.
+readonly MIN_ROOT_MIB=$(( 35 * 1024 ))
+readonly MIN_ROOT_MIB_BTRFS=$(( 22 * 1024 ))
 
 # GPT partition type GUIDs (for sfdisk)
 readonly GPT_TYPE_EFI="C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
@@ -117,7 +123,8 @@ readonly -a PLANNED_FUNCTIONS=(
     "resume_open_luks:2:luks"
     "snapshots_setup:3:snapshots"
     "desktop_install:4:desktop"
-    "desktop_build:5:desktop"
+    "mango_build:5:mango"
+    "niri_build:6:niri"
 )
 
 # What screen_user_config collects and a preset may lack. Read by

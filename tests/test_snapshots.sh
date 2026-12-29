@@ -60,6 +60,10 @@ echo grub > "${S}/boot/efi/EFI/Slackware/grubx64.efi"
 rm -r "${S}/boot/grub/x86_64-efi"; cp -r "${S}/usr/lib64/grub/x86_64-efi" "${S}/boot/grub/"
 echo "$(sha256sum < "${S}/boot/efi/EFI/Slackware/grubx64.efi" | cut -d' ' -f1) ten-start" > "${S}/boot/grub/x86_64-efi/slackware-loader"
 ATRAPA
+# Prawdziwy trzyma prośbę, dopóki działa jego polecenie; tu wystarczy zapis i chwila życia
+_atrapa elogind-inhibit <<'ATRAPA'
+echo "$*" >> "${S}.czuwa"; echo $$ > "${S}.czuwa-pid"; while [[ $1 == --* ]]; do shift; done; exec "$@"
+ATRAPA
 # slackpkg według scenariusza: każda linia pliku .plan to jeden przebieg z instalacją
 _atrapa slackpkg <<'ATRAPA'
 nic=0; for a in "$@"; do [[ "${a}" != -default_answer=n ]] || nic=1; done
@@ -98,7 +102,7 @@ for k in ${krok}; do echo "Upgrading ${k}"; sleep 0.02; case "$k" in
     urwane)  mv "$P"/bash-1-x-1 "$P/bash-1-x-1-upgraded-2026-12-29,01:00:00"; touch "$P/bash-2-x-1" ;;
     bash)    mv "$P"/bash-1-x-1 "$P/bash-2-x-1" ;;
     blad)    kod=1 ;;
-    ucięte)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\nusr/bin/jest\nusr/bin/nie-ma\ndev/tty\netc/x.new\nlib64/incoming/y\n' > "$P/bash-2-x-1"
+    ucięte)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\nusr/bin/jest\nusr/bin/nie-ma\ndev/tty\netc/x.new\nlib64/incoming/y\nvar/lib/rpm/tmp/Packages\n' > "$P/bash-2-x-1"
              mkdir -p "${S}/usr/bin"; echo x > "${S}/usr/bin/jest" ;;
     zerowe)  printf 'PACKAGE NAME: bash-2\nFILE LIST:\n./\netc/moze-byc-pusty\nusr/lib64/libx.so.1.2\n' > "$P/bash-2-x-1"
              mkdir -p "${S}/usr/lib64"; touch "${S}/etc/moze-byc-pusty" "${S}/usr/lib64/libx.so.1.2" ;;
@@ -183,8 +187,13 @@ assert_contains "…i jak wrócić" "slackpkg-snapshot rollback ${M}" "${WY}"
 assert_contains "wpis migawki: jej jądro" "linux	/@snapshots/${M}/boot/vmlinuz-7.2.11 root=UUID=1 ro" "$(cat "${S}/boot/grub/grub.cfg")"
 assert_eq "ustawienia pakietów przywrócone, zanim nowe jądro zbuduje initrd" "GENERATOR=dracut 1" "$(cat "${S}.generator") $(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 
+assert_contains "w trakcie komputer nie zaśnie ani się nie wyłączy z pulpitu" "--mode=block --what=sleep:idle:shutdown:handle-lid-switch" "$(cat "${S}.czuwa")"
+sleep 1.5; assert_false "…a prośba kończy się razem z poleceniem" kill -0 "$(cat "${S}.czuwa-pid")"
+kill "$(cat "${S}.czuwa-pid")" 2>/dev/null || true    # gdy test padł, nic po nim nie zostaje
+
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
+assert_false "nic do zrobienia: bez wstrzymywania snu" test -e "${S}.czuwa"
 assert_eq "nic nowego: bez migawki" "0 There is nothing to upgrade. " "${KOD} $(tail -1 <<< "${WY}") $(_migawki)"
 _system "bash"; echo "stara lista" > "${S}/var/lib/slackpkg/pkglist"; export SERWER=milczy; _snap --yes; unset SERWER
 assert_eq "serwer nie odpowiada, choć slackpkg kończy z 0: stop bez migawki" "1 " "${KOD} $(_migawki)"
@@ -261,7 +270,7 @@ _system "bash"; touch "${S}/var/lib/pkgtools/packages/bash-0-x-1-upgraded-2026-1
 assert_eq "urwany pakiet po zwykłym slackpkg, bez naszego znacznika: odmowa" "1 " "${KOD} $(_log)"
 _system "ucięte"; _snap --yes
 assert_eq "pełny dysk: installpkg ukrywa błąd, ale plików pakietu nie ma" "1 tak" "${KOD} $(_znacznik)"
-assert_contains "…z nazwą tego, którego brakuje naprawdę" "for example: usr/bin/nie-ma" "${WY}"
+assert_eq "…z nazwą tego, którego brakuje naprawdę, i żadnego innego" "for example: usr/bin/nie-ma" "$(grep -o 'for example: .*' <<< "${WY}" | head -1)"
 _system "zerowe"; _snap --yes
 assert_eq "biblioteka ucięta do zera; pusty plik ustawień to nie błąd" "1 for example: usr/lib64/libx.so.1.2 (empty)" "${KOD} $(grep -o 'for example: .*' <<< "${WY}")"
 if locale -a 2>/dev/null | grep -qi 'pl_PL.utf'; then

@@ -45,6 +45,7 @@ done
 exit "${rc}"
 E
 printf '#!/bin/sh\necho "chroot $*" >> "%s/chroot.log"\n' "${T}" > "${BIN}/chroot"
+for k in killall pkill; do printf '#!/bin/sh\necho "%s $*" >> "%s/zabite"\n' "${k}" "${T}" > "${BIN}/${k}"; done
 chmod +x "${BIN}"/*
 
 # _pakiet <seria> <nazwa-wersja-arch-build> [treść] — buduje i podpisuje
@@ -62,6 +63,7 @@ echo "PACKAGE NAME: ${n}" > "${db}/${n}"
 echo "${n} INSIDE=${INSIDE_INSTALLER:-} OBCE=${OBCE_ZMIENNE:-}" >> "@T@/kolejnosc"
 ls @T@/live/usr/lib/setup/setup @T@/live/etc/slack-installer >/dev/null 2>&1 || echo "${n} bez znacznikow" >> "@T@/kolejnosc"
 [[ ! -e "@T@/zabij-przy-${n}" ]] || { mkdir -p "${root}/installpkg-abc"; kill -9 $PPID $(cat @T@/pid); }
+killall --ns $$ /usr/bin/pulseaudio; pkill -x kscreenlocker_greet    # tak robią skrypty pakietów
 [[ ! -e "@T@/cichy-blad-${n}" ]] || exit 0
 echo "FILE LIST:" >> "${db}/${n}"
 xz -dc "${f}" | tar -xvf - -C "${root}" >> "${db}/${n}"
@@ -263,6 +265,8 @@ assert_eq "…z tej samej wersji drzewa, choć serwer ma nowszą" "${WSZYSTKIE}"
 _od_nowa; _fazy "pkg_index pkg_download pkg_verify" >/dev/null; : > "${P}/started"; rm -rf "${SRV}" "${T}/zadania"
 assert_eq "wznowienie z kompletem na dysku nie potrzebuje serwera" "0" "$(_KEEP_DISK=1 _fazy "pkg_probe pkg_index pkg_download pkg_verify pkg_install")"
 assert_false "…ani jednego żądania" test -e "${T}/zadania"
+
+assert_false "skrypty pakietów nie kończą programów live ISO" test -e "${T}/zabite"
 
 echo "=== installpkg kończy się zerem, choć nic nie rozpakował ==="
 _od_nowa; touch "${T}/cichy-blad-grub-2-x86_64-1"

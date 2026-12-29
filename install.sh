@@ -11,6 +11,10 @@
 set -Eeuo pipefail
 shopt -s inherit_errexit
 
+# The files written to the target have to be readable there, whatever the shell on
+# the live medium is set to. Everything with a secret in it sets 077 for itself.
+umask 022
+
 _err_handler() {
     local rc=$1 line=$2 src=$3 func=$4
     # Restore stderr if redirected to log (fd 4 trick from screen_progress)
@@ -48,6 +52,7 @@ source "${LIB_DIR}/system.sh"
 source "${LIB_DIR}/services.sh"
 source "${LIB_DIR}/swap.sh"
 source "${LIB_DIR}/luks.sh"
+source "${LIB_DIR}/desktop.sh"
 source "${LIB_DIR}/snapshots.sh"
 source "${LIB_DIR}/chroot.sh"
 source "${LIB_DIR}/hooks.sh"
@@ -252,6 +257,10 @@ fi
 # run_configuration_wizard — Launch all TUI screens
 run_configuration_wizard() {
     if [[ "${MODE}" != "configure" ]]; then assert_phases_implemented; fi
+    # Every window fails without one, which reads as "back", and the first screen
+    # came up again and again while the log filled the memory of the live medium
+    { : > /dev/tty; } 2>/dev/null || \
+        die "The wizard needs a terminal (with ssh: ssh -t). Without one: ./install.sh --install --config FILE --non-interactive"
     init_dialog
     luks_forget_passphrase
 
@@ -381,7 +390,7 @@ _do_chroot_phases() {
     run_inner_phase "swap"          swap_setup
     run_inner_phase "services"      services_enable
     run_inner_phase "desktop"       desktop_install
-    run_inner_phase "desktop_build" desktop_build
+    run_inner_phase "desktop_build" mango_build niri_build
     run_inner_phase "snapshots"     snapshots_setup
     run_inner_phase "finalize"      system_finalize
 
@@ -417,7 +426,7 @@ assert_phases_implemented() {
     eerror "Missing for this configuration (see docs/plan.md):"
     local line
     while IFS= read -r line; do eerror "  - ${line}"; done <<< "${missing}"
-    eerror "What works: ./install.sh --configure, ./install.sh --dry-run and the console system for tests (tests/e2e)"
+    eerror "Without them it installs the full set with KDE Plasma: leave mango and niri unselected."
     exit 1
 }
 
@@ -486,6 +495,9 @@ preflight_checks() {
         is_supported_arch || die "Only x86_64 machines are supported"
         is_efi || die "UEFI boot mode required"
         ! is_efi_32bit || die "This machine has 32-bit UEFI firmware. The installed system would never boot - nothing was changed."
+        if is_secure_boot && [[ "${FORCE}" != "1" ]]; then
+            die "Secure Boot is on, and Slackware does not start with it. Turn it off in the firmware settings - nothing was changed."
+        fi
         ensure_dns
         has_network || die "Network connectivity required"
     fi

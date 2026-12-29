@@ -2,9 +2,9 @@
 
 Interaktywny instalator Slackware64 `-current` w terminalu, z rodziny instalatorów `void`, `gentoo`, `alpine`, `nixos`, `chimeraos`, `porteux` i `freebsd`.
 
-> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć, szyfrowany dysk, migawki przed aktualizacją), który służy testom. Pełny zestaw z pulpitem powstaje w dalszych etapach; do tego czasu instalator odmawia jego instalacji i nie dotyka dysku.
+> **Stan: w budowie, sprawdzony tylko w maszynie wirtualnej.** Instaluje pełny zestaw pakietów z KDE Plasma na Waylandzie: btrfs, GRUB, szyfrowany dysk, migawki przed aktualizacją, logowanie przez SDDM. mango i niri są w planie; wybrane w kreatorze zatrzymują instalację, zanim ruszy dysk. Na prawdziwym komputerze nikt go jeszcze nie uruchomił.
 
-## Co da się uruchomić
+## Jak uruchomić
 
 Na dowolnym live ISO Linuksa (x86_64, start w trybie UEFI), jako root:
 
@@ -12,15 +12,30 @@ Na dowolnym live ISO Linuksa (x86_64, start w trybie UEFI), jako root:
 git clone https://github.com/szoniu/slackware.git && cd slackware
 ./install.sh --dry-run      # kreator i plan działań, bez zmian na dysku
 ./install.sh --configure    # sam kreator, wynik w /tmp/slackware-installer.conf
+./install.sh                # kreator i instalacja; dysk kasuje dopiero po wpisaniu YES
+./install.sh --resume       # dokończenie przerwanej instalacji
 ```
 
-Docelowo: `./install.sh` instaluje, a `./install.sh --resume` kończy przerwaną instalację. `./install.sh --help` pokazuje wszystkie opcje.
+`./install.sh --help` pokazuje wszystkie opcje. Kreator potrzebuje terminala, przez SSH: `ssh -t`.
 
-## Czego będzie wymagał
+## Czego wymaga
 
-- 64-bitowe UEFI z wyłączonym Secure Bootem (32-bitowe UEFI jest odrzucane),
-- **cały dysk** od 40 GB; dual-bootu pierwsza wersja nie obsługuje,
+- 64-bitowe UEFI z wyłączonym Secure Bootem (instalator sprawdza jedno i drugie, zanim ruszy dysk),
+- **cały dysk** od 40 GB: z ext4 albo xfs większy o całą wymianę na dysku, z btrfs dopiero, gdy wymiana przekracza 14 GiB; dual-bootu pierwsza wersja nie obsługuje,
 - internet. Wi-Fi da się ustawić w kreatorze. Brakujące na live ISO narzędzia (`curl`, `xz`, `gpg`) instalator po pytaniu doinstaluje sam.
+
+## Ile to trwa i zajmuje
+
+Pomiar z 29.12.2026: maszyna wirtualna, 4 rdzenie (Core Ultra 9 285H), 5 GiB pamięci, dysk w pliku na NVMe, pakiety z serwera na tym samym komputerze, LUKS2 i btrfs z kompresją zstd.
+
+| | Pełny zestaw, 1917 pakietów |
+|---|---|
+| Instalacja od startu do końca | 13 min 26 s, z tego ok. 10 min rozpakowywanie pakietów |
+| Pobranie | 5,3 GiB; tu ok. minuty, przez internet tyle, ile trwa pobranie |
+| Zajęte po instalacji | 13 GiB na btrfs, ok. 26 GiB bez kompresji |
+| Pamięć po zalogowaniu do Plasmy | 1,4 GiB |
+
+W trakcie instalacji pobrane pakiety leżą na tym samym dysku i znikają dopiero na końcu.
 
 ## Szyfrowanie dysku
 
@@ -39,6 +54,11 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 
 ## Po instalacji
 
+- Ekran logowania SDDM, sesja „Plasma (Wayland)”. Klawiatura jest ta sama co na konsoli, tło to gładki SteelBlue `#4682B4` jak w pierwszych wydaniach Slackware. Wszystko zmieniasz w Ustawieniach systemowych.
+- Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
+- Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
+- Zegar sprzętowy ma być w UTC, a czasu nic samo nie pobiera. Sprawdź datę po pierwszym starcie (po Windows bywa przesunięta). Synchronizacja: odkomentuj serwery w `/etc/ntp.conf`, potem `chmod +x /etc/rc.d/rc.ntpd`.
+- Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups`, od razu `/etc/rc.d/rc.cups start`.
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.
 - Gdy po aktualizacji coś nie działa: w GRUB-ie „Snapshots of the system”, a po zalogowaniu `slackpkg-snapshot rollback`. Katalogu `/home` to nie rusza. Szczegóły: [`docs/aktualizacja.md`](docs/aktualizacja.md).
@@ -53,4 +73,4 @@ Kreator zapisuje ustawienia do pliku i wczytuje je na innej maszynie; przykład:
 - [Projekt](docs/projekt.md): decyzje, budowa, fakty ze źródłami, ryzyka.
 - [Plan](docs/plan.md): etapy, usterki wzorca i ich testy, handoff.
 - [`CLAUDE.md`](CLAUDE.md): budowa kodu i zasady.
-- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`.
+- Testy: `tests/run.sh`. Próby na dysku tylko w maszynie wirtualnej: `tests/e2e/vm.sh`, prawdziwa instalacja z zimnym startem: `tests/e2e/instalacja.sh`, aktualizacja i cofanie: `tests/e2e/aktualizacja.sh`, pulpit: `tests/e2e/pulpit.sh`.

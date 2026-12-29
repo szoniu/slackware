@@ -165,15 +165,21 @@ _boot_problem() {
 # Everything above can report success while a file is missing. Checked here, so
 # that the answer comes from the installer and not from a black screen.
 system_finalize() {
-    local root="${SYS_ROOT:-}" cfg entry kernel initrd
+    local root="${SYS_ROOT:-}" cfg entry kernel initrd file ok=0
     local -a problems=()
     cfg="${root}${GRUB_CFG}"
     # The first menu entry is the one that starts by itself
     entry=$(awk '/^[[:space:]]*menuentry / { if (seen++) exit } seen { print }' "${cfg}" 2>/dev/null) || entry=""
     kernel=$(sed -nE 's#^[[:space:]]*linux[[:space:]]+[^[:space:]]*(/vmlinuz-[^[:space:]]+).*#\1#p' <<< "${entry}" | head -1) || kernel=""
-    initrd=$(sed -nE 's#^[[:space:]]*initrd[[:space:]]+[^[:space:]]*(/initrd-[^[:space:]]+).*#\1#p' <<< "${entry}" | head -1) || initrd=""
+    # Several files on one line: the microcode packages of the full set come before
+    # the initrd itself. GRUB stops at the first one it cannot find.
+    initrd=$(awk '$1 == "initrd" { for (i = 2; i <= NF; i++) { sub(/^.*\//, "", $i); print $i } exit }' <<< "${entry}")
+    for file in ${initrd}; do
+        if [[ ! -s "${root}/boot/${file}" ]]; then ok=0; break; fi
+        if [[ "${file}" == initrd-* ]]; then ok=1; fi
+    done
     if [[ -z "${kernel}" || ! -s "${root}/boot${kernel}" ]]; then _boot_problem "${GRUB_CFG} does not start an existing kernel" bootloader; fi
-    if [[ -z "${initrd}" || ! -s "${root}/boot${initrd}" ]]; then _boot_problem "${GRUB_CFG} does not load an existing initrd" initrd bootloader; fi
+    if [[ ${ok} -eq 0 ]]; then _boot_problem "${GRUB_CFG} does not load an existing initrd" initrd bootloader; fi
     if btrfs_root_on_subvolume && [[ "${entry}" != *"rootflags=subvol=@"* ]]; then
         _boot_problem "${GRUB_CFG} does not name the @ subvolume" bootloader
     fi
