@@ -9,14 +9,15 @@ screen_welcome() {
     welcome_text="Welcome to ${INSTALLER_NAME} v${INSTALLER_VERSION}
 
 This wizard will guide you through installing Slackware64
--current with KDE Plasma, mango and niri.
+-current with KDE Plasma.
+
+So far tested in virtual machines only, never on real hardware.
 
 The installer will:
   * Detect hardware (CPU, GPU, disks)
   * Partition, encrypt and format the WHOLE disk
   * Download and verify the full package set
-  * Configure GRUB, accounts, language and network
-  * Build mango and niri from source
+  * Configure GRUB, accounts, language, network and login
 
 Requirements:
   * Root access           * 64-bit UEFI, Secure Boot off

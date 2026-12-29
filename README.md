@@ -2,9 +2,9 @@
 
 Interaktywny instalator Slackware64 `-current` w terminalu, z rodziny instalatorów `void`, `gentoo`, `alpine`, `nixos`, `chimeraos`, `porteux` i `freebsd`.
 
-> **Stan: w budowie, tylko do maszyny wirtualnej.** Instaluje już system konsolowy z krótkiej listy pakietów (btrfs, GRUB, sieć, szyfrowany dysk, migawki przed aktualizacją), który służy testom. Pełny zestaw z pulpitem powstaje w dalszych etapach; do tego czasu instalator odmawia jego instalacji i nie dotyka dysku.
+> **Stan: w budowie, sprawdzony tylko w maszynie wirtualnej.** Instaluje pełny zestaw pakietów z KDE Plasma na Waylandzie: btrfs, GRUB, szyfrowany dysk, migawki przed aktualizacją, logowanie przez SDDM. mango i niri są w planie; wybrane w kreatorze zatrzymują instalację, zanim ruszy dysk. Na prawdziwym komputerze nikt go jeszcze nie uruchomił.
 
-## Co da się uruchomić
+## Jak uruchomić
 
 Na dowolnym live ISO Linuksa (x86_64, start w trybie UEFI), jako root:
 
@@ -12,11 +12,13 @@ Na dowolnym live ISO Linuksa (x86_64, start w trybie UEFI), jako root:
 git clone https://github.com/szoniu/slackware.git && cd slackware
 ./install.sh --dry-run      # kreator i plan działań, bez zmian na dysku
 ./install.sh --configure    # sam kreator, wynik w /tmp/slackware-installer.conf
+./install.sh                # kreator i instalacja; dysk kasuje dopiero po wpisaniu YES
+./install.sh --resume       # dokończenie przerwanej instalacji
 ```
 
-Docelowo: `./install.sh` instaluje, a `./install.sh --resume` kończy przerwaną instalację. `./install.sh --help` pokazuje wszystkie opcje.
+`./install.sh --help` pokazuje wszystkie opcje. Kreator potrzebuje terminala, przez SSH: `ssh -t`.
 
-## Czego będzie wymagał
+## Czego wymaga
 
 - 64-bitowe UEFI z wyłączonym Secure Bootem (32-bitowe UEFI jest odrzucane),
 - **cały dysk** od 40 GB; dual-bootu pierwsza wersja nie obsługuje,

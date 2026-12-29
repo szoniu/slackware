@@ -26,4 +26,4 @@ Instalator nie pisze do katalogu domowego. Wszystko jest ustawieniem domyślnym 
 
 ## Gdy ekran logowania jest czarny
 
-`Ctrl+Alt+F6` to konsola tekstowa także na poziomie 4. Start bez grafiki: w GRUB-ie `e`, na końcu wiersza `linux` dopisać `3`, potem Ctrl+X. Na stałe: `id:3:initdefault:` w `/etc/inittab`.
+Konsole tekstowe `Ctrl+Alt+F1` do `F6` działają także na poziomie 4. Start bez grafiki: w GRUB-ie `e`, na końcu wiersza `linux` dopisać `3`, potem Ctrl+X. Na stałe: `id:3:initdefault:` w `/etc/inittab`.

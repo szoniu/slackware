@@ -152,6 +152,7 @@ start() {   # live|disk <dysk> [GB]
         -serial chardev:s0
     )
     local -a dri=()
+    # shellcheck disable=SC2054
     case "${VM_GPU}" in
         std) q+=(-vga std -display none) ;;
         3d)  [[ ${DOCKER} -eq 1 && -c /dev/dri/renderD128 ]] || die "VM_GPU=3d: potrzebny kontener i /dev/dri/renderD128"
