@@ -137,7 +137,11 @@ _gotowy() {
     [[ "$1" == efi ]] || echo e > "${R}/boot/efi/EFI/Slackware/grubx64.efi"
     printf "menuentry 'x' {\n\tlinux\t/@/boot/vmlinuz-7.3.11 root=UUID=1 ro rootflags=subvol=@\n\tinitrd\t/@/boot/initrd-7.3.11.img\n}\n" > "${R}/boot/grub/grub.cfg"
     echo "UUID=1 / btrfs subvol=@ 0 1" > "${R}/etc/fstab"
-    if [[ "$1" == */* ]]; then : > "${R}/$1"; fi
+    if [[ "$1" == *mikrokod* ]]; then
+        sed -i 's#initrd\t#&/@/boot/intel-ucode.img /@/boot/amd-ucode.img #' "${R}/boot/grub/grub.cfg"
+        echo m > "${R}/boot/amd-ucode.img"
+        if [[ "$1" != *brak* ]]; then echo m > "${R}/boot/intel-ucode.img"; fi
+    elif [[ "$1" == */* ]]; then : > "${R}/$1"; fi
     if [[ -n "${2:-}" ]]; then sed -i "/$2/d" "${R}/boot/grub/grub.cfg"; fi
     # Drugi wpis jest zawsze dobry: liczy się pierwszy, bo to on startuje sam
     printf "menuentry 'y' {\n\tlinux\t/@/boot/vmlinuz-7.3.11 root=UUID=1 ro rootflags=subvol=@\n\tinitrd\t/@/boot/initrd-7.3.11.img\n}\n" >> "${R}/boot/grub/grub.cfg"
@@ -149,6 +153,8 @@ _punkty() { mkdir -p "${CHECKPOINT_DIR}"; touch "${CHECKPOINT_DIR}"/{users,fstab
 assert_eq "bez GRUB-a: wznowienie powtórzy jego fazę, a nie stanie na tej samej kontroli" "fstab initrd users" "$(_punkty efi)"
 assert_eq "bez initrd: powtórzy initrd i GRUB-a" "fstab users" "$(_punkty boot/initrd-7.3.11.img)"
 assert_eq "komplet: punkty zostają" "bootloader fstab initrd users" "$(_punkty "")"
+assert_eq "pełny zestaw: mikrokod procesora przed initrd w tej samej linii" "ok" "$(_gotowy mikrokod)"
+assert_eq "…którego nie ma na dysku" "stop" "$(_gotowy mikrokod-brak)"
 assert_eq "pusty initrd" "stop" "$(_gotowy boot/initrd-7.3.11.img)"
 assert_eq "grub.cfg bez linii initrd" "stop" "$(_gotowy "" initrd)"
 assert_eq "puste jądro" "stop" "$(_gotowy boot/vmlinuz-7.3.11)"
