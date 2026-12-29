@@ -233,7 +233,7 @@ Podjęte 28.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzenia prz
 - **Zrobione 28.12.2026:** projekt i plan (rano), etap 0 (#1), etap 1 (#2), etap 2 (#3).
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues): #4 to etap 3, #8 to etap 7.
 - **Na `nuc`:** w `~/vm/slackware` leży live ISO, jądro, klucz SSH, certyfikat serwera testowego i `drzewo` (kopia `-current` z 28.12.2026, 5,5 GB). Maszyna jest wyłączona, dysków nie ma.
-- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #9 (tło).
+- **Zadania poza etapami:** #10 (szybki Enter przesuwa wybór w oknach), #11 (montowania przez `/dev/disk/by-*`), #9 (tło).
 - **Następna sesja zaczyna od:** etapu 3 (#4), „Wiadomo z etapu 1” i „Wiadomo z etapu 2”. Próby od razu na zaszyfrowanym dysku: `instalacja.sh calosc proba LUKS_ENABLED=yes`.
 - **Niesprawdzone:** start na prawdziwym sprzęcie; ext4 i xfs w kontenerze (kod ten sam, próby tylko na btrfs); inne live ISO niż Void (etap 7).
 - **Znane ograniczenia:**
