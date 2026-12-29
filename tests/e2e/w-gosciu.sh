@@ -120,6 +120,18 @@ obcy_dysk() {
     dumpe2fs -h "${d}2" 2>/dev/null | grep -i 'orphan inode'
     echo "obcy dysk: ${d}"
 }
+stan_obcego() {
+    local d; d=$(dysk_o_numerze OBCY-DYSK)
+    echo "  obcy: $(for p in 2 3 4; do blkid -s TYPE -o value "${d}${p}"; done | paste -sd' ' -); ext4: $(dumpe2fs -h "${d}2" 2>/dev/null | grep -oE 'needs_recovery|orphan_present|First orphan inode.*' | tr -s ' ' | paste -sd', ' -)"
+}
+# Czy bez --setro na urządzeniu wystarczyłoby samo noload? Na kopii partycji w pamięci.
+sam_noload() {
+    local p; p="$(dysk_o_numerze OBCY-DYSK)2"
+    cp --sparse=always "${p}" /root/kopia.img; local przed po l; przed=$(sha256sum < /root/kopia.img)
+    l=$(losetup -f --show /root/kopia.img); mkdir -p /k2; mount -o ro,noload "${l}" /k2 && umount /k2; losetup -d "${l}"; sync
+    po=$(sha256sum < /root/kopia.img); rm /root/kopia.img
+    if [[ "${przed}" == "${po}" ]]; then echo "  (samo ro,noload tego ext4 nie zmienia)"; else echo "  OK   samo ro,noload zmienia ten ext4, więc urządzenie musi być tylko do odczytu"; fi
+}
 suma_obcego() { sha256sum < "$(dysk_o_numerze OBCY-DYSK)" | cut -d' ' -f1; }
 podglad() {
     # shellcheck source=/dev/null

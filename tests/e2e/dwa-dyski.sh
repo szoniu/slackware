@@ -22,19 +22,27 @@ vm stop >/dev/null; rm -f "${VM_DIR}/${dysk}".{qcow2,vars.fd} "${VM_DIR}/obcy.qc
 echo "== Obcy dysk i nagłe wyłączenie"
 inst live "${dysk}" >/dev/null; g obcy_dysk; vm odetnij >/dev/null
 inst live "${dysk}" >/dev/null
-vm ssh 'for p in 2 3 4; do blkid -s TYPE -o value /dev/sdb$p; done | paste -sd" "; dumpe2fs -h /dev/sdb2 2>/dev/null | grep -o needs_recovery'
+g stan_obcego
 SUMA=$(g suma_obcego)
 g podglad | sed 's/^/  /'
 bez_zmian "obejrzany przez kreator i --resume"
 
 echo "== Instalacja przerwana"
-inst konf "$@"; inst start; inst awaria "${dysk}" 40 >/dev/null
+# Nazwy zamieniają się same między startami, więc cel wskazuje numer seryjny
+cel=$(vm ssh 'lsblk -dnro NAME,SERIAL' | awk '$2 == "SLACKWARE-TEST" { print "/dev/" $1 }')
+inst konf TARGET_DISK="${cel}" "$@"; inst start; inst awaria "${dysk}" 40 >/dev/null
 nasz=$(cut -d' ' -f1 "${VM_DIR}/przed-awaria.txt")
 
 echo "== Kolejność dysków zamieniona"
-export VM_ZAMIANA=1
-inst live "${dysk}" >/dev/null
-ok "nasz dysk nazywa się teraz" "/dev/sdb" "$(vm ssh 'lsblk -dnro NAME,SERIAL' | awk '$2 == "SLACKWARE-TEST" { print "/dev/" $1 }')"
+teraz="${cel}"
+for z in 1 0 1; do
+    [[ "${teraz}" == "${cel}" ]] || break
+    export VM_ZAMIANA="${z}"; vm stop >/dev/null
+    inst live "${dysk}" >/dev/null
+    teraz=$(vm ssh 'lsblk -dnro NAME,SERIAL' | awk '$2 == "SLACKWARE-TEST" { print "/dev/" $1 }')
+done
+[[ "${teraz}" != "${cel}" ]] || die "nazwy dysków nie dały się zamienić"
+echo "  OK   nasz dysk nazywał się ${cel}, a teraz ${teraz}"
 bez_zmian "po instalacji przerwanej odcięciem prądu"
 inst start --resume; inst czekaj
 ok "instalacja dokończona na tym samym systemie plików" "${nasz}" "$(vm ssh 'P=$(lsblk -dnro NAME,SERIAL | awk "\$2 == \"SLACKWARE-TEST\" { print \$1 }")2; if [ "$(blkid -s TYPE -o value /dev/$P)" = crypto_LUKS ]; then cryptsetup open --key-file /root/.haslo /dev/$P t; blkid -s UUID -o value /dev/mapper/t; cryptsetup close t; else blkid -s UUID -o value /dev/$P; fi')"
@@ -46,7 +54,8 @@ VM_ZAMIANA=0; vm stop >/dev/null; inst start_z_dysku "${dysk}" | tail -1
 
 inst live "${dysk}" >/dev/null 2>&1 || { vm stop >/dev/null; inst live "${dysk}" >/dev/null; }
 bez_zmian "po dwóch startach zainstalowanego systemu"
-vm ssh 'mkdir -p /k; mount -o ro /dev/sdb2 /k && umount /k'
+g sam_noload
+vm ssh 'mkdir -p /k; mount -o ro "$(lsblk -dnpro NAME,SERIAL | awk "\$2 == \"OBCY-DYSK\" { print \$1 }")2" /k && umount /k'
 [[ "$(g suma_obcego)" != "${SUMA}" ]] || die "próba kontrolna: zwykłe montowanie do odczytu niczego nie zmieniło, więc ten test niczego nie dowodzi"
 echo "  OK   próba kontrolna: samo 'mount -o ro' zmienia obcy ext4"
 vm stop >/dev/null
