@@ -77,7 +77,8 @@ zgodnosc() {
       vm ssh 'find / /var/log -xdev ! -type l \( ! -uid 0 -o ! -gid 0 -o -perm /7000 \) -printf "wlasciciel %U:%G %m %p\n" 2>/dev/null' | \
           grep -vE ' /(home|root|tmp|run|proc|sys|dev|usr/doc|var/(tmp|cache|run|lib/(sddm|NetworkManager|AccountsService|colord|dbus)))(/|$)'
       vm ssh 'cd / && sed -s "1,/^FILE LIST:/d" var/lib/pkgtools/packages/* | grep -vE "^(\./|install/)|\.new$|/$" | LC_ALL=C sort -u | while IFS= read -r f; do [ -e "$f" ] || [ -L "$f" ] || echo "z-bazy-brak $f"; done'
-    } | LC_ALL=C sort > "$1"
+      # lastlog zapisuje każde logowanie na konsoli
+    } | grep -vx 'inny var/log/lastlog' | LC_ALL=C sort > "$1"
     echo "różnic względem pakietów: $(grep -cvE '^(pakiet|bez-plików|wlasciciel) ' "$1" || true), pustych: $(grep -c '^pusty ' "$1" || true), pakietów: $(wc -l < "${t}.pakiety")"
 }
 
