@@ -52,6 +52,7 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają. Próba na sucho ma własny katalog na punkty kontrolne, konfigurację i `MOUNTPOINT`.
 - Przed zapisem tablicy partycji nic nie może trzymać dysku, a po nim jądro musi znać nowe granice. Sama nazwa `/dev/sda2` niczego nie dowodzi.
 - Pułapka wyjścia sprząta tylko to, co zamontował ten proces.
+- `gum` z pytaniem uruchamia tylko `_gum_ask`: na ten czas wyłącza zamianę Entera na nową linię (`icrnl`), bo wczesny Enter byłby „w dół”, i zawsze ją przywraca, bo `read` w drogach zapasowych by się nie skończył. Terminal sprząta tylko proces, który go zmienił.
 - Okno, które niczego nie rozstrzyga, idzie przez `notify`: Esc nie przerywa, a tryb bez obsługi nie czeka.
 - Slackware ma konto root z pustym hasłem (`root::` w pakiecie `etc`).
 - Teksty na konsolę w ASCII. Font konsoli nie ma pauzy, strzałek ani zaokrąglonych ramek.

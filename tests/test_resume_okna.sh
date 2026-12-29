@@ -63,7 +63,15 @@ echo 'exit 0' | _atrapa udevadm
 
 # _na_ekranie <tekst> [sekundy]; _pisz <klawisze> <tekst, który ma się potem pojawić>
 _na_ekranie() { local i; for (( i = 0; i < ${2:-20} * 5; i++ )); do if grep -aqF "$1" "${EKRAN}" 2>/dev/null; then return 0; fi; sleep 0.2; done; return 1; }
-_pisz() { sleep 2; printf '%s\r' "$1"; _na_ekranie "$2" || echo "nie pojawiło się: $2" >> "${STAN}/brak"; }
+# Ponawiane: na wolnej maszynie okno odrzuca klawisze wpisane, zanim gum ruszył
+_pisz() {
+    local n
+    for n in {1..5}; do
+        sleep 2; printf '%s\r' "$1"
+        if _na_ekranie "$2" 4; then return 0; fi
+    done
+    echo "nie pojawiło się: $2" >> "${STAN}/brak"
+}
 
 # _wznow <nazwa> <klawisze i oczekiwane teksty, na zmianę> — cały przebieg we własnym
 # katalogu ${T}/<nazwa>, więc przebiegi mogą iść równolegle

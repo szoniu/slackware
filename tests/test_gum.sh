@@ -62,8 +62,8 @@ echo "${rc} ${ENABLE_MANGO:-}${ENABLE_NIRI:-}" > "${OUT}.rc"
 PICK
 
 # _key <plik> <klawisz> <funkcja> <argumenty...> — klawisz, gdy lista jest już na
-# ekranie, i ponownie co 2 sekundy, aż jest wynik. Enter wysłany wcześniej, zanim gum
-# przejmie terminal, dochodzi jako "w dół" i zmienia wybór (slackware#10).
+# ekranie, i ponownie co 2 sekundy, aż jest wynik. Klawisz wciśnięty przed oknem
+# sprawdza test_gum_keys.
 _key() {
     export OUT="${T}/$1"; local key="$2"; shift 2
     ( for _ in {1..100}; do if grep -aF '> ' "${OUT}.ekran" >/dev/null 2>&1; then break; fi; sleep 0.2; done
