@@ -43,6 +43,7 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | **tak**, jądro 7.2.11 -> 7.3.11 i z powrotem, pełny zestaw z trzema sesjami, każdy plik jak przed aktualizacją |
 | Aktualizacja i cofnięcie, gdy są też mango i niri | aktualizacja tak (etap 5), cofnięcie nie | **tak**, logowanie do wszystkich trzech sesji przed aktualizacją, po niej (z przebudową hyprgraphics i quickshella) i po cofnięciu |
 | Zegar sprzętowy i `ntpd` (#12) | nie było | **tak**, zimny start z zegarem o godzinę do przodu, poprawiony po ok. 14 s |
+| Komputer nie gubi pracy przez hibernację | nie było | bez blokady **gubi**: zapisuje pamięć, wyłącza się i wstaje od zera. Stąd blokada; że działa, sprawdza końcowa runda. Sama hibernacja to #13 |
 | Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | **tak** (`obietnice.sh`) |
 | Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | |
 
@@ -69,6 +70,7 @@ Wszystkie 29.12.2026 na `void-oneau`, w kontenerze Dockera: 4 rdzenie, 5 GB pami
 | mango, niri i Plasma z wizardem z dotfiles 7f5365cd, na systemie z presetu | b6974b7 | zielony |
 | Aktualizacja tego systemu do `-current` z 28.12.2026, przebudowa, trzy sesje | b6974b7 | zielony |
 | Start z migawki, cofnięcie, trzy sesje | b6974b7 | zielony; jedyny inny plik założyła sama próba (`sudoers.d/99-proba`), kontrola bazy pakietów powtarzana |
+| Hibernacja na systemie bez blokady, zwykły VGA | 7634af4 | **usterka potwierdzona:** po włączeniu system od zera, niezapisana praca przepada |
 | Kreator klawiszami, pełny zestaw z prawdziwego serwera | c6ab5cc | zielony |
 | Pulpit na tej instalacji | c6ab5cc | zielony poza wyłączeniem z menu |
 | Preset na czystej maszynie, stan `-current` z 19.10.2026 | c6ab5cc | zielony |
