@@ -8,7 +8,7 @@
 source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 load_libs
 source "${DATA_DIR}/mirrors.sh"
-for s in preset_load preset_save filesystem_select swap_config network_config locale_config desktop_select user_config disk_select; do
+for s in preset_load preset_save filesystem_select swap_config network_config locale_config user_config disk_select; do
     source "${TUI_DIR}/${s}.sh"
 done
 
@@ -52,7 +52,7 @@ for _missing in USERNAME ROOT_PASSWORD_HASH USER_PASSWORD_HASH; do
 done
 
 assert_eq "Wstecz z ekranu haseł: dalej już przegląd, bez przeskoku" \
-    " user_config desktop_select user_config preset_save summary" \
+    " user_config locale_config user_config preset_save summary" \
     "$(unset ROOT_PASSWORD_HASH; _walk screen_user_config=1)"
 
 # Droga wstecz nie może zależeć od Esc na ekranie zapisu presetu: whiptail go
@@ -128,13 +128,13 @@ dialog_yesno() { [[ "${3:-}" != "defaultno" ]]; }
 luks_prompt_passphrase() { _LUKS_PASSPHRASE=x; }
 _disk_is_rotational() { return 1; }
 
-SCREENS=(filesystem_select swap_config network_config locale_config desktop_select)
+SCREENS=(filesystem_select swap_config network_config locale_config)
 _enter_all() {
     local s
     for s in "${SCREENS[@]}"; do "screen_${s}" >/dev/null 2>&1 || echo "ekran ${s} cofnął"; done
 }
 WATCH=(FILESYSTEM BTRFS_SUBVOLUMES ENABLE_SNAPSHOTS LUKS_ENABLED LUKS_ALLOW_DISCARDS SWAP_TYPE SWAP_SIZE_MIB
-       HOSTNAME MIRROR_URL TIMEZONE LOCALE KEYMAP ENABLE_MANGO ENABLE_NIRI)
+       HOSTNAME MIRROR_URL TIMEZONE LOCALE KEYMAP)
 _state() { local v; for v in "${WATCH[@]}"; do echo "${v}=${!v-brak}"; done; }
 
 # Każda wartość inna niż domyślna i, gdzie się da, spoza listy na ekranie.
@@ -151,8 +151,6 @@ MIRROR_URL='https://lustro.example/slackware'
 TIMEZONE='Asia/Tokyo'
 LOCALE='nl_NL.UTF-8'
 KEYMAP='dvorak'
-ENABLE_MANGO='no'
-ENABLE_NIRI='yes'
 CONF
 for v in "${WATCH[@]}"; do unset "${v}"; done
 preset_import "${T}/wlasny.conf" 2>/dev/null
@@ -161,28 +159,20 @@ assert_eq "preset z wartościami spoza list: ekrany nic nie cofają" "" "$(_ente
 _enter_all
 assert_eq "…i nic nie zmieniają" "${before}" "$(_state)"
 
-printf "FILESYSTEM='btrfs'\nLOCALE='pl_PL.UTF-8'\nKEYMAP='pl'\nMIRROR_URL='https://ftp.slackware.pl/pub/slackware'\nSWAP_TYPE='zram'\nLUKS_ENABLED='no'\nENABLE_MANGO='no'\nENABLE_NIRI='no'\n" > "${T}/pl.conf"
+printf "FILESYSTEM='btrfs'\nLOCALE='pl_PL.UTF-8'\nKEYMAP='pl'\nMIRROR_URL='https://ftp.slackware.pl/pub/slackware'\nSWAP_TYPE='zram'\nLUKS_ENABLED='no'\n" > "${T}/pl.conf"
 for v in "${WATCH[@]}"; do unset "${v}"; done
 preset_import "${T}/pl.conf" 2>/dev/null
 _enter_all
 assert_eq "wartości z środka listy zostają" "pl_PL.UTF-8 pl https://ftp.slackware.pl/pub/slackware" "${LOCALE} ${KEYMAP} ${MIRROR_URL}"
-assert_eq "odznaczone sesje zostają odznaczone" "no no" "${ENABLE_MANGO} ${ENABLE_NIRI}"
 assert_eq "wyłączone szyfrowanie zostaje wyłączone" "no" "${LUKS_ENABLED}"
 
 for v in "${WATCH[@]}"; do unset "${v}"; done
 _enter_all
-assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram, bez sesji, których instalator nie umie zbudować" \
-    "btrfs ${BTRFS_DEFAULT_SUBVOLUMES} yes yes zram no no" \
-    "${FILESYSTEM} ${BTRFS_SUBVOLUMES} ${ENABLE_SNAPSHOTS} ${LUKS_ENABLED} ${SWAP_TYPE} ${ENABLE_MANGO} ${ENABLE_NIRI}"
-assert_eq "…a gdy umie, obie są zaznaczone" "yes yes" \
-    "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }; niri_build() { :; }
-        screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI}" )"
-assert_eq "…a gdy tylko mango, niri zostaje niezaznaczone, z dopiskiem" "yes no 1" \
-    "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }
-        dialog_checklist() { printf '%s\n' "$@" > "${T}/okno"; [[ "$4" == on ]] && echo mango; [[ "$7" == on ]] && echo niri; return 0; }
-        screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI} $(grep -c 'NOT AVAILABLE YET' "${T}/okno")" )"
+assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram" \
+    "btrfs ${BTRFS_DEFAULT_SUBVOLUMES} yes yes zram" \
+    "${FILESYSTEM} ${BTRFS_SUBVOLUMES} ${ENABLE_SNAPSHOTS} ${LUKS_ENABLED} ${SWAP_TYPE}"
 assert_eq "wybór bez kodu: podsumowanie odsyła do wyboru, zanim zapyta o skasowanie dysku" "1 Not Available Yet" \
-    "$( source "${TUI_DIR}/summary.sh"; DRY_RUN=0 MODE=full; validate_config() { :; }; missing_phase_functions() { echo "niri_build (niri, stage 6)"; }
+    "$( source "${TUI_DIR}/summary.sh"; DRY_RUN=0 MODE=full; validate_config() { :; }; missing_phase_functions() { echo "x_build (x, stage 9)"; }
         dialog_msgbox() { echo "$1" >> "${T}/okna"; }; dialog_inputbox() { echo ERASE >> "${T}/okna"; echo YES; }
         rc=0; screen_summary >/dev/null 2>&1 || rc=$?; echo "${rc} $(paste -sd, "${T}/okna")" )"
 # _podsum <DRY_RUN> <MODE> — tytuł pierwszego okna podsumowania

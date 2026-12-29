@@ -54,12 +54,10 @@ assert_true "katalog podany z zewnątrz nie jest kasowany" test -d "${T}/cudzy"
 cat > "${T}/pick.sh" <<'PICK'
 #!/usr/bin/env bash
 for m in constants logging utils dialog; do source "${LIB_DIR}/${m}.sh"; done
-source "${TUI_DIR}/desktop_select.sh"
-mango_build() { :; }; niri_build() { :; }
 export DIALOG_CMD=gum
 rc=0
 "$@" > "${OUT}.txt" || rc=$?
-echo "${rc} ${ENABLE_MANGO:-}${ENABLE_NIRI:-}" > "${OUT}.rc"
+echo "${rc} " > "${OUT}.rc"
 PICK
 
 # _key <plik> <klawisz> <funkcja> <argumenty...> — klawisz, gdy lista jest już na
@@ -81,13 +79,11 @@ _key lista '\r' dialog_checklist "Test" \
     "plain" "Bez przecinka" "on" "niri" "niri (Waybar, fuzzel...)" "on" \
     "mango" "mango (Waybar, rofi...)" "off" "x" "Trzy (a, b, c)" "on" &
 _key radio '\r' dialog_radiolist "Test" "a" "Pierwsza" "off" "b" "Druga (domyślna, z przecinkiem)" "on" &
-_key sesje '\r' screen_desktop_select &
 wait
 assert_eq "Esc to 128 (wstecz), a nie odpowiedź" "128 " "$(cat "${T}/esc.rc" 2>/dev/null)"
 assert_eq "No to 1" "1 " "$(cat "${T}/no.rc" 2>/dev/null)"
 assert_eq "Enter przy domyślnym No to 1" "1 " "$(cat "${T}/domyslne_no.rc" 2>/dev/null)"
 assert_eq "lista: Enter zachowuje zaznaczenia z przecinkiem w opisie" "plain niri x" "$(cat "${T}/lista.txt" 2>/dev/null)"
 assert_eq "wybór jednej: Enter zostawia domyślną" "b" "$(cat "${T}/radio.txt" 2>/dev/null)"
-assert_eq "ekran sesji: Enter zostawia mango i niri" "0 yesyes" "$(cat "${T}/sesje.rc" 2>/dev/null)"
 
 finish

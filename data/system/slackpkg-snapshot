@@ -481,11 +481,14 @@ and then upgrade again. slackpkg alone may offer to remove both versions of a pa
     if [[ ${rc} -eq 2 ]]; then die "slackpkg does not work (see above) - nothing was changed"; fi
     if [[ ${rc} -eq 1 ]]; then new=0; fi
     if [[ ${new} -eq 0 && -z "${MARKED}" ]]; then
+        # Also after a plain "slackpkg upgrade-all", and to see what is left to build
+        report_broken
         say "There is nothing to upgrade."
         return 0
     fi
 
     if [[ ${new} -eq 1 ]] && ! ask_owner; then
+        report_broken
         say "Nothing was changed."
         return 0
     fi
@@ -528,6 +531,7 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
                 drop_snapshots "${NAME}"
             fi
             [[ ${result} -eq 0 ]] || die "slackpkg was interrupted or reports errors, and has upgraded nothing"
+            report_broken
             say "Nothing was upgraded."
             return 0
         fi
@@ -554,6 +558,7 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
     sync
     if [[ ${result} -ne 0 ]]; then
         mark errors
+        report_broken
         die "some packages are still the old ones (see above). Run slackpkg-snapshot again; the snapshot ${NAME} stays."
     fi
     unmark
@@ -561,10 +566,77 @@ Old snapshots take space as well: slackpkg-snapshot list, slackpkg-snapshot dele
 
     step "Done"
     list_new_configs
+    report_broken
     if [[ "$(kernel_of "${R}")" != "${kernel}" ]]; then
         say "Linux ${kernel} was replaced by $(kernel_of "${R}") - restart soon, the modules of the running one are gone."
     fi
     say "If something is wrong: slackpkg-snapshot rollback ${NAME}"
+}
+
+# --- Programs from outside Slackware ---
+
+# foreign_packages - installed, but not in the lists of slackpkg: built here or taken
+# from somewhere else. Nobody rebuilds them when Slackware replaces a library.
+foreign_packages() {
+    local listed
+    # The sixth field is the full name. When no installed package is in there, the
+    # lists have another form, and everything would pass for foreign.
+    listed=$(awk 'NF >= 6 { print $6 }' "${R}/var/lib/slackpkg/pkglist" 2>/dev/null | LC_ALL=C sort -u)
+    if [[ -z "$(LC_ALL=C comm -12 <(package_list) <(printf '%s\n' "${listed}"))" ]]; then return 0; fi
+    LC_ALL=C comm -23 <(package_list) <(printf '%s\n' "${listed}")
+}
+
+# missing_libraries <package> - what its programs, and its libraries in the common
+# directories, do not find: "libicuuc.so.78", or "libfoo.so.1 (FOO_2.0)" when the library
+# is there without the version they were built with. Left out: private directories (also
+# those in libexec), whose programs often find their libraries only when started by a script. Not seen: a change without a
+# trace in the names. Quickshell needs a rebuild after every Qt, and ldd finds no fault.
+missing_libraries() {
+    local file
+    sed '1,/^FILE LIST:/d' "${PACKAGES}/$1" | \
+        grep -E '^(usr/(local/)?)?((s?bin|games|libexec)/[^/]+|lib(64)?/[^/]+\.so(\.[^/]*)?)$' | \
+        while IFS= read -r file; do
+            if [[ -f "${R}/${file}" ]]; then LC_ALL=C ldd "${R}/${file}" 2>&1; fi
+        done | sed -n -E 's/^[[:space:]]+([^ ]+) => not found.*/\1/p; s/^.*\/([^/ ]+): version .([^ ]+). not found.*/\1 (\2)/p' | \
+        LC_ALL=C sort -u | paste -sd' ' -
+}
+
+# dropped_names - packages Slackware has removed and not brought back, in another series
+# or years later. upgrade-all leaves them installed.
+dropped_names() {
+    LC_ALL=C comm -23 \
+        <(sed -n -E 's#^.*/([^/]+)-[^-/]+-[^-/]+-[^-/]+\.t[a-z]z: +Removed\..*#\1#p' "${R}/var/lib/slackpkg/ChangeLog.txt" 2>/dev/null | LC_ALL=C sort -u) \
+        <(awk '{ print $2 }' "${R}/var/lib/slackpkg/pkglist" 2>/dev/null | LC_ALL=C sort -u)
+}
+
+# report_broken - programs from outside Slackware that will not start any more. Not a
+# problem of the upgrade: the system itself is complete, so the status stays 0.
+report_broken() {
+    local entry libraries dropped broken="" left="" text=""
+    dropped=$(dropped_names)
+    while IFS= read -r entry; do
+        libraries=$(missing_libraries "${entry}")
+        if [[ -z "${libraries}" ]]; then continue; fi
+        # A build number with letters is the tag of somebody else, who may have taken
+        # over what Slackware has dropped
+        if [[ "${entry##*-}" =~ ^[0-9]+$ ]] && grep -qxF -- "${entry%-*-*-*}" <<< "${dropped}"; then
+            left+="  ${entry}: ${libraries}"$'\n'
+        else
+            broken+="  ${entry}: ${libraries}"$'\n'
+        fi
+    done < <(foreign_packages)
+    if [[ -n "${broken}" ]]; then
+        text+="These packages are not from Slackware, and libraries they need are gone:"$'\n'"${broken}"
+        text+="Build them again, the way they were built before. Until then they do not start."$'\n'
+    fi
+    if [[ -n "${left}" ]]; then
+        text+="Slackware has dropped these packages, and libraries they need are gone:"$'\n'"${left}"
+        text+="Unless you use them, remove them: removepkg NAME"$'\n'
+    fi
+    if [[ -z "${text}" ]]; then return 0; fi
+    # The log first, and no tee: with nobody left to read the output it would die of it
+    printf '%s' "${text}" >> "${LOG}"
+    printf '%s' "${text}"
 }
 
 list_new_configs() {

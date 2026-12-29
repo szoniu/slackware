@@ -52,7 +52,7 @@ ekran trim "TRIM on the Encrypted Disk" ret
 ekran wymiana "Swap Configuration" ret
 ekran host "Hostname" ret;               ekran serwer "Package Server" ret
 ekran strefa "Timezone" ret;             ekran jezyk "System Locale" ret
-ekran klawiatura "Console Keymap" ret;   ekran sesje "Sessions Next To" ret
+ekran klawiatura "Console Keymap" ret;
 ekran root1 "Root Password" "t:abc12345"; ekran root2 "Root Password" "t:abc12345"
 ekran login "Username" ret;              ekran imie "Full Name" ret
 ekran konto1 "User Password" "t:abc12345"; ekran konto2 "User Password" "t:abc12345"

@@ -104,10 +104,6 @@ _configure_slackpkg() {
     fi
     sed -i -E 's|^[[:space:]]*([a-z]+://)|# \1|' "${file}"
     echo "$(slackware_mirror)/${SLACKWARE_TREE}/" >> "${file}"
-    # Regular expressions; the file ends with such a line for SlackBuilds as an example
-    if ! grep -qxF "[0-9]+${PKG_TAG}" "${root}/etc/slackpkg/blacklist" 2>/dev/null; then
-        printf '\n# Packages built by the Slackware installer\n[0-9]+%s\n' "${PKG_TAG}" >> "${root}/etc/slackpkg/blacklist"
-    fi
     mkdir -p "${root}/var/lib/slackpkg"
     touch "${root}/var/lib/slackpkg/current"
 

@@ -297,7 +297,7 @@ validate_config() {
         errors+=("PACKAGE_SET='${PACKAGE_SET}' - must be full or minimal (minimal is for tests)")
     fi
 
-    for var in ENABLE_SNAPSHOTS ENABLE_MANGO ENABLE_NIRI LUKS_ENABLED LUKS_ALLOW_DISCARDS; do
+    for var in ENABLE_SNAPSHOTS LUKS_ENABLED LUKS_ALLOW_DISCARDS; do
         if [[ "${!var:-no}" != "no" && "${!var:-no}" != "yes" ]]; then
             errors+=("${var}='${!var}' - must be yes or no")
         fi

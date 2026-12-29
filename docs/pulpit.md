@@ -13,7 +13,7 @@ Co instalator ustawia poza tym, co daje dystrybucja, i dlaczego. Próby z 29.12.
 | Uprawnienia w oknach | hasło roota | hasło użytkownika z `wheel`, jak w `sudo` | bez zmian |
 | Dźwięk | `/etc/xdg/autostart/pipewire.desktop` | nic | uruchamia go w swoich sesjach |
 | Bluetooth, sieć | `rc.bluetooth` włączony, `rc.networkmanager` nie | włącza obie | nic |
-| Inne sesje na liście SDDM | Plasma na X11, Xfce, labwc, Window Maker, Plasma Bigscreen | mango i niri (etapy 5 i 6) | bierze zastane, buduje resztę |
+| Inne sesje na liście SDDM | Plasma na X11, Xfce, labwc, Window Maker, Plasma Bigscreen | nic | mango, niri i inne, ze źródeł |
 
 Instalator nie pisze do katalogu domowego. Wszystko jest ustawieniem domyślnym systemu, więc dostaje je też konto założone później, a wybór użytkownika ma pierwszeństwo.
 
@@ -24,6 +24,19 @@ Instalator nie pisze do katalogu domowego. Wszystko jest ustawieniem domyślnym 
 - **Tło pulpitu** ustawia skrypt w `/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/`. Plasma uruchamia każdy taki skrypt raz na konto. Zmiana plików motywu wróciłaby przy aktualizacji pakietu.
 - **Pierwsza sesja.** SDDM wymienia najpierw sesje X11, więc pierwsze logowanie trafiałoby do Plasmy na X11. Podpowiada jednak ostatnio używaną, dlatego instalator zapisuje w jego pliku stanu (`/var/lib/sddm/state.conf`) Plasmę na Waylandzie. Późniejszy wybór SDDM zapisuje tam sam, wspólnie dla wszystkich kont.
 - **`theme.conf.user`** to plik, który SDDM czyta po `theme.conf` motywu i do którego zapisują też Ustawienia systemowe.
+
+## mango i niri
+
+Instalator ich nie buduje. Decyzja Macieja z 29.12.2026, zmienia plan z 28.12.2026: budowę ze źródeł na Slackware ma już wizard z prywatnych dotfiles, z przypiętymi wersjami, sumami i przebudową po aktualizacji. Druga lista wersji w tym repo oznaczałaby podwójne utrzymanie i dwa mechanizmy, które na jednym systemie nadpisują sobie pliki.
+
+**Dla kogoś bez tego wizarda** zostaje Plasma i sesje z dystrybucji (między innymi labwc). mango i niri można zbudować samemu. Co o tym wiadomo na `-current` z 28.12.2026:
+
+- **mango 0.19** potrzebuje wlroots 0.20 i wayland z dystrybucji oraz cJSON i scenefx 0.5 ze źródeł. cJSON z nowym CMake wymaga `-DCMAKE_POLICY_VERSION_MINIMUM=3.5`.
+- **niri 26.04** nie przyjmuje `libdisplay-info` 0.4 z dystrybucji; pomaga 0.3 wlinkowana na stałe. Programy X11 potrzebują jeszcze `xwayland-satellite`. Portalu GNOME, przez który niri udostępnia ekran, w Slackware nie ma.
+- Paska, terminala i menu dla nich (waybar, foot, fuzzel) też nie ma w dystrybucji.
+- Sesja w `/usr/share/wayland-sessions` musi startować przez `dbus-run-session`, bo bez systemd nikt inny nie da jej magistrali.
+- **Czas budowy** (29.12.2026, maszyna z 4 rdzeniami Core Ultra 9 285H i 5 GiB pamięci, razem z pobraniem źródeł): cJSON 3 s, scenefx 5 s, mango 15 s, niri 450 s, `xwayland-satellite` 98 s, waybar 180 s, foot z bibliotekami 18 s, fuzzel 8 s. Dla porównania Hyprland 864 s i Quickshell 389 s.
+- Własne pakiety: znacznik w nazwie i wpis w `/etc/slackpkg/blacklist`. Po aktualizacji `slackpkg-snapshot` powie, które przebudować ([`aktualizacja.md`](aktualizacja.md)).
 
 ## Co słucha w sieci
 
