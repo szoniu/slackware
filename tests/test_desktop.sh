@@ -27,12 +27,16 @@ assert_eq "poziom 4, dokładnie jeden wpis" "4" "$(_domyslny)"
 assert_eq "pierwsze logowanie idzie do Plasmy na Waylandzie, nie na X11" "/usr/share/wayland-sessions/plasma.desktop" \
     "$(sed -n '/^\[Last\]/,$ s/^Session=//p' "${R}/var/lib/sddm/state.conf")"
 assert_eq "reszta inittab bez zmian" "x1:4:respawn:/etc/rc.d/rc.4" "$(tail -1 "${R}/etc/inittab")"
+assert_eq "faza robi wszystko, nie tylko logowanie" "" \
+    "$(cd "${R}" || exit 1; for f in etc/X11/xorg.conf.d/95-keyboard-layout.conf etc/xdg/kxkbrc etc/xdg/kscreenlockerrc etc/polkit-1/rules.d/49-wheel.rules \
+           usr/share/sddm/themes/breeze/theme.conf.user usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/slackware_installer_color.js; do
+           [[ -s "${f}" ]] || echo "brak ${f}"; done)"
 desktop_install >/dev/null 2>&1
 assert_eq "drugi przebieg niczego nie psuje" "4 " "$(_domyslny) $(cat "${SKIPPED_LOG}")"
 
 echo "=== Nie ma na czym narysować ekranu logowania: konsola zamiast czarnego ekranu ==="
-for f in etc/rc.d/rc.4 usr/bin/sddm usr/bin/X usr/bin/startplasma-wayland usr/share/wayland-sessions/plasma.desktop usr/lib64/libgallium-26.3.3.so; do
-    _system; rm "${R:?}/${f}"; _desktop_login >/dev/null 2>&1
+for f in etc/rc.d/rc.4 usr/bin/sddm usr/bin/X usr/bin/startplasma-wayland usr/share/wayland-sessions/plasma.desktop usr/lib64/libgallium-26.3.3.so var/lib/sddm; do
+    _system; rm -r "${R:?}/${f}"; _desktop_login >/dev/null 2>&1
     assert_eq "bez ${f}: poziom 3" "3" "$(_domyslny)"
     assert_contains "…i ślad w podsumowaniu" "/${f%-26*}" "$(cut -f2 "${SKIPPED_LOG}")"
 done
@@ -48,6 +52,59 @@ echo "=== Klawiatura ==="
 _xorg()   { sed -n "s/.*Option \"Xkb$1\" \"\(.*\)\"/\1/p" "${R}/etc/X11/xorg.conf.d/95-keyboard-layout.conf"; }
 _plasma() { sed -n "s/^$1=//p" "${R}/etc/xdg/kxkbrc"; }
 _klaw()   { _system; ( KEYMAP="$1"; _desktop_keyboard ) >/dev/null 2>&1; echo "$(_xorg Layout)|$(_xorg Variant)|$(_xorg Options)"; }
+# _mapy: mapa konsoli i jej odpowiednik; każda gałąź tabeli. Warianty są z base.lst XKB 2.49
+_mapy() { local m w; while read -r m w; do [[ "$(_xkb_for_keymap "${m}")" == "${w}" ]] || echo "${m}: '$(_xkb_for_keymap "${m}")', a nie '${w}'"; done; }
+assert_eq "odpowiedniki map konsoli" "" "$(_mapy <<'MAPY'
+us us -
+us-acentos us intl
+uk gb -
+dvorak us dvorak
+ANSI-dvorak us dvorak
+colemak us colemak
+jp106 jp -
+br-abnt2 br -
+br-latin1-abnt2 br -
+azerty fr -
+fr-latin9 fr -
+fr-bepo fr bepo
+fr-bepo-latin9 fr bepo_latin9
+fr-afnor fr - ~
+fr_CH-latin1 ch fr
+de_CH-latin1 ch -
+sg-latin1-lk450 ch -
+sg ch -
+cf ca -
+cz cz -
+cz-qwerty cz qwerty
+cz-lat2-prog cz qwerty ~
+cz-cp1250 cz qwerty ~
+sk-qwertz sk - ~
+sk-prog-qwerty sk qwerty ~
+sk-qwerty sk qwerty ~
+hu hu -
+hu101 hu qwerty
+et ee -
+et-nodeadkeys ee nodeadkeys
+la-latin1 latam -
+sv-latin1 se -
+se-fi-ir209 se -
+sr-cy rs -
+slovene si -
+croat hr -
+trf tr f
+tr_f-latin5 tr f
+trq tr -
+tr_q-latin5 tr -
+tralt tr -
+de-latin1 de -
+de-latin1-nodeadkeys de nodeadkeys
+pl pl -
+pl2 pl -
+mk-utf mk -
+ua-cp1251 ua -
+ru_win ru - ~
+MAPY
+)"
 assert_eq "polska" "pl||" "$(_klaw pl)"
 assert_eq "brytyjska ma w XKB inną nazwę" "gb||" "$(_klaw uk)"
 assert_eq "niemiecka z wariantem" "de|nodeadkeys|" "$(_klaw de-latin1-nodeadkeys)"
@@ -58,6 +115,28 @@ assert_eq "dvorak to wariant" "us|dvorak|" "$(_klaw dvorak)"
 assert_eq "rosyjska: najpierw US, bo inaczej nie da się wpisać nazwy konta" "us,ru||terminate:ctrl_alt_bksp,grp:alt_shift_toggle" "$(_klaw ru)"
 _klaw ru >/dev/null; _system; KEYMAP=ru; _desktop_keyboard >/dev/null 2>&1
 assert_eq "Plasma dostaje to samo co ekran logowania" "$(_xorg Layout) $(_plasma Options)" "$(_plasma LayoutList) grp:alt_shift_toggle"
+_system; KEYMAP=de-latin1-nodeadkeys; _desktop_keyboard >/dev/null 2>&1
+assert_eq "cały plik dla serwera X" '# Written by the Slackware installer: keyboard of the login screen and of X11 sessions
+Section "InputClass"
+    Identifier "keyboard layout"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "de"
+    Option "XkbVariant" "nodeadkeys"
+EndSection' "$(cat "${R}/etc/X11/xorg.conf.d/95-keyboard-layout.conf")"
+assert_eq "…i dla Plasmy" "[Layout] Use=true LayoutList=de VariantList=nodeadkeys" "$(paste -sd' ' "${R}/etc/xdg/kxkbrc")"
+printf '! layout\n' > "${T}/cyrylica"; printf '  %s x\n' ru ua by bg gr il mk rs ge am kz kg tj >> "${T}/cyrylica"
+for u in ru ua by bg gr il mk rs ge am kz kg tj; do
+    _system; cp "${T}/cyrylica" "${R}/usr/share/xkeyboard-config-2/rules/base.lst"
+    ( _xkb_for_keymap() { echo "${u} -"; }; _desktop_keyboard ) >/dev/null 2>&1
+    [[ "$(_xorg Layout) $(_plasma LayoutList)" == "us,${u} us,${u}" ]] || echo "${u}"
+done > "${T}/bez-us"
+assert_eq "układy bez liter łacińskich: zawsze najpierw US" "" "$(cat "${T}/bez-us")"
+_system; KEYMAP=ru_win; _desktop_keyboard >/dev/null 2>&1
+assert_contains "układ tylko najbliższy: ślad w podsumowaniu" "'ru_win' has no exact match" "$(cut -f2 "${SKIPPED_LOG}")"
+assert_eq "…ale ustawiony" "us,ru" "$(_xorg Layout)"
+_system; echo >> "${R}/usr/share/xkeyboard-config-2/rules/base.lst"; sed -i 's/^! variant/\n&/' "${R}/usr/share/xkeyboard-config-2/rules/base.lst"
+KEYMAP=3l; _desktop_keyboard >/dev/null 2>&1
+assert_contains "mapa zaczynająca się od cyfry nie daje pustego układu" "'3l'" "$(cut -f2 "${SKIPPED_LOG}")"
 _system; KEYMAP=nie-ma; _desktop_keyboard >/dev/null 2>&1
 assert_contains "mapa bez odpowiednika: ślad w podsumowaniu" "nie-ma" "$(cut -f2 "${SKIPPED_LOG}")"
 assert_eq "…i żadnych plików, zostaje US" "" "$(find "${R}/etc/X11" "${R}/etc/xdg" -type f 2>/dev/null)"
@@ -76,8 +155,8 @@ echo "=== Kolor ==="
 _system; _desktop_color >/dev/null 2>&1
 assert_eq "ten sam kolor w obu zapisach" "${DESKTOP_COLOR,,}" "$(printf '#%02x%02x%02x' ${DESKTOP_COLOR_RGB//,/ })"
 assert_eq "SDDM" "type=color color=#4682B4" "$(grep '=' "${R}/usr/share/sddm/themes/breeze/theme.conf.user" | paste -sd' ' -)"
-assert_contains "blokada" "[Greeter][Wallpaper][org.kde.color][General]
-Color=70,130,180" "$(cat "${R}/etc/xdg/kscreenlockerrc")"
+assert_eq "blokada" "[Greeter] WallpaperPlugin=org.kde.color  [Greeter][Wallpaper][org.kde.color][General] Color=70,130,180" \
+    "$(paste -sd' ' "${R}/etc/xdg/kscreenlockerrc")"
 js="${R}/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/slackware_installer_color.js"
 assert_contains "pulpit: skrypt ma kolor" 'writeConfig("Color", "70,130,180")' "$(cat "${js}")"
 assert_eq "nic w katalogach domowych" "" "$(find "${R}/home" "${R}/etc/skel" 2>/dev/null)"
@@ -97,8 +176,11 @@ if command -v node >/dev/null; then
 fi
 echo "=== Uprawnienia ==="
 _system; _desktop_admin >/dev/null 2>&1
-assert_eq "okna administratora: hasło użytkownika z wheel, a polkitd może to przeczytać" 'unix-group:wheel rw-r--r--' \
-    "$(grep -o 'unix-group:[a-z]*' "${R}/etc/polkit-1/rules.d/49-wheel.rules") $(file_mode "${R}/etc/polkit-1/rules.d/49-wheel.rules")"
+# addAdminRule mówi, czyje hasło; addRule z wynikiem YES dałoby prawa bez pytania
+assert_eq "okna administratora: pytają o hasło kogoś z wheel, nic więcej" \
+    'polkit.addAdminRule(function(action, subject) { return ["unix-group:wheel"]; });' \
+    "$(grep -v '^//' "${R}/etc/polkit-1/rules.d/49-wheel.rules" | tr -s ' ' | paste -sd' ' | tr -s ' ')"
+assert_eq "…a polkitd może to przeczytać" 'rw-r--r--' "$(file_mode "${R}/etc/polkit-1/rules.d/49-wheel.rules")"
 _system; rm -r "${R}/etc/polkit-1"; _desktop_admin >/dev/null 2>&1
 assert_contains "bez polkit: ślad" "polkit" "$(cut -f2 "${SKIPPED_LOG}")"
 

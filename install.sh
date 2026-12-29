@@ -11,6 +11,10 @@
 set -Eeuo pipefail
 shopt -s inherit_errexit
 
+# The files written to the target have to be readable there, whatever the shell on
+# the live medium is set to. Everything with a secret in it sets 077 for itself.
+umask 022
+
 _err_handler() {
     local rc=$1 line=$2 src=$3 func=$4
     # Restore stderr if redirected to log (fd 4 trick from screen_progress)
@@ -422,7 +426,7 @@ assert_phases_implemented() {
     eerror "Missing for this configuration (see docs/plan.md):"
     local line
     while IFS= read -r line; do eerror "  - ${line}"; done <<< "${missing}"
-    eerror "What works: ./install.sh --configure, ./install.sh --dry-run and the console system for tests (tests/e2e)"
+    eerror "Without them it installs the full set with KDE Plasma: leave mango and niri unselected."
     exit 1
 }
 

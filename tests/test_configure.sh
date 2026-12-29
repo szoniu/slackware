@@ -141,6 +141,7 @@ _gotowy() {
         sed -i 's#initrd\t#&/@/boot/intel-ucode.img /@/boot/amd-ucode.img #' "${R}/boot/grub/grub.cfg"
         echo m > "${R}/boot/amd-ucode.img"
         if [[ "$1" != *brak* ]]; then echo m > "${R}/boot/intel-ucode.img"; fi
+        if [[ "$1" == *sam ]]; then sed -i 's# /@/boot/initrd-7.3.11.img##' "${R}/boot/grub/grub.cfg"; fi
     elif [[ "$1" == */* ]]; then : > "${R}/$1"; fi
     if [[ -n "${2:-}" ]]; then sed -i "/$2/d" "${R}/boot/grub/grub.cfg"; fi
     # Drugi wpis jest zawsze dobry: liczy się pierwszy, bo to on startuje sam
@@ -155,6 +156,7 @@ assert_eq "bez initrd: powtórzy initrd i GRUB-a" "fstab users" "$(_punkty boot/
 assert_eq "komplet: punkty zostają" "bootloader fstab initrd users" "$(_punkty "")"
 assert_eq "pełny zestaw: mikrokod procesora przed initrd w tej samej linii" "ok" "$(_gotowy mikrokod)"
 assert_eq "…którego nie ma na dysku" "stop" "$(_gotowy mikrokod-brak)"
+assert_eq "…a initrd w tej linii brakuje" "stop" "$(_gotowy mikrokod-sam)"
 assert_eq "pusty initrd" "stop" "$(_gotowy boot/initrd-7.3.11.img)"
 assert_eq "grub.cfg bez linii initrd" "stop" "$(_gotowy "" initrd)"
 assert_eq "puste jądro" "stop" "$(_gotowy boot/vmlinuz-7.3.11)"

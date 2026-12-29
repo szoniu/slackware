@@ -1,6 +1,6 @@
 # Instalator Slackware: plan etapów
 
-Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etap 3 w nocy na 29.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
+Stan: zaakceptowany przez Macieja 28.12.2026, etapy 0-2 zrobione tego samego dnia, etapy 3 i 4 w nocy na 29.12.2026. Projekt i uzasadnienia: [`projekt.md`](projekt.md). Szczegółowy plan kodu powstaje na początku każdego etapu. Terminów i nakładu tu nie ma: nie mam pomiarów, z których dałoby się je uczciwie policzyć.
 
 ## Podstawa kodu
 
@@ -138,6 +138,20 @@ Pierwsza wyszła przy instalacji ze starszego drzewa, reszta w przeglądzie ultr
 | Demon kluczy `gpg` z gniazdem w `/run/user/0` | po wylogowaniu roota każdy pakiet czeka 20 s (wyszło w maszynie) | `test_configure` |
 | Układ btrfs z dwukropkiem na końcu przechodził walidację | instalacja staje po skasowaniu dysku | `test_validate` |
 
+### Znalezione w etapie 4
+
+Pierwsze trzy wyszły dopiero na pełnym zestawie albo na zrzucie ekranu, ostatnie trzy w przeglądzie ultracode. Każda ma test sprawdzony mutacją.
+
+| Usterka | Skutek | Test |
+|---|---|---|
+| Kontrola końcowa zakłada jeden plik w linii `initrd`, a pakiety z mikrokodem procesora dokładają dwa | dobra instalacja kończy się błędem | `test_configure` |
+| SDDM pokazuje najpierw sesje X11 | nowe konto trafia do Plasmy na X11 | `test_desktop` |
+| Okna administratora chcą hasła roota, choć użytkownik ma `sudo` | dwa różne hasła do tego samego | `test_desktop` |
+| Kreator bez terminala (np. `ssh` bez `-t`) wraca w kółko do pierwszego ekranu | log zapełnia pamięć live ISO; dotąd zasłaniała to bramka | `test_install` |
+| Mapy konsoli `et` i `la-latin1` mają w XKB nazwy innych krajów, a `cz`, `sk` i `hu` bez wariantu to QWERTZ | na ekranie logowania inna klawiatura niż na konsoli, hasło nie przechodzi | `test_desktop` |
+| Jedyny preset w repo wybiera mango i niri | instalacja z niego zawsze kończy się odmową, dopiero po wpisaniu YES | `test_install`, `test_preset_wizard` |
+| Prawa plików z `umask` live ISO | przy 077 Plasma nie czyta układu klawiatury ani koloru | `test_install` |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -213,13 +227,15 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
 - **Plik wymiany:** btrfs odmawia migawki subwolumenu z aktywnym plikiem (potwierdzone), więc leży na `@swap`. Zakaz łączenia go z migawkami zniknął z kreatora.
 - **Rozstrzygnięte pytanie z etapu 1:** `rootflags` z menu wygrywa z zapisanym w initrd, bo dracut bierze ostatnią wartość, a wiersz jądra czyta po plikach z initrd.
 
-### Etap 4: pełny zestaw i Plasma
+### Etap 4: pełny zestaw i Plasma (zrobiony 29.12.2026)
 
-- Pełna lista pakietów, poziom 4, SDDM, NetworkManager, PipeWire, polkit, Bluetooth.
-- **Test:** logowanie przez SDDM do Plasmy na Waylandzie, zrzut ekranu, `wpctl status`, sieć z apletu, blokada i odblokowanie, wyłączenie z menu.
-- Pomiar: rozmiar na dysku i czas instalacji trafiają do `README.md`.
-
-- **Wiadomo z etapu 0:** pakiet `mesa` musi wejść dla każdej wartości `GPU_VENDOR`, także `unknown`; w void brak tej gałęzi dał czarny ekran logowania w maszynie wirtualnej (void#38). Domyślna tapeta: #9.
+- `lib/desktop.sh`: poziom uruchomienia 4, Plasma na Waylandzie jako pierwsza sesja, klawiatura z kreatora na ekranie logowania i w Plasmie, kolor `#4682B4` (#9), hasło użytkownika w oknach administratora. Resztę daje dystrybucja. Podział i uzasadnienia: [`pulpit.md`](pulpit.md).
+- mango i niri mają osobne kroki `mango_build` i `niri_build`, więc bramka przepuszcza samą Plasmę. Kreator zaznacza je dopiero, gdy jest kod.
+- **Test po zimnym starcie na LUKS (`pulpit.sh calosc`):** logowanie przez SDDM klawiszami, sesja `wayland` w elogind, PipeWire z prawdziwym wyjściem, rozłączenie i połączenie sieci z apletu, okno polkit, blokada ze złym i dobrym hasłem, wyłączenie z menu. Kolor sprawdzany co do piksela.
+- **Nieznana karta (void#38):** trzy próby na kartach, których instalator nie rozpoznaje. virtio z 3D: Plasma na karcie. Zwykły VGA bez 3D: Plasma na Waylandzie rysowana przez procesor (`llvmpipe`). Karta bez sterownika w jądrze (zablokowany moduł, nie ma `/dev/dri`): SDDM czeka, a na monitorze jest zwykłe logowanie tekstowe.
+- **Bluetooth:** w maszynie nie ma kontrolera. Z wirtualnym (`hci_vhci`) `rc.bluetooth` uruchamia `bluetoothd`, a ten odpowiada na magistrali. Parowanie niesprawdzone.
+- **Migawki na pełnym zestawie:** @MIGAWKI@
+- **Kreator** przechodzi cały na konsoli maszyny, z zrzutem każdego ekranu.
 
 ### Etap 5: mango
 

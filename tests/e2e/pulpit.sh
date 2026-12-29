@@ -41,6 +41,11 @@ sddm() {
     [[ $# -eq 0 ]] || vm shot "$1"
     # Rogi: zegar i pola są w środku, a na dole przyciski
     ok "kolor ekranu logowania" "${KOLOR} ${KOLOR}" "$(vm ekran kolor 30,30 1880,60)"
+    # Serwer X bierze układ urządzenia po pierwszym klawiszu z niego
+    vm qmp key shift; sleep 1
+    # shellcheck disable=SC2016  # rozwija powłoka w maszynie
+    ok "klawiatura ekranu logowania" "pl" "$(vm ssh 'p=$(pgrep -xo sddm-greeter-qt); export $(tr "\0" "\n" < /proc/$p/environ | grep -E "^(DISPLAY|XAUTHORITY)=");
+        xkbcomp -xkb "$DISPLAY" - 2>/dev/null | sed -n "s/^xkb_symbols \"pc+\([a-z]*\).*/\1/p"')"
 }
 
 zaloguj() {
@@ -48,7 +53,8 @@ zaloguj() {
     vm qmp type "${HASLO}"; sleep 1; vm qmp key ret
     czekaj_az 90 "plasmashell" dziala plasmashell
     # Ekran powitalny KDE znika, gdy pulpit jest gotowy
-    czekaj_az 60 "koniec ekranu powitalnego" bash -c "! bash '${HERE}/vm.sh' ssh 'pgrep -x ksplashqml'"
+    # Negacja w maszynie, nie tutaj: brak połączenia też jest „nieudany”
+    czekaj_az 60 "koniec ekranu powitalnego" vm ssh '! pgrep -x ksplashqml >/dev/null'
     sleep 6
     [[ $# -eq 0 ]] || vm shot "$1"
 }
@@ -73,6 +79,7 @@ uprawnienia() {
     vm qmp key ctrl-alt-t; sleep 5
     vm qmp type "pkexec sh -c 'id -u > /tmp/pkexec-wynik'\\n"; sleep 4
     [[ $# -eq 0 ]] || vm shot "$1"
+    ok "okno czeka na hasło, nic się jeszcze nie wykonało" "nie ma" "$(vm ssh 'test -e /tmp/pkexec-wynik && echo jest || echo nie ma')"
     vm qmp type "${HASLO}\\n"; sleep 3
     ok "program z okna polkit działa jako root, po haśle jana" "0" "$(vm ssh 'cat /tmp/pkexec-wynik 2>/dev/null')"
     vm qmp type 'exit\n'; sleep 1
@@ -98,7 +105,11 @@ wylacz() {
     vm qmp key ret
     local i
     for i in $(seq 1 60); do
-        if ! vm stan >/dev/null; then echo "  OK   menu wyłącza maszynę (po ${i} s)"; return 0; fi
+        if ! vm stan >/dev/null; then
+            # Awaria QEMU i limit pamięci też zatrzymują maszynę
+            ok "menu wyłącza maszynę (po ${i} s), a QEMU kończy się samo" "0 false" "$(docker inspect -f '{{.State.ExitCode}} {{.State.OOMKilled}}' vm-slackware)"
+            return 0
+        fi
         sleep 1
     done
     vm shot "${VM_DIR}/pulpit-blad.png"; die "maszyna działa minutę po wyłączeniu z menu"

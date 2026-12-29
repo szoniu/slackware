@@ -19,10 +19,25 @@ Instalator nie pisze do katalogu domowego. Wszystko jest ustawieniem domyślnym 
 
 ## Dlaczego tak
 
-- **Czarny ekran (void#38).** Pakiety nie zależą od karty graficznej. Przed włączeniem poziomu 4 instalator sprawdza, czy jest SDDM, serwer X, Mesa i sesja Plasmy. Gdy czegoś brakuje, system startuje do konsoli, a podsumowanie mówi dlaczego.
+- **Czarny ekran (void#38).** Pakiety nie zależą od karty graficznej. Przed włączeniem poziomu 4 instalator sprawdza, czy jest SDDM, serwer X, Mesa i sesja Plasmy. Gdy czegoś brakuje, system startuje do konsoli, a podsumowanie mówi dlaczego. Sama karta wyniku nie zmienia: bez 3D rysuje procesor, a bez sterownika w jądrze zostaje logowanie tekstowe (sprawdzone).
 - **Klawiatura.** `rc.keymap` działa tylko na konsoli. SDDM rysuje na serwerze X, a Plasma na Waylandzie serwera X nie pyta, więc potrzebne są dwa pliki. Nazwy map konsoli i XKB się różnią: `et` to w XKB Etiopia, a `la` Laos. Przy cyrylicy i grece pierwszy jest układ US, bo inaczej nie da się wpisać nazwy konta; przełącza Alt+Shift.
 - **Tło pulpitu** ustawia skrypt w `/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/`. Plasma uruchamia każdy taki skrypt raz na konto. Zmiana plików motywu wróciłaby przy aktualizacji pakietu.
 - **`theme.conf.user`** to plik, który SDDM czyta po `theme.conf` motywu i do którego zapisują też Ustawienia systemowe.
+
+## Co słucha w sieci
+
+Zapory instalator nie zakłada, a `sshd` jest wyłączony. Z ustawień dystrybucji odpowiadają:
+
+| Program | Port | Jak wyłączyć |
+|---|---|---|
+| Avahi (nazwa komputera w sieci lokalnej, drukarki) | 5353/udp | `chmod -x /etc/rc.d/rc.avahidaemon /etc/rc.d/rc.avahidnsconfd` |
+| KDE Connect (łączność z telefonem), od zalogowania do Plasmy | 1716 tcp i udp | Ustawienia systemowe, uruchamianie w tle; plik `/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop` |
+
+## Znane ograniczenia
+
+- Monitor podłączony po pierwszym logowaniu dostaje domyślny obraz Breeze, a nie kolor. Plasma nie ma na to ustawienia systemowego bez podmiany całego motywu.
+- Mapa konsoli bez dokładnego odpowiednika (na przykład `cz-lat2`, `fr-afnor`) dostaje najbliższy układ, a podsumowanie instalacji to mówi.
+- Mapa bez żadnego odpowiednika (na przykład `neo`, `dvorak-de`) zostawia układ US, też ze wzmianką.
 
 ## Gdy ekran logowania jest czarny
 

@@ -1,10 +1,11 @@
 # Instalator Slackware: kontekst dla Claude Code
 
-Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje system konsolowy z krótkiej listy pakietów (`PACKAGE_SET=minimal`, także z LUKS i migawkami), a pełny zestaw i pulpit blokuje bramka.
+Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na dowolnym live ISO, `./install.sh`, kreator, a na końcu zaszyfrowany system z migawkami i pulpitem. **Instalator jest niedokończony:** instaluje pełny zestaw z Plasmą (i krótką listę do testów, `PACKAGE_SET=minimal`), a mango i niri blokuje bramka. Sprawdzony tylko w maszynie wirtualnej.
 
 - Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
 - Szyfrowanie: co zmierzono, GRUB, klawiatura, klucz, ratunek: `docs/luks.md`.
 - Aktualizacja i cofanie na zainstalowanym systemie: `docs/aktualizacja.md`.
+- Pulpit, logowanie, podział pracy z wizardem z dotfiles: `docs/pulpit.md`.
 - Etapy, lista usterek z testami, maszyna testowa, handoff: `docs/plan.md`. **Zacznij od sekcji „Handoff”.**
 - Zadania: [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues), kod na GitHubie.
 
@@ -29,6 +30,7 @@ Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w histo
 | `lib/resume.sh` | szukanie przerwanej instalacji, odczyt ustawień z dysku |
 | `lib/disk.sh` | plan i wykonanie partycjonowania, LUKS, montowanie |
 | `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | nazwa, język, konta, fstab, wymiana, crypttab, GRUB i wpis EFI |
+| `lib/desktop.sh` | poziom 4, SDDM, klawiatura graficzna, kolor, polkit; pakiety daje dystrybucja |
 | `lib/snapshots.sh`, `data/system/` | to, co zostaje w systemie: `slackpkg-snapshot`, migawki w menu, wymiana GRUB-a, pilnowanie ustawień |
 | `lib/dialog.sh`, `tui/` | okna (`gum` z repo, zapasowo `dialog` i `whiptail`), ekrany kreatora |
 | `tests/` | testy jednostkowe; `tests/e2e/` maszyna wirtualna |
@@ -61,6 +63,8 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Pułapka wyjścia sprząta tylko to, co zamontował ten proces.
 - `gum` z pytaniem uruchamia tylko `_gum_ask`: na ten czas wyłącza zamianę Entera na nową linię (`icrnl`), bo wczesny Enter byłby „w dół”, i zawsze ją przywraca, bo `read` w drogach zapasowych by się nie skończył. Terminal sprząta tylko proces, który go zmienił.
 - Okno, które niczego nie rozstrzyga, idzie przez `notify`: Esc nie przerywa, a tryb bez obsługi nie czeka.
+- Ustawienia pulpitu są domyślne dla systemu (`/etc/xdg`, skrypt `updates` Plasmy), nigdy w katalogu domowym ani w plikach pakietów. Brak czegoś, na czym rysuje się logowanie, zostawia poziom 3, nie czarny ekran.
+- Linia `initrd` w GRUB-ie ma na pełnym zestawie trzy pliki: mikrokod jest przed initrd.
 - Slackware ma konto root z pustym hasłem (`root::` w pakiecie `etc`).
 - Teksty na konsolę w ASCII. Font konsoli nie ma pauzy, strzałek ani zaokrąglonych ramek.
 
@@ -105,13 +109,23 @@ instalacja.sh pomylka proba                         # złe hasło w GRUB-ie, pot
 Aktualizacja i cofanie, ze starszego podpisanego drzewa do nowszego:
 
 ```bash
-vm.sh starsze                                       # raz: pakiety krótkiej listy, 250 MB
+vm.sh starsze                                       # raz: pakiety krótkiej listy, 250 MB; "starsze pelne" to 4 GB
 aktualizacja.sh stary proba LUKS_ENABLED=yes        # instalacja i wzorcowa kopia dysku
 aktualizacja.sh calosc proba                        # w przód, start z migawki, cofnięcie, w przód
 aktualizacja.sh awaria proba && aktualizacja.sh initrd proba && aktualizacja.sh zapas proba
 ```
 
 Gospodarz bez systemd (Void): raz `vm.sh obraz`, dalej tak samo, w kontenerze Dockera z tym samym limitem.
+
+Pełny zestaw i pulpit (raz `vm.sh obraz`, potrzebne `/dev/dri/renderD128`; instalacja ok. 13 minut):
+
+```bash
+export VM_GPU=3d
+instalacja.sh calosc pelny PACKAGE_SET=full LUKS_ENABLED=yes ENABLE_SNAPSHOTS=yes
+pulpit.sh calosc pelny ~/zrzuty                     # logowanie, dźwięk, sieć, polkit, blokada, wyłączenie
+```
+
+Zrzuty obejrzyj: to, że SDDM wybiera X11 zamiast Waylanda, było widać tylko na nich.
 
 Między przebiegami na tym samym dysku `instalacja.sh czysc`, nigdy samo `wipefs`: zamontowany cel instalator bierze za przerwaną instalację.
 

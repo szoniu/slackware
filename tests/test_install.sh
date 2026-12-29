@@ -7,12 +7,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/helpers.sh"
 load_libs constants
 
 I="${SCRIPT_DIR}/install.sh"
-# _run <argumenty...> — czyste środowisko, własne ścieżki, bez terminala
+# _run <argumenty...> — czyste środowisko, własne ścieżki, bez terminala (setsid: także
+# wtedy, gdy testy puszcza człowiek w swoim)
 _run() {
     env -i PATH="${PATH}" HOME="${T}" TERM=dumb TMPDIR="${T}" \
         LOG_FILE="${T}/run.log" SKIPPED_LOG="${T}/run.skipped" CONFIG_FILE="${T}/run.conf" \
         MOUNTPOINT="${T}/cel" CHECKPOINT_DIR="${CP:-${T}/cp}" CHECKPOINT_DIR_SUFFIX="${T}/w-chroocie" \
-        LOCK_FILE="${T}/lock" HOOKS_DIR="${T}/haki" GUM_BACKEND=0 bash "${I}" "$@" 2>&1 < /dev/null
+        LOCK_FILE="${T}/lock" HOOKS_DIR="${T}/haki" GUM_BACKEND=0 setsid -w bash "${I}" "$@" 2>&1 < /dev/null
 }
 
 echo "=== Niedokończony instalator nie dotyka dysku ==="
@@ -56,9 +57,11 @@ assert_contains "…i staje na sprawdzeniu konfiguracji" "block device does not 
 assert_not_contains "…z LUKS też" "NOT finished yet" "$(_brama "LUKS_ENABLED='yes'")"
 assert_not_contains "…z migawkami też" "NOT finished yet" "$(_brama "ENABLE_SNAPSHOTS='yes'")"
 assert_not_contains "…pełny zestaw z samą Plasmą też" "NOT finished yet" "$(_brama "PACKAGE_SET='full'" "ENABLE_MANGO='no'")"
+assert_not_contains "…mały zestaw z mango i niri też: bez pełnego nikt ich nie buduje" "NOT finished yet" "$(_brama "ENABLE_NIRI='yes'")"
 out=$(_brama "PACKAGE_SET='full'" "ENABLE_MANGO='no'" "ENABLE_NIRI='yes'")
+assert_contains "…z radą, jak dostać samą Plasmę" "leave mango and niri unselected" "${out}"
 assert_contains "…a z niri nie" "niri_build (niri, stage 6)" "${out}"
-assert_not_contains "…i mówi tylko o tym, co wybrano" "mango" "${out}"
+assert_not_contains "…i mówi tylko o tym, co wybrano" "mango_build" "${out}"
 cp "${T}/pelny.conf" "${T}/run.conf"
 assert_false "żaden punkt kontrolny nie powstał" test -e "${T}/cp"
 
@@ -156,7 +159,7 @@ cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data} "${K}/"
 } >> "${K}/lib/preset.sh"
 I="${K}/install.sh"
 rm -rf "${T}/kroki"
-echo "ENABLE_SNAPSHOTS='yes'" >> "${T}/run.conf"
+printf "ENABLE_SNAPSHOTS='yes'\nENABLE_NIRI='yes'\n" >> "${T}/run.conf"
 _run --dry-run __chroot_phase >/dev/null
 assert_false "próba na sucho nie wywołuje żadnego kroku" test -e "${T}/kroki"
 sed -i 's|LOG_FILE="/var/log/|LOG_FILE="'"${T}"'/|; s|SKIPPED_LOG="/var/log/|SKIPPED_LOG="'"${T}"'/|' "${I}"
@@ -173,12 +176,15 @@ assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/od
 assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
 assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
-    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install mango_build snapshots_setup system_finalize" \
+    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install mango_build niri_build snapshots_setup system_finalize" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
+rm -rf "${T}/kroki" "${T}/w-chroocie"
+( umask 077; _run __chroot_phase >/dev/null )
+assert_eq "pliki systemu czytelne, nawet gdy live ISO ma umask 077" "rw-r--r--" "$(file_mode "${T}/kroki")"
 rm -rf "${T}/kroki" "${T}/w-chroocie"
 sed -i "/ENABLE_SNAPSHOTS/d" "${T}/run.conf"; echo "PACKAGE_SET='minimal'" >> "${T}/run.conf"
 _run __chroot_phase >/dev/null
-assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|mango|snapshots' "${T}/kroki")"
+assert_eq "kroki niewybranych części są pomijane" "0" "$(grep -cE 'desktop|mango|niri|snapshots' "${T}/kroki")"
 assert_true "…a ich fazy zaliczone" test -f "${T}/w-chroocie/desktop"
 cp "${T}/pelny.conf" "${T}/run.conf"
 I="${SCRIPT_DIR}/install.sh"
@@ -210,6 +216,12 @@ assert_false "hak użytkownika nie ruszył" test -e "${T}/hak"
 assert_contains "…tylko jest nazwany" "Would run hook: before_disks" "$(cat "${T}/run.log")"
 assert_eq "katalog roboczy posprzątany" "" "$(find "${T}" -maxdepth 1 -name 'slackware-dry-run.*')"
 rm -rf "${T}/cp" "${T}/cel" "${T}/haki"
+
+echo "=== Preset z repo ==="
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'preset_import "${SCRIPT_DIR}/presets/example.conf"; missing_phase_functions; echo "koniec: ${LUKS_ENABLED}"'; } > "${K}/install.sh"
+cp -a "${SCRIPT_DIR}/presets" "${K}/"; I="${K}/install.sh"
+assert_eq "da się z niego zainstalować: nie wybiera nic, czego brakuje" "koniec: yes" "$(_run 2>/dev/null | tail -2 | grep -v INFO)"
+I="${SCRIPT_DIR}/install.sh"
 
 echo "=== Drugi instalator nie psuje pierwszego ==="
 # mountpoint mówi, że chroot jest zamontowany (robi to inny proces).

@@ -97,6 +97,8 @@ def main():
         wynik = []
         for punkt in sys.argv[3:]:
             x, y = (int(n) for n in punkt.split(","))
+            if not (0 <= x < v.w and 0 <= y < v.h):
+                sys.exit(f"punkt {x},{y} poza ekranem {v.w}x{v.h}")
             b, g, r = obraz[(y * v.w + x) * 4:][:3]
             wynik.append(f"#{r:02X}{g:02X}{b:02X}")
         print(" ".join(wynik))

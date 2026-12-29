@@ -23,30 +23,44 @@ desktop_install() {
 
 # _xkb_for_keymap <console map> — "layout variant" of the same keyboard in XKB
 #
-# Mostly the name up to the first digit or separator (de-latin1, pl2, fr-latin9).
-# Listed are the others, among them two that would silently become a different
-# country: XKB calls Ethiopia "et" and Laos "la".
+# "-" is no variant. A "~" at the end: only the nearest one, some keys differ.
+# Mostly the layout is the name up to the first digit or separator, and what follows
+# is a character set (de-latin1, ru-cp1251, mk-utf). Listed are the others, among
+# them those that would silently become something else: XKB calls Ethiopia "et" and
+# Laos "la", and its "cz", "sk" and "hu" have y and z the other way round.
 _xkb_for_keymap() {
+    local base rest
     case "$1" in
-        uk)                echo "gb " ;;
-        us-acentos)        echo "us intl" ;;
+        uk)                 echo "gb -" ;;
+        us-acentos)         echo "us intl" ;;
         dvorak|ANSI-dvorak) echo "us dvorak" ;;
-        colemak)           echo "us colemak" ;;
-        jp106)             echo "jp " ;;
-        azerty)            echo "fr " ;;
-        cf)                echo "ca " ;;
-        et|et-*)           echo "ee " ;;
-        la-*)              echo "latam " ;;
-        sv-*|se-*)         echo "se " ;;
-        sr-*)              echo "rs " ;;
-        slovene)           echo "si " ;;
-        croat)             echo "hr " ;;
-        trf)               echo "tr f" ;;
-        trq|tralt)         echo "tr " ;;
-        fr_CH*)            echo "ch fr" ;;
-        de_CH*|sg|sg-*)    echo "ch " ;;
-        *-nodeadkeys)      echo "${1%%[-_.0-9]*} nodeadkeys" ;;
-        *)                 echo "${1%%[-_.0-9]*} " ;;
+        colemak)            echo "us colemak" ;;
+        jp106)              echo "jp -" ;;
+        azerty)             echo "fr -" ;;
+        fr-bepo)            echo "fr bepo" ;;
+        fr-bepo-latin9)     echo "fr bepo_latin9" ;;
+        br-abnt*|br-latin1-abnt2) echo "br -" ;;
+        cf)                 echo "ca -" ;;
+        cz-qwerty)          echo "cz qwerty" ;;
+        cz-lat2*|cz-cp1250) echo "cz qwerty ~" ;;
+        sk-qwerty|sk-prog-qwerty) echo "sk qwerty ~" ;;
+        hu101)              echo "hu qwerty" ;;
+        et)                 echo "ee -" ;;
+        et-nodeadkeys)      echo "ee nodeadkeys" ;;
+        la-*)               echo "latam -" ;;
+        sv-*|se-*)          echo "se -" ;;
+        sr-*)               echo "rs -" ;;
+        slovene)            echo "si -" ;;
+        croat)              echo "hr -" ;;
+        trf*|tr_f*)         echo "tr f" ;;
+        trq|tr_q*|tralt)    echo "tr -" ;;
+        fr_CH*)             echo "ch fr" ;;
+        de_CH*|sg|sg-*)     echo "ch -" ;;
+        *-nodeadkeys)       echo "${1%%[-_.0-9]*} nodeadkeys" ;;
+        *)
+            base="${1%%[-_.0-9]*}"
+            rest="${1#"${base}"}"
+            if [[ "${rest,,}" =~ ^([-_.]?((latin|lat|cp)?[0-9]+|utf(-?8)?))*$ ]]; then echo "${base} -"; else echo "${base} - ~"; fi ;;
     esac
 }
 
@@ -55,18 +69,22 @@ _xkb_for_keymap() {
 # rc.keymap only reaches the console. Without this a password with "z" on a German
 # keyboard is right there and wrong in SDDM.
 _desktop_keyboard() {
-    local root="${SYS_ROOT:-}" map="${KEYMAP:-us}" layout variant options="" list
-    IFS=' ' read -r layout variant <<< "$(_xkb_for_keymap "${map}")"
+    local root="${SYS_ROOT:-}" map="${KEYMAP:-us}" layout variant near options="" list
+    IFS=' ' read -r layout variant near <<< "$(_xkb_for_keymap "${map}")"
+    variant="${variant#-}"
 
     list=$(cat "${root}"/usr/share/{X11/xkb,xkeyboard-config-2}/rules/base.lst 2>/dev/null) || true
-    if ! awk -v layout="${layout}" '/^!/ { on = ($2 == "layout"); next } on && $1 == layout { ok = 1 } END { exit !ok }' <<< "${list}"; then
+    if ! awk -v layout="${layout}" '/^!/ { on = ($2 == "layout"); next } on && NF && $1 == layout { ok = 1 } END { exit !ok }' <<< "${list}"; then
         record_problem "No graphical keyboard layout for the console map '${map}' - login screen and desktop use the US layout"
         return 0
+    fi
+    if [[ -n "${near}" ]]; then
+        record_problem "The console map '${map}' has no exact match for the login screen and the desktop: '${layout}${variant:+ ${variant}}' is the nearest, some keys differ"
     fi
     case "${layout}" in
         # A user name and most passwords cannot be typed on these: US first, both
         # Alt+Shift to switch
-        ru|ua|by|bg|gr|il|mk|rs|ge|am|kz|kg)
+        ru|ua|by|bg|gr|il|mk|rs|ge|am|kz|kg|tj)
             layout="us,${layout}"
             variant="${variant:+,${variant}}"
             options="grp:alt_shift_toggle" ;;

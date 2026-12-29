@@ -177,6 +177,14 @@ assert_eq "bez presetu: btrfs, układ domyślny, migawki, LUKS, zram, bez sesji,
 assert_eq "…a gdy umie, obie są zaznaczone" "yes yes" \
     "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }; niri_build() { :; }
         screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI}" )"
+assert_eq "…a gdy tylko mango, niri zostaje niezaznaczone, z dopiskiem" "yes no 1" \
+    "$( unset ENABLE_MANGO ENABLE_NIRI; mango_build() { :; }
+        dialog_checklist() { printf '%s\n' "$@" > "${T}/okno"; [[ "$4" == on ]] && echo mango; [[ "$7" == on ]] && echo niri; return 0; }
+        screen_desktop_select >/dev/null 2>&1; echo "${ENABLE_MANGO} ${ENABLE_NIRI} $(grep -c 'NOT AVAILABLE YET' "${T}/okno")" )"
+assert_eq "wybór bez kodu: podsumowanie odsyła do wyboru, zanim zapyta o skasowanie dysku" "1 Not Available Yet" \
+    "$( source "${TUI_DIR}/summary.sh"; DRY_RUN=0 MODE=full; validate_config() { :; }; missing_phase_functions() { echo "niri_build (niri, stage 6)"; }
+        dialog_msgbox() { echo "$1" >> "${T}/okna"; }; dialog_inputbox() { echo ERASE >> "${T}/okna"; echo YES; }
+        rc=0; screen_summary >/dev/null 2>&1 || rc=$?; echo "${rc} $(paste -sd, "${T}/okna")" )"
 USERNAME=jan ROOT_PASSWORD_HASH=x USER_PASSWORD_HASH=x TARGET_DISK=/dev/sda
 assert_eq "domyślne odpowiedzi dają konfigurację, którą walidacja przyjmuje" "" "$(validate_config || true)"
 
