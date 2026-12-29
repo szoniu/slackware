@@ -27,6 +27,7 @@ Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w histo
 | `lib/livetools.sh` | brakujące narzędzia live ISO przez jego menedżer pakietów |
 | `lib/pkg.sh` | podpisana lista, pobieranie, weryfikacja, `installpkg`, dziennik postępu |
 | `lib/initrd.sh`, `services.sh` | `geninitrd` z dracutem i kontrola wyniku; usługi w `/etc/rc.d` |
+| `lib/clock.sh` | zegar sprzętowy w UTC, gdy czas zgadza się z serwerem pakietów; `ntpd` pełnego zestawu |
 | `lib/resume.sh` | szukanie przerwanej instalacji, odczyt ustawień z dysku |
 | `lib/disk.sh` | plan i wykonanie partycjonowania, LUKS, montowanie |
 | `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | nazwa, język, konta, fstab, wymiana, crypttab, GRUB i wpis EFI |
@@ -67,6 +68,7 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Okno, które niczego nie rozstrzyga, idzie przez `notify`: Esc nie przerywa, a tryb bez obsługi nie czeka.
 - Ustawienia pulpitu są domyślne dla systemu (`/etc/xdg`, skrypt `updates` Plasmy), nigdy w katalogu domowym ani w plikach pakietów. Brak czegoś, na czym rysuje się logowanie, zostawia poziom 3, nie czarny ekran.
 - Linia `initrd` w GRUB-ie ma na pełnym zestawie trzy pliki: mikrokod jest przed initrd.
+- `ntpd` bez zegara lokalnego (`127.127.1.0`) na liście źródeł: po pięciu minutach bez sieci zużywa na niego jedyną dużą poprawkę, a potem kończy pracę na godzinie różnicy.
 - Slackware ma konto root z pustym hasłem (`root::` w pakiecie `etc`).
 - Teksty na konsolę w ASCII. Font konsoli nie ma pauzy, strzałek ani zaokrąglonych ramek.
 

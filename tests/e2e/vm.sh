@@ -21,6 +21,9 @@
 # VM_GPU=3d daje maszynie kartę virtio z akceleracją (tylko w kontenerze, przez
 # /dev/dri gospodarza). Domyślna std to zwykły VGA bez 3D. Instalator nie zna żadnej z nich.
 #
+# VM_RTC='+1 hour' przesuwa zegar sprzętowy maszyny, jak po Windows, który trzyma w
+# nim czas lokalny. Bez tego jest dokładny i w UTC, więc błędów zegara nie widać.
+#
 # Wszystko leży w $VM_DIR (dyski w plikach) i słucha tylko na 127.0.0.1. Sieć
 # gospodarza bez zmian: QEMU w trybie użytkownika. Partycjonowanie zawsze w
 # środku maszyny, nigdy na dyskach gospodarza.
@@ -143,6 +146,7 @@ start() {   # live|disk <dysk> [GB]
         # Jak dysk SSD na SATA: nieobrotowy, z TRIM i sektorem fizycznym 4 KB
         -device "ide-hd,drive=d0,bus=ide.0,bootindex=1,serial=${DISK_SERIAL},rotation_rate=1,logical_block_size=512,physical_block_size=4096"
         -device virtio-rng-pci
+        -rtc "base=$(date -u -d "${VM_RTC:-now}" +%Y-%m-%dT%H:%M:%S)"
         -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=n0
         -vnc "127.0.0.1:${VNC_DISPLAY}"
         # Mysz w punktach ekranu (qmp.py click) i karta dźwiękowa, której nikt nie słucha

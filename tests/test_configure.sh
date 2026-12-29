@@ -81,6 +81,7 @@ assert_eq "wykonane" "05.fontconfig 11.cacerts htmlview" "$(awk '{print $1}' "${
 assert_eq "z katalogu głównego, z argumentami jak w oficjalnym instalatorze" "${R} / /dev/vda2" "$(head -1 "${T}/setup.log" | cut -d' ' -f2-)"
 
 echo "=== Usługi ==="
+PACKAGE_SET=minimal    # ntpd pełnego zestawu ma swój test: test_clock.sh
 _system
 for s in rc.syslog rc.messagebus rc.elogind rc.networkmanager rc.httpd; do install -m 644 /dev/null "${R}/etc/rc.d/${s}"; done
 for s in rc.sshd rc.acpid; do install -m 755 /dev/null "${R}/etc/rc.d/${s}"; done    # tak przychodzą z pakietów
