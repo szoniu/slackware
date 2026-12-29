@@ -8,6 +8,7 @@
 #   obcy_dysk                             na drugim dysku (vm.sh, VM_DRUGI) cudze systemy, zostawione zamontowane
 #   suma_obcego                           sha256 całego drugiego dysku
 #   podglad                               to, co kreator i --resume robią z cudzymi partycjami, zanim ktoś coś wybierze
+#   punkt <faza>                          czy przerwana instalacja ma już zapisany punkt tej fazy
 #   odetnij <faza> <przed|w|po> <sekundy> hak, który w tej fazie startuje maszynę od nowa bez zapisu (fazy.sh)
 #
 # Hasło LUKS leży w /root/.haslo. Istnieje tylko w maszynie testowej.
@@ -90,6 +91,8 @@ postep() {
     ( cd /mnt/var/lib/slackware-installer/packages && ls -d started index files; cat installed 2>/dev/null | wc -l )
     bez_celu
 }
+
+punkt() { cel ro,subvol=@; if [[ -e "/mnt/var/lib/slackware-installer/checkpoints/$1" ]]; then echo zapisany; else echo brak; fi; bez_celu; }
 
 # Komputer z innymi systemami, wyłączony nagle: EFI z Windows, trzy Linuksy z otwartym
 # dziennikiem i zamknięty kontener z innym hasłem

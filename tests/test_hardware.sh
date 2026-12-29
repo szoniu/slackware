@@ -106,14 +106,17 @@ echo "=== Preflight bez sieci i bez zegara ==="
 # _bez_sieci <co leży na dysku: "" albo started> — czy wznowienie może iść dalej
 _bez_sieci() { ( eval "$(sed -n '/^preflight_checks() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"
     for f in is_root is_supported_arch is_efi ensure_dns; do eval "${f}() { :; }"; done; is_efi_32bit() { return 1; }; is_secure_boot() { return 1; }
-    has_network() { return 1; }; mountpoint() { return 0; }; pgrep() { return 1; }; missing_live_tools() { :; }; pkg_probe() { echo SERWER; }
+    has_network() { return "${SIEC:-1}"; }; mountpoint() { return 0; }; timeout() { shift; "$@"; }; pgrep() { return 1; }; missing_live_tools() { :; }; pkg_probe() { echo SERWER; }
     command() { [[ "$*" != *chronyc ]] && [[ "$*" == *ntpdate || "$*" != "-v "* ]]; }; ntpdate() { return 1; }
     MOUNTPOINT="${T}/bez-sieci"; rm -rf "${MOUNTPOINT}"; mkdir -p "$(_pkg_dir)"; [[ -z "$1" ]] || touch "$(_pkg_dir)/$1"
     DRY_RUN=0 FORCE=0 NON_INTERACTIVE=1; preflight_checks ) 2>&1 || echo STOP; }
 source "${LIB_DIR}/pkg.sh"
 out=$(_bez_sieci started)
 assert_contains "komplet pakietów na dysku: --resume idzie dalej bez sieci" "going on with the packages" "${out}"
-assert_contains "…a nieudane ustawienie zegara nie zatrzymuje instalacji bez obsługi" "Preflight checks passed" "${out}"
+assert_contains "…do końca kontroli" "Preflight checks passed" "${out}"
+assert_contains "…a bez sieci o czas nawet nie pyta, bo ntpd czekałby bez końca" "Without a network the clock stays" "${out}"
+out=$(SIEC=0 _bez_sieci "")
+assert_contains "z siecią, ale bez serwera czasu: nie zatrzymuje instalacji bez obsługi" "Preflight checks passed" "${out}"
 assert_contains "…tylko mówi o tym" "Could not sync the clock" "${out}"
 out=$(_bez_sieci "")
 assert_contains "pakietów jeszcze nie ma: stop" "Network connectivity required" "${out}"

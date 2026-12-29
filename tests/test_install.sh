@@ -179,7 +179,7 @@ assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/od
 assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
 assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
-    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install snapshots_setup system_finalize" \
+    "0 install_staged_wifi_profile system_configure system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install snapshots_setup system_finalize install_staged_wifi_profile" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
 rm -rf "${T}/kroki" "${T}/w-chroocie"
 ( umask 077; _run __chroot_phase >/dev/null )
@@ -272,6 +272,9 @@ assert_not_contains "…ani CHECKPOINT_DIR" "CHECKPOINT_DIR" "${env_in}"
 assert_contains "PATH ma katalogi sbin" "/usr/sbin:/sbin" "${env_in}"
 assert_contains "wypisywanie na żywo przechodzi" "LIVE_OUTPUT=1" "${env_in}"
 unset -f chroot
+
+assert_contains "sieć ustawiona dopiero przy wznowieniu trafia do systemu, choć faza system_config już była" "install_staged_wifi_profile" \
+    "$(sed -n '/^_do_chroot_phases() {/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep '^    run_step ')"
 
 echo "=== Wi-Fi także poza kreatorem ==="
 _oferta() { ( eval "$(sed -n '/^offer_network() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"; NON_INTERACTIVE="$1" DRY_RUN=0; n=0

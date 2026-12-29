@@ -379,7 +379,10 @@ _do_chroot_phases() {
     export _IN_CHROOT=1
     einfo "=== Chroot installation phases ==="
 
-    run_inner_phase "system_config" system_configure install_staged_wifi_profile
+    # Not in a phase: --resume may bring a network long after that phase is done, and
+    # the file with its key must not stay in /tmp of the installed system
+    run_step install_staged_wifi_profile
+    run_inner_phase "system_config" system_configure
     run_inner_phase "users"         system_create_users
     run_inner_phase "fstab"         generate_fstab luks_configure_system setup_periodic_trim
     run_inner_phase "initrd"        initrd_build verify_luks_discards
@@ -483,6 +486,7 @@ Log file: ${LOG_FILE}"
 
 # preflight_checks — Verify system readiness
 preflight_checks() {
+    local offline=0
     einfo "Running preflight checks..."
 
     if [[ "${DRY_RUN}" != "1" ]]; then
@@ -496,6 +500,7 @@ preflight_checks() {
         ensure_dns
         if ! has_network; then
             pkg_all_on_disk || die "Network connectivity required"
+            offline=1
             ewarn "No network - going on with the packages that are already on the disk"
         fi
     fi
@@ -507,13 +512,16 @@ preflight_checks() {
     if [[ "${DRY_RUN}" != "1" ]]; then
         if pgrep -x chronyd &>/dev/null || pgrep -x ntpd &>/dev/null; then
             einfo "NTP daemon already running, clock should be synced"
+        elif [[ ${offline} -eq 1 ]]; then
+            ewarn "Without a network the clock stays as it is"
         elif command -v chronyc &>/dev/null; then
-            chronyc makestep &>/dev/null || chronyd -q &>/dev/null || true
+            # These clients wait for a server for as long as it takes
+            timeout 30 chronyc makestep &>/dev/null || timeout 60 chronyd -q &>/dev/null || true
             einfo "Clock synced via chrony"
         elif command -v ntpdate &>/dev/null; then
-            ntpdate pool.ntp.org >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
+            timeout 60 ntpdate pool.ntp.org >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
         elif command -v ntpd &>/dev/null; then
-            ntpd -q -g >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
+            timeout 60 ntpd -q -g >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
         else
             ewarn "No NTP client found - cannot sync clock automatically"
         fi

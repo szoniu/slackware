@@ -95,6 +95,10 @@ lancuch() {
         vm ssh "bash /root/slackware/tests/e2e/w-gosciu.sh odetnij ${faza} ${moment} ${CZAS[${faza}]:?nieznana faza}"
         jak=--resume
         teraz=$(uuid_roota)
+        # Najkrótsze fazy kończą się, zanim zegar z poprzedniej odetnie prąd
+        if [[ -n "${uuid}" && "$(vm ssh "bash /root/slackware/tests/e2e/w-gosciu.sh punkt ${faza}")" == zapisany ]]; then
+            printf '  %-14s %-5s pominięta: poprzednie odcięcie trafiło już za nią\n' "${faza}" "${moment}"; continue
+        fi
         if [[ -z "${uuid}" ]]; then
             # Nic jeszcze nie wiadomo o dysku: --resume ma powiedzieć, że nie ma czego wznawiać
             wynik=$(uruchom_do --resume)

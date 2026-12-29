@@ -40,6 +40,12 @@ assert_eq "konto bez grupy i katalogu domowego: jedno i drugie powstaje" \
 assert_eq "plik z /etc/skel urwany do zera: przywrócony, grupa już jest" \
     "usermod -G wheel -s /bin/bash jan|chown -R 1000:1000 ${T}/konto/home/jan|ustawienie" \
     "$(_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; : > "${SYS_ROOT}/home/jan/.screenrc"' | paste -sd'|' -)"
+_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 711 "${SYS_ROOT}/home/jan"' >/dev/null
+assert_eq "prawa istniejącego katalogu domowego zostają, nie przechodzą z /etc/skel" "rwx--x--x" "$(file_mode "${T}/konto/home/jan")"
+_konto '' 'echo "HOME_MODE 0700" > "${SYS_ROOT}/etc/login.defs"' >/dev/null
+assert_eq "nowy dostaje te, które dałby useradd" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+_konto '' >/dev/null
+assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
 
 echo "=== sudo dla grupy wheel ==="
 _sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"

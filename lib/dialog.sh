@@ -188,7 +188,8 @@ _gum_drain_tty() {
 # shell that comes after restore_terminal.
 _read_key() {
     local key=""
-    read -rsn1 key </dev/tty
+    # No terminal is not an empty answer: that would be Enter
+    read -rsn1 key </dev/tty || return 1
     printf '%s' "${key}"
 }
 
@@ -298,7 +299,7 @@ dialog_msgbox() {
         # Read keypress, filtering out terminal escape responses (OSC 11, CPR)
         while true; do
             local _key=""
-            _key=$(_read_key)
+            _key=$(_read_key) || return 1
             if [[ "${_key}" == $'\e' ]]; then
                 # Check if more bytes follow (= escape sequence, not standalone ESC)
                 local _seq=""
@@ -354,7 +355,7 @@ dialog_yesno() {
                 else
                     printf '  [Y]es / [n]o (ESC to go back): ' >/dev/tty
                 fi
-                _key=$(_read_key)
+                _key=$(_read_key) || return 128
                 echo "" >/dev/tty
                 case "${_key}" in
                     [Yy]) _answer=0 ;;

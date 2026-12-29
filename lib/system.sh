@@ -289,7 +289,7 @@ _root_password_is_empty() {
 # and left the user without a home directory (29.12.2026, in the test machine).
 # Nobody has logged in yet, so files from /etc/skel can be written again.
 _finish_account() {
-    local user="$1" uid gid home
+    local user="$1" uid gid home mode
     IFS=: read -r _ _ uid gid _ home _ < <(awk -F: -v u="${user}" '$1 == u { print; exit }' "${PASSWD_FILE:-/etc/passwd}") || true
     [[ -n "${gid:-}" ]] || return 0
     if ! awk -F: -v g="${gid}" '$3 == g { found = 1 } END { exit !found }' "${GROUP_FILE:-/etc/group}"; then
@@ -297,9 +297,13 @@ _finish_account() {
     fi
     [[ "${home}" == /home/?* ]] || return 0
     home="${SYS_ROOT:-}${home}"
+    # Copying /etc/skel would also give the directory itself the mode of that one
+    mode=$(stat -c %a "${home}" 2>/dev/null) || \
+        mode=$(awk '$1 == "HOME_MODE" { print $2; exit }' "${SYS_ROOT:-}/etc/login.defs" 2>/dev/null) || mode=""
     try "Creating ${home}" mkdir -p "${home}"
     try "Filling ${home}" cp -a "${SYS_ROOT:-}/etc/skel/." "${home}/"
     try "Giving ${home} to ${user}" chown -R "${uid}:${gid}" "${home}"
+    try "Setting the mode of ${home}" chmod "${mode:-755}" "${home}"
 }
 
 # system_create_users — Create root password and user account

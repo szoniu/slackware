@@ -103,6 +103,10 @@ assert_eq "n: nie" "1 " "$(cat "${T}/z_n.rc" 2>/dev/null)"
 assert_contains "whiptail: odliczanie widać" "Installation will begin in" "$(cat "${T}/ctrlc.ekran" 2>/dev/null)"
 assert_false "…i Ctrl+C je przerywa" test -e "${T}/ctrlc.rc"
 
+out=$( DIALOG_CMD=gum; gum() { :; }; _gum_ask() { return "${_GUM_NO_ANSWER}"; }; _gum_drain_tty() { :; }; _read_key() { return 1; }; stty() { :; }
+       printf() { :; }; rc=0; dialog_yesno "Reboot" "Restart?" 2>/dev/null || rc=$?; echo "kod ${rc}" )
+assert_contains "terminala nie da się odczytać: to nie jest zgoda" "kod 128" "${out}"
+
 echo "=== Klawisze ==="
 _key esc '\e' dialog_yesno "Test" "Zapisać?" &
 _key no '\e[B\r' dialog_yesno "Test" "Zapisać?" &
