@@ -60,6 +60,8 @@ Zapis programu na partycji EFI i modułów w `/boot/grub` to dwa różne systemy
 
 `slackpkg` nie zadaje pytań o nowe wersje plików konfiguracyjnych; polecenie wypisuje je na końcu. Dwa z nich zawierają ustawienie, bez którego system przestaje działać jak trzeba (`GENERATOR=dracut`, `GRUB_ENABLE_CRYPTODISK=y`, [`luks.md`](luks.md)). Pilnuje ich `/etc/geninitrd.d/pre-install/10-slackware-installer.sh`: `geninitrd` woła go przed każdym initrd, także przy zwykłym `slackpkg upgrade-all`. Kto woli inny generator initrd, usuwa ten plik; polecenie to przyjmuje i zawartości cudzego initrd nie ocenia.
 
+Pełny zestaw ma jeszcze zmieniony `/etc/ntp.conf`. Po przyjęciu jego wersji `.new` system działa, ale zegar przestaje brać czas z sieci, bez żadnego komunikatu. Zostaw swój plik albo odkomentuj w nowym cztery linie `server N.pool.ntp.org` i zakomentuj obie linie z `127.127.1.0`.
+
 ## Plik wymiany
 
 Zmierzone: przy aktywnym pliku wymiany w `@` btrfs odmawia migawki (`Text file busy`), a z plikiem na osobnym subwolumenie ją robi. Plik wymiany leży więc na `@swap`, zamontowanym w `/swap`, i kreator oferuje go także razem z migawkami.

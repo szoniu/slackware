@@ -40,11 +40,12 @@ Instalator ich nie buduje. Decyzja Macieja z 29.12.2026, zmienia plan z 28.12.20
 
 ## Co słucha w sieci
 
-Zapory instalator nie zakłada, a `sshd` jest wyłączony. Z ustawień dystrybucji odpowiadają:
+Zapory instalator nie zakłada, a `sshd` jest wyłączony. Odpowiadają (`ntpd` włącza instalator, resztę dystrybucja):
 
 | Program | Port | Jak wyłączyć |
 |---|---|---|
 | Avahi (nazwa komputera w sieci lokalnej, drukarki) | 5353/udp | `chmod -x /etc/rc.d/rc.avahidaemon /etc/rc.d/rc.avahidnsconfd` |
+| `ntpd` (czas z `pool.ntp.org`, decyzja Macieja z 29.12.2026); innym komputerom podaje tylko czas, a pytań o stan i zmian nie przyjmuje | 123/udp | `chmod -x /etc/rc.d/rc.ntpd` |
 | KDE Connect (łączność z telefonem), od zalogowania do Plasmy | 1716 tcp i udp | Ustawienia systemowe, uruchamianie w tle; plik `/etc/xdg/autostart/org.kde.kdeconnect.daemon.desktop` |
 
 ## Znane ograniczenia
