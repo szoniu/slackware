@@ -196,6 +196,12 @@ _dysk "${OBRAZ}" 3; _start bash "resume=UUID=${T}/dysk resume_offset=5" >/dev/nu
 assert_true "zły numer strony: cudze bajty nietknięte" cmp -s "${T}/przed" "${T}/dysk"
 _dysk "${OBRAZ}" 3; _start bash "root=x" >/dev/null
 assert_true "bez resume= nic" cmp -s "${T}/przed" "${T}/dysk"
+# Plik na 13 GB od początku dysku; dziurawy, więc nie zajmuje miejsca
+truncate -s 13G "${T}/dysk"; printf "${OBRAZ}" | dd of="${T}/dysk" bs=1 seek=$(( 3000000 * 4096 + 4076 )) conv=notrunc 2>/dev/null
+_start bash "resume=UUID=${T}/dysk resume_offset=3000000" >/dev/null
+assert_eq "plik wymiany dalej niż 4 GiB na dysku" "SWAPSPACE2" "$(_podpis 3000000)"; rm "${T}/dysk"
+_dysk "${OBRAZ}" 3; out=$( dd() { case "$*" in *of=*) cat >/dev/null; return 1 ;; esac; command dd "$@"; }; export -f dd; _start bash "resume=UUID=${T}/dysk resume_offset=3" )
+assert_contains "dysk nie przyjmuje zapisu: mówi, co grozi przy następnym starcie" "run mkswap on the swap area before that" "${out}"
 out=$(_start bash "resume=UUID=${T}/nie-ma")
 assert_contains "urządzenia nie ma: mówi o tym" "is not there" "${out}"
 assert_contains "…a start idzie dalej" "dalej" "${out}"

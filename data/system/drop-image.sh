@@ -38,7 +38,7 @@ _drop_image() {
     dd if="$dev" bs=1 skip="$((at - 10))" count=10 2> /dev/null \
         | dd of="$dev" bs=1 seek="$at" conv=notrunc,fsync 2> /dev/null
     if [ "$(dd if="$dev" bs=1 skip="$at" count=9 2> /dev/null)" = "S1SUSPEND" ]; then
-        warn "Hibernation: it could NOT be dropped. Do not hibernate, and run mkswap on the swap area"
+        warn "Hibernation: it could NOT be dropped. The next start would bring it back over the changed disk: run mkswap on the swap area before that"
     fi
 }
 _drop_image
