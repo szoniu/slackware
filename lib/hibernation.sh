@@ -16,7 +16,7 @@ memory_mib() {
 hibernation_swap_mib() {
     local memory
     memory=$(memory_mib)
-    if [[ ! "${memory}" =~ ^[1-9][0-9]*$ ]]; then echo "${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}"; return 0; fi
+    if [[ ! "${memory}" =~ ^[1-9][0-9]*$ ]]; then echo "${SWAP_DEFAULT_SIZE_MIB}"; return 0; fi
     echo $(( (memory + 1023) / 1024 * 1024 ))
 }
 
@@ -28,24 +28,39 @@ hibernation_problem() {
         echo "requires a swap file or a swap partition, SWAP_TYPE is '${SWAP_TYPE:-zram}'"
         return 0
     fi
+    # None: an installation resumed after its swap area was made
+    if [[ -z "${SWAP_SIZE_MIB:-}" ]]; then return 0; fi
+    if [[ ! "${SWAP_SIZE_MIB}" =~ ^[1-9][0-9]{0,8}$ ]]; then echo "requires the size of the swap area as a number of MiB (got '${SWAP_SIZE_MIB}')"; return 0; fi
     memory=$(memory_mib)
-    if [[ "${memory}" =~ ^[1-9][0-9]*$ && "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]{0,8}$ && ${SWAP_SIZE_MIB} -lt ${memory} ]]; then
+    if [[ "${memory}" =~ ^[1-9][0-9]*$ && ${SWAP_SIZE_MIB} -lt ${memory} ]]; then
         echo "requires swap at least as large as the memory: SWAP_SIZE_MIB is ${SWAP_SIZE_MIB}, the memory ${memory} MiB"
     fi
 }
 
-# hibernation_configure — Phase swap, before the initrd and the GRUB menu are made
+# _hibernation_install — What every system gets, hibernation chosen or not
 #
-# The programs go to every system: whoever makes a swap file later sets it up with one
-# command. Never a reason to stop: without hibernation the computer still works.
+# The command, for whoever makes a swap file later. The hook, because a snapshot starts
+# with its own initrd: taken before hibernation was set up, it would still have to drop a
+# saved session. And the ban: with swap on the disk Plasma shows "Hibernate", and may
+# choose it by itself when the battery runs out.
+_hibernation_install() {
+    local root="${SYS_ROOT:-}"
+    install_system_file hibernation-setup /usr/local/sbin/hibernation-setup
+    install_system_file drop-image.sh /etc/dracut/hooks/pre-mount/11-drop-image.sh
+    mkdir -p "${root}/etc/dracut.conf.d"
+    printf '%s\n' "# Written by the Slackware installer: see /etc/dracut/hooks/pre-mount/11-drop-image.sh" \
+        'install_items+=" /etc/dracut/hooks/pre-mount/11-drop-image.sh dd "' > "${root}/etc/dracut.conf.d/zz-drop-image.conf"
+    _hibernation_tool off --no-build >/dev/null || record_problem "Hibernation could not be switched off - do not use it, the unsaved work would be lost"
+}
+
+# hibernation_configure — Phase swap, before the initrd and the GRUB menu are made.
+# Never a reason to stop: without hibernation the computer still works.
 hibernation_configure() {
     local out
-    install_system_file hibernation-setup /usr/local/sbin/hibernation-setup
-    # Lies there without effect until the settings of dracut name it
-    install_system_file drop-image.sh /etc/dracut/hooks/pre-mount/11-drop-image.sh
+    _hibernation_install
     [[ "${HIBERNATION:-no}" == "yes" ]] || return 0
 
-    # geninitrd.sh sets the same generator, but only in the next phase
+    # The next phase sets the same generator
     _set_initrd_generator
     if ! out=$(_hibernation_tool on --no-build); then
         record_problem "Hibernation could not be set up: ${out}"
@@ -57,12 +72,9 @@ hibernation_configure() {
 # hibernation_finish — Phase finalize: offered only if the finished system would wake up
 hibernation_finish() {
     local out swap_file
-    if [[ "${HIBERNATION:-no}" != "yes" ]]; then
-        # With swap on the disk Plasma shows "Hibernate", and may choose it by itself
-        # when the battery runs out
-        _hibernation_tool off --no-build >/dev/null || record_problem "Hibernation could not be switched off - do not use it, the unsaved work would be lost"
-        return 0
-    fi
+    # Again: the phase swap may have been done by an installer that did not know of it
+    if [[ "${HIBERNATION:-no}" != "yes" || ! -x "${SYS_ROOT:-}/usr/local/sbin/hibernation-setup" ]]; then _hibernation_install; fi
+    if [[ "${HIBERNATION:-no}" != "yes" ]]; then return 0; fi
     # After --resume nobody has turned the file on
     swap_file=$(swap_file_path)
     if [[ "${SWAP_TYPE:-}" == "file" && -f "${SYS_ROOT:-}${swap_file}" ]] && ! swap_is_active "${swap_file}"; then

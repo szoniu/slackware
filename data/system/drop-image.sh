@@ -20,9 +20,15 @@ _drop_image() {
     dev=$(getarg resume=) || return 0
     [ -n "$dev" ] || return 0
     dev=$(label_uuid_to_dev "$dev")
-    [ -b "$dev" ] || return 0
+    # With "noresume" nobody has waited for a partition other than the root
+    [ -b "$dev" ] || udevadm settle --timeout=10 > /dev/null 2>&1
+    if ! [ -b "$dev" ]; then
+        warn "Hibernation: $dev is not there, a saved session on it would stay"
+        return 0
+    fi
     offset=$(getarg resume_offset=) || offset=0
-    case "$offset" in '' | *[!0-9]*) offset=0 ;; esac
+    # A number that begins with 0 would be read as octal here, and as decimal by the kernel
+    case "$offset" in '' | 0* | *[!0-9]*) offset=0 ;; esac
     at=$((offset * 4096 + 4086))
 
     [ "$(dd if="$dev" bs=1 skip="$at" count=9 2> /dev/null)" = "S1SUSPEND" ] || return 0

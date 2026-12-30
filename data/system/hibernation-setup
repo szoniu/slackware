@@ -13,6 +13,9 @@ set -uo pipefail
 R="${HIBERNATION_ROOT:-}"        # only for tests
 GRUB_CONF="${R}/etc/default/grub.d/zz-hibernation.cfg"
 DRACUT_CONF="${R}/etc/dracut.conf.d/zz-hibernation.conf"
+# In the initrd of every system of the installer, hibernation or not: a snapshot starts
+# with its own initrd, and it may be older than the day hibernation was set up
+DROP_CONF="${R}/etc/dracut.conf.d/zz-drop-image.conf"
 # Local hooks of dracut (dracut.modules(7)). Not a module of our own: the directory of
 # the modules has moved between dracut 112 and 113, and ours would have been left behind
 DROP="/etc/dracut/hooks/pre-mount/11-drop-image.sh"
@@ -59,7 +62,8 @@ find_swap() {
     return 1
 }
 
-swap_mib()   { awk -v path="${SWAP#"${R}"}" 'NR > 1 && $1 == path { print int($3 / 1024); exit }' "${SWAPS}" 2>/dev/null; }
+# Plus the page with the header, which the kernel does not count: 5120 MiB are 5120 MiB
+swap_mib()   { awk -v path="${SWAP#"${R}"}" 'NR > 1 && $1 == path { print int(($3 + 4) / 1024); exit }' "${SWAPS}" 2>/dev/null; }
 memory_mib() { awk '$1 == "MemTotal:" { print int($2 / 1024); exit }' "${MEMINFO}" 2>/dev/null; }
 
 _device_of() { findmnt -nro SOURCE "$@" 2>/dev/null | tail -n 1 | sed 's/\[.*//'; }
@@ -159,17 +163,19 @@ menu_problem() {
 # The order is what protects the filesystem, and it belongs to dracut: read from the
 # initrd itself and not taken for granted, since each version of dracut may change it.
 initrd_problem() {
-    local image name list init hook parse drop library resume
+    local image name list init hook parse drop library resume dirs
     name=$(first_entry | awk '$1 == "initrd" { for (i = 2; i <= NF; i++) if ($i ~ /\/initrd-/) name = $i } END { sub(/.*\//, "", name); print name }')
     image="${R}/boot/${name}"
     if [[ -z "${name}" || ! -s "${image}" ]] || ! list=$(lsinitrd "${image}" 2>/dev/null); then echo "the initrd cannot be read"; return; fi
 
     parse=$(grep -oE '[^ ]*dracut/hooks/cmdline/[0-9]+-parse-resume\.sh' <<< "${list}" | head -n 1)
-    drop=$(grep -oE "[^ ]*${DROP#/}" <<< "${list}" | head -n 1)
+    drop=$(grep -oE "[^ ]*${DROP#/}\$" <<< "${list}" | head -n 1)
     if [[ -z "${parse}" ]] || ! grep -qE '[^ ]*lib/dracut/resume\.sh' <<< "${list}"; then echo "the initrd does not look for a saved session"; return; fi
-    # The file alone does nothing: the library of the initrd has to look into its directory
+    # The file alone does nothing: the library of the initrd has to look into its
+    # directory, and dd has to be there to write
     library=$(grep -oE '[^ ]*lib/dracut-lib\.sh' <<< "${list}" | head -n 1)
-    if [[ -z "${drop}" || -z "${library}" ]] || ! lsinitrd -f "${library}" "${image}" 2>/dev/null | grep -F '/etc/dracut/hooks/' >/dev/null; then
+    dirs=$(lsinitrd -f "${library:-none}" "${image}" 2>/dev/null | grep -oE 'for hook in "/[a-z/]*dracut/hooks/' | cut -d/ -f2 | paste -sd' ' -)
+    if [[ -z "${drop}" || " ${dirs} " != *" etc "* ]] || ! grep -qE ' (usr/)?bin/dd( |$)' <<< "${list}"; then
         echo "the initrd would keep a saved session that was not resumed"
         return
     fi
@@ -177,7 +183,8 @@ initrd_problem() {
     # parse-resume.sh moves the attempt to its place when there is a resume=
     resume=$(lsinitrd -f "${parse}" "${image}" 2>/dev/null | sed -n 's#^[^\#]*resume\.sh .*/hooks/pre-mount/\([0-9][0-9]*\)-resume\.sh.*#\1#p' | head -n 1)
     drop="${drop##*/}"
-    if [[ -z "${resume}" || ! $(( 10#${resume} )) -lt $(( 10#${drop%%-*} )) ]]; then
+    # Its own directory comes first in the library, the number would decide in one list
+    if [[ -z "${resume}" || ! $(( 10#${resume} )) -lt $(( 10#${drop%%-*} )) || "${dirs}" != "var etc"* ]]; then
         echo "the initrd does not resume before it drops the saved session"
         return
     fi
@@ -220,6 +227,7 @@ on() {
     grep -q '^GENERATOR=dracut' "${R}/etc/default/geninitrd" 2>/dev/null || \
         die "the initrd is not made by dracut (GENERATOR in /etc/default/geninitrd) - nothing was changed"
     swap_problem
+    if [[ -n "${PROBLEM}" && -e "${GRUB_CONF}" ]]; then refuse "${PROBLEM}"; die "${PROBLEM} - hibernation is off now"; fi
     [[ -z "${PROBLEM}" ]] || die "${PROBLEM} - nothing was changed"
 
     # Off until the check at the end has seen the result
@@ -227,8 +235,9 @@ on() {
     mkdir -p "${GRUB_CONF%/*}" "${DRACUT_CONF%/*}" "${HOOK%/*}" && \
     printf '%s\n' "# Written by hibernation-setup: where the memory is after hibernation" \
         "GRUB_CMDLINE_LINUX=\"\${GRUB_CMDLINE_LINUX:+\${GRUB_CMDLINE_LINUX} }${PLACE}\"" > "${GRUB_CONF}" && \
-    printf '%s\n' "# Written by hibernation-setup" 'add_dracutmodules+=" resume "' \
-        "install_items+=\" ${DROP} dd \"" > "${DRACUT_CONF}" && \
+    printf '%s\n' "# Written by hibernation-setup" 'add_dracutmodules+=" resume "' > "${DRACUT_CONF}" && \
+    printf '%s\n' "# Written by hibernation-setup: see ${DROP}. Stays when hibernation is off" \
+        "install_items+=\" ${DROP} dd \"" > "${DROP_CONF}" && \
     printf '%s\n' "#!/bin/sh" "# Written by hibernation-setup: would the new initrd still wake the computer up?" \
         "/usr/local/sbin/hibernation-setup check" "exit 0" > "${HOOK}" && chmod 755 "${HOOK}" || die "the settings cannot be written"
     say "Hibernation: ${SWAP#"${R}"}, ${PLACE}"

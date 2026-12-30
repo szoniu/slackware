@@ -92,7 +92,7 @@ _screen_swap_size() {
         problem=$(hibernation_problem)
         if [[ -z "${problem}" ]]; then return 0; fi
         dialog_msgbox "Too Small for Hibernation" \
-            "Hibernation ${problem}.\n\nEnter a larger size, or go back and choose no hibernation." || return 1
+            "Hibernation ${problem}.\n\nEnter another size, or go back and choose no hibernation." || return 1
         size=$(hibernation_swap_mib)
     done
 }

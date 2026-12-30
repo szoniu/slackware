@@ -58,6 +58,7 @@ _initrd() {
     printf 'if ! getarg noresume; then\n        wait_for_dev /dev/resume\n        mv /lib/dracut/resume.sh /var/lib/dracut/hooks/pre-mount/10-resume.sh\nfi\n' > "${h}/cmdline/10-parse-resume.sh"
     echo x > "${S}.initrd/lib/dracut/resume.sh"; echo x > "${h}/mount/99-mount-root.sh"
     cp "${DATA_DIR}/system/drop-image.sh" "${S}.initrd/etc/dracut/hooks/pre-mount/11-drop-image.sh"
+    mkdir -p "${S}.initrd/bin"; echo x > "${S}.initrd/bin/dd"
     printf 'list_hooks() {\n    for hook in "/var/lib/dracut/hooks/$dir/"$pattern; do\n    for hook in "/etc/dracut/hooks/$dir/"$pattern; do\n}\n' > "${S}.initrd/lib/dracut-lib.sh"
     printf '# pre-mount happens before list_hooks "mount"\nsource_hook cmdline\nsource_hook pre-mount\nwhile :; do\n    for f in $(list_hooks "mount"); do\n        . "$f"\n    done\ndone\nsource_hook pre-pivot\n' > "${S}.initrd/init"
 }
@@ -86,7 +87,7 @@ _system() {
 H() { WY=$(bash "${S}/usr/local/sbin/hibernation-setup" "$@" 2>&1) && KOD=0 || KOD=$?; }
 _odmowa() { grep -v '^#' "${S}/etc/elogind/sleep.conf.d/10-no-hibernation.conf" 2>/dev/null | paste -sd' ' -; }
 BLOKADA="[Sleep] AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no"
-_zmiany() { ( cd "${S}" && find etc/default/grub.d/zz* etc/dracut.conf.d etc/geninitrd.d -type f 2>/dev/null | sort | paste -sd' ' -; ) || true; }
+_zmiany() { ( cd "${S}" && find etc/default/grub.d/zz* etc/dracut.conf.d etc/geninitrd.d -type f ! -name zz-drop-image.conf 2>/dev/null | sort | paste -sd' ' -; ) || true; }
 
 echo "=== Skąd wznowienie bierze obraz ==="
 _system; H on
@@ -99,7 +100,7 @@ assert_eq "…a bez nich nie ma spacji na początku" "resume=UUID=${UUID_BTRFS} 
     "$( unset GRUB_CMDLINE_LINUX; . "${S}/etc/default/grub.d/zz-hibernation.cfg"; echo "${GRUB_CMDLINE_LINUX}" )"
 assert_eq "initrd dostaje moduł resume dracuta i nasz hak, a ustawienia innych plików zostają" \
     " crypt  resume | /etc/crypttab  /etc/dracut/hooks/pre-mount/11-drop-image.sh dd " \
-    "$( add_dracutmodules=" crypt " install_items=" /etc/crypttab "; . "${S}/etc/dracut.conf.d/zz-hibernation.conf"; echo "${add_dracutmodules}|${install_items}" )"
+    "$( add_dracutmodules=" crypt " install_items=" /etc/crypttab "; for f in "${S}"/etc/dracut.conf.d/*.conf; do . "${f}"; done; echo "${add_dracutmodules}|${install_items}" )"
 assert_eq "najpierw initrd, potem menu; każdy następny initrd sprawdza to samo" "geninitrd hak menu" "$(paste -sd' ' "${S}.log")"
 _system; FS=ext4 H on
 assert_contains "plik na ext4: początek pierwszego kawałka" "resume_offset=34816" "${WY}"
@@ -117,7 +118,7 @@ _system partycja; LSBLK_PADA=1 H on; _nie "nie wiadomo, czy system jest zaszyfro
 _system partycja; sed -i 's#^/dev/sda2 #/dev/dm-1 #' "${S}/proc/swaps"; sed -i 's#^UUID=[^ ]* none#/dev/dm-1 none#' "${S}/etc/fstab"; H on
 _nie "wymiana w osobnym kontenerze, którego initrd nie otwiera" "the next start does not open"
 _system; DYSK_PLIKU=/dev/sdb1 H on; _nie "plik na innym dysku niż system" "is not on the disk of the system"
-KIB=4194300 _system; H on; _nie "wymiana mniejsza od pamięci" "has 4095 MiB, the memory 4908 MiB"
+KIB=4194300 _system; H on; _nie "wymiana mniejsza od pamięci" "has 4096 MiB, the memory 4908 MiB"
 for o in "" 0 "ERROR: x" "12 34"; do _system; OFFSET="${o}" H on; _nie "numer strony '${o}'" "cannot be determined"; done
 _system; UUID_ROOTA="" H on; _nie "system plików bez UUID" "cannot be determined"
 _system; echo GENERATOR=mkinitrd > "${S}/etc/default/geninitrd"; H on; _nie "initrd nie z dracuta" "not made by dracut"
@@ -126,6 +127,11 @@ _system; ZLE_MENU=1 H on
 assert_eq "menu się nie zapisało: blokada zostaje" "1 ${BLOKADA}" "${KOD} $(_odmowa)"
 _system; H on --no-build
 assert_eq "instalator sam buduje initrd i menu, więc do końca blokada" "0  ${BLOKADA}" "${KOD} $(cat "${S}.log") $(_odmowa)"
+
+_system; H on; sed -i 's/5242876/1000000/' "${S}/proc/swaps"; H on
+assert_eq "była włączona, a nowa wymiana jest za mała: blokada od razu" "1 ${BLOKADA}" "${KOD} $(_odmowa)"
+KIB=5025788 _system; sed -i 's/5026036/5025792/' "${S}/proc/meminfo"; H on
+assert_eq "wymiana dokładnie jak pamięć: strona nagłówka jej nie odbiera" "0" "${KOD}"
 
 echo "=== Kontrola gotowego systemu ==="
 # _zepsuj <opis> <powód> <polecenie> — działająca hibernacja, coś się zmienia i idzie kontrola
@@ -146,6 +152,8 @@ _zepsuj "więcej pamięci niż przy instalacji" "at least as large" "echo 'MemTo
 _zepsuj "initrd bez modułu resume" "does not look for a saved session" "rm ${HAKI}/cmdline/10-parse-resume.sh"
 _zepsuj "initrd, który nie porzuca starego obrazu" "would keep a saved session" "rm ${I}/etc/dracut/hooks/pre-mount/11-drop-image.sh"
 _zepsuj "initrd, który nie zagląda do /etc/dracut/hooks" "would keep a saved session" "sed -i '/etc.dracut.hooks/d' ${I}/lib/dracut-lib.sh"
+_zepsuj "initrd bez dd, którym hak pisze" "would keep a saved session" "rm ${I}/bin/dd"
+_zepsuj "hak pod inną nazwą, której dracut nie uruchomi" "would keep a saved session" "mv ${I}/etc/dracut/hooks/pre-mount/11-drop-image.sh ${I}/etc/dracut/hooks/pre-mount/11-drop-image.sh.bak"
 _zepsuj "initrd nie do odczytania" "cannot be read" "rm -r ${I}"
 _system; H on; printf 'x' > "${S}/boot/initrd-7.img"; sed -i 's#initrd-generic#initrd-7#;s#/@/boot/intel-ucode.img ##' "${S}/${M}"; H check
 assert_eq "initrd pod nazwą z wersją" "0" "${KOD}"
@@ -159,6 +167,7 @@ _zepsuj "init bez haka pre-mount" "mounts the disk before" "sed -i '/^source_hoo
 _zepsuj "nieznany init" "mounts the disk before" "echo 'exec /cos-innego' > ${I}/init"
 _zepsuj "wznowienie dopiero po porzuceniu obrazu" "does not resume before" "sed -i 's#/10-resume.sh#/20-resume.sh#' ${HAKI}/cmdline/10-parse-resume.sh"
 _zepsuj "wznowienie przeniesione za montowanie" "does not resume before" "sed -i 's#hooks/pre-mount#hooks/pre-pivot#' ${HAKI}/cmdline/10-parse-resume.sh"
+_zepsuj "haki z /etc przed hakami dracuta: obraz znikałby przed wznowieniem" "does not resume before" "sed -i '/var.lib/d; s/^}/    for hook in \"\\/var\\/lib\\/dracut\\/hooks\\/\$dir\\/\"\$pattern; do\n}/' ${I}/lib/dracut-lib.sh"
 _zepsuj "wznowienie tylko w komentarzu" "does not resume before" "sed -i 's/mv /# mv /' ${HAKI}/cmdline/10-parse-resume.sh"
 
 echo "=== Obraz, z którego nie wstano, nie zostaje ==="
@@ -166,18 +175,18 @@ echo "=== Obraz, z którego nie wstano, nie zostaje ==="
 sed 's/\[ -b /[ -e /' "${DATA_DIR}/system/drop-image.sh" > "${T}/drop.sh"
 _dysk() { head -c 40960 /dev/urandom > "${T}/dysk"; printf "$1" | dd of="${T}/dysk" bs=1 seek=$(( ${2} * 4096 + 4076 )) conv=notrunc 2>/dev/null; cp "${T}/dysk" "${T}/przed"; }
 # _start <powłoka> <parametry jądra>
-_start() { "$1" -c 'getarg() { for a in '"$2"'; do case "$a" in "$1"*) echo "${a#"$1"}"; return 0 ;; esac; done; return 1; }
-    label_uuid_to_dev() { echo "${1#UUID=}"; }; warn() { echo "$*"; }; . "$1"; echo "dalej"' _ "${T}/drop.sh" 2>&1; }
+_start() { $1 -c 'getarg() { for a in '"$2"'; do case "$a" in "$1"*) echo "${a#"$1"}"; return 0 ;; esac; done; return 1; }
+    label_uuid_to_dev() { echo "${1#UUID=}"; }; warn() { echo "$*"; }; udevadm() { echo "udevadm $*"; if [ -n "$POZNO" ]; then mv "$POZNO" "${POZNO%.pozno}"; fi; }; . "$1"; echo "dalej"' _ "${T}/drop.sh" 2>&1; }
 _podpis() { dd if="${T}/dysk" bs=1 skip=$(( $1 * 4096 + 4086 )) count=10 2>/dev/null | tr -d '\0'; }
 _roznice() { cmp -l "${T}/przed" "${T}/dysk" | awk '{ print $1 - 1 }' | sort -n | sed -n '1p;$p' | paste -sd- -; }
 OBRAZ='SWAPSPACE2S1SUSPEND\0'
-for sh in bash $(command -v dash busybox | sed 's/.*busybox$/busybox/' || true); do
-    if [[ "${sh}" == busybox ]]; then continue; fi
+for sh in bash dash "busybox sh"; do
+    command -v "${sh%% *}" >/dev/null || continue
     _dysk "${OBRAZ}" 3; out=$(_start "${sh}" "resume=UUID=${T}/dysk resume_offset=3 noresume")
-    assert_eq "${sh##*/}: start z noresume (migawka): znak obrazu znika, wymiana zostaje wymianą" "SWAPSPACE2" "$(_podpis 3)"
-    assert_eq "${sh##*/}: …zmienione tylko one (pierwsza litera jest ta sama)" "16375-16383" "$(_roznice)"
-    assert_contains "${sh##*/}: …i mówi o tym" "is dropped now" "${out}"
-    assert_contains "${sh##*/}: …a start idzie dalej" "dalej" "${out}"
+    assert_eq "${sh}: start z noresume (migawka): znak obrazu znika, wymiana zostaje wymianą" "SWAPSPACE2" "$(_podpis 3)"
+    assert_eq "${sh}: …zmienione tylko one (pierwsza litera jest ta sama)" "16375-16383" "$(_roznice)"
+    assert_contains "${sh}: …i mówi o tym" "is dropped now" "${out}"
+    assert_contains "${sh}: …a start idzie dalej" "dalej" "${out}"
 done
 _dysk "${OBRAZ}" 0; _start bash "resume=UUID=${T}/dysk" >/dev/null
 assert_eq "partycja: pierwsza strona" "SWAPSPACE2" "$(_podpis 0)"
@@ -187,10 +196,19 @@ _dysk "${OBRAZ}" 3; _start bash "resume=UUID=${T}/dysk resume_offset=5" >/dev/nu
 assert_true "zły numer strony: cudze bajty nietknięte" cmp -s "${T}/przed" "${T}/dysk"
 _dysk "${OBRAZ}" 3; _start bash "root=x" >/dev/null
 assert_true "bez resume= nic" cmp -s "${T}/przed" "${T}/dysk"
-assert_contains "urządzenia nie ma: start idzie dalej" "dalej" "$(_start bash "resume=UUID=${T}/nie-ma")"
+out=$(_start bash "resume=UUID=${T}/nie-ma")
+assert_contains "urządzenia nie ma: mówi o tym" "is not there" "${out}"
+assert_contains "…a start idzie dalej" "dalej" "${out}"
+_dysk "${OBRAZ}" 3; mv "${T}/dysk" "${T}/dysk.pozno"; POZNO="${T}/dysk.pozno" _start bash "resume=UUID=${T}/dysk resume_offset=3 noresume" >/dev/null
+assert_eq "partycja wymiany pojawia się po chwili (noresume na nią nie czeka): hak czeka" "SWAPSPACE2" "$(_podpis 3)"
+for o in 0x3 abc -1 08 003 "3x"; do
+    _dysk "${OBRAZ}" 3; out=$(_start bash "resume=UUID=${T}/dysk resume_offset=${o}")
+    assert_eq "resume_offset=${o}: ani zapisu, ani przerwanego startu" "dalej" "$(cmp -s "${T}/przed" "${T}/dysk" && tail -1 <<< "${out}")"
+done
 
 echo "=== Wyłączenie ==="
 _system; H on; H off
+assert_true "hak w initrd zostaje, bo migawki dalej z niego startują" test -s "${S}/etc/dracut.conf.d/zz-drop-image.conf"
 assert_eq "znikają ustawienia, wraca blokada" "0  ${BLOKADA}" "${KOD} $(_zmiany) $(_odmowa)"
 assert_not_contains "…i menu bez resume" " resume=UUID=${UUID_BTRFS}" "$(cat "${S}/boot/grub/grub.cfg")"
 for a in "" "on teraz" "--no-build" "check --no-build" "rm"; do _system; H ${a}; assert_eq "'${a}': pomoc i nic więcej" "2 " "${KOD} $(_odmowa)$(_zmiany)"; done
@@ -210,12 +228,21 @@ assert_contains "…i śladem w podsumowaniu" "would keep a saved session" "$(cu
 _system zram; rc=0; ( hibernation_configure ) >/dev/null 2>&1 || rc=$?
 assert_eq "wymiana się nie włączyła: instalacja idzie dalej" "0" "${rc}"
 assert_contains "…ze śladem" "could not be set up: hibernation-setup: there is no swap" "$(cut -f2 "${SKIPPED_LOG}")"
+assert_eq "…i z blokadą, bo pulpit zaproponowałby ją przy pierwszej wymianie na dysku" "${BLOKADA}" "$(_odmowa)"
+( hibernation_finish ) >/dev/null 2>&1; assert_eq "…także po fazie końcowej" "${BLOKADA}" "$(_odmowa)"
 _system; hibernation_configure >/dev/null 2>&1; grub-mkconfig -o "${S}/boot/grub/grub.cfg"; cp "${S}/proc/swaps" "${S}/proc/pelne"; sed -i 1q "${S}/proc/swaps"
 export WLACZA=1; hibernation_finish >/dev/null 2>&1; unset WLACZA
 assert_eq "po --resume plik wymiany nie działa: faza go włącza" "" "$(cat "${SKIPPED_LOG}")$(_odmowa)"
-HIBERNATION=no; _system; hibernation_configure >/dev/null 2>&1; hibernation_finish >/dev/null 2>&1
+_system; rm "${S}/usr/local/sbin/hibernation-setup"; ( HIBERNATION=no hibernation_finish ) >/dev/null 2>&1
+assert_eq "wznowienie po starszej wersji instalatora, bez narzędzia: faza końcowa je wgrywa" "${BLOKADA}" "$(_odmowa)"
+_system; rm "${S}/usr/local/sbin/hibernation-setup"; ( HIBERNATION=yes hibernation_finish ) >/dev/null 2>&1
+assert_eq "…tak samo, gdy hibernacja była wybrana: blokada i uwaga" "${BLOKADA} The desktop does not offer hibernation. Hibernation is not set up (hibernation-setup on)" "$(_odmowa) $(cut -f2 "${SKIPPED_LOG}")"
+HIBERNATION=no; _system; rm -r "${S}/etc/dracut"; hibernation_configure >/dev/null 2>&1; hibernation_finish >/dev/null 2>&1
 assert_eq "bez zgody: blokada, bo Plasma proponuje ją sama" "${BLOKADA} " "$(_odmowa) $(_zmiany)"
+assert_eq "…i bez uwagi w podsumowaniu: nikt jej nie chciał" "" "$(cat "${SKIPPED_LOG}")"
 assert_true "…ale narzędzie jest, na później" test -x "${S}/usr/local/sbin/hibernation-setup"
+assert_eq "…a initrd każdego systemu ma hak: migawki sprzed włączenia hibernacji startują ze swoim" "/etc/dracut/hooks/pre-mount/11-drop-image.sh dd" \
+    "$( install_items=""; . "${S}/etc/dracut.conf.d/zz-drop-image.conf"; echo ${install_items} )"
 kolejnosc=$( MODE=x; run_step() { :; }; run_inner_phase() { echo "$1"; }; einfo() { :; }
              eval "$(sed -n '/^_do_chroot_phases()/,/^}/p' "${SCRIPT_DIR}/install.sh")"; _do_chroot_phases | paste -sd' ' - )
 assert_contains "wymiana jest przed initrd i GRUB-em, po fstab" "fstab swap initrd bootloader" "${kolejnosc}"
@@ -231,15 +258,16 @@ export PROC_MEMINFO="${T}/meminfo"
 _mib() { echo "MemTotal: $(( $1 * 1024 )) kB" > "${PROC_MEMINFO}"; ( unset SWAP_SIZE_MIB; hibernation_swap_mib ); }
 assert_eq "do pełnego GiB w górę: 5, 16, 32 GB pamięci" "5120 16384 32768" "$(_mib 4908) $(_mib 15703) $(_mib 32768)"
 echo x > "${PROC_MEMINFO}"; assert_eq "nieznana pamięć: jak dotąd" "4096" "$( unset SWAP_SIZE_MIB; hibernation_swap_mib )"
+assert_eq "…a rozmiar z presetu, który nie jest liczbą, nie przerywa kreatora" "4096" "$( SWAP_SIZE_MIB=16g; hibernation_swap_mib )"
 
 echo "=== Ekran wymiany ==="
 _mib 15703 >/dev/null
 # _ekran <wymiana> <odpowiedź: enter|tak|nie|esc> [wpisany rozmiar...] — wynik ekranu i to, co pokazał
 _ekran() { ( WYBOR="$1" ODP="$2"; shift 2; printf '%s\n' "$@" > "${T}/rozmiary"; : > "${T}/okna"
     dialog_radiolist() { echo "${WYBOR}"; }
-    dialog_yesno() { printf '%s\n' "$2" > "${T}/pytanie"; case "${ODP}" in esc) return 255 ;; tak) return 0 ;; nie) return 1 ;; esac; [[ "${3:-}" != defaultno ]]; }
+    dialog_yesno() { printf '%s\n' "$2" > "${T}/pytanie"; case "${ODP}" in esc) return 255 ;; esc128) return 128 ;; tak) return 0 ;; nie) return 1 ;; esac; [[ "${3:-}" != defaultno ]]; }
     dialog_inputbox() { local r; echo "okno ${3}" >> "${T}/okna"; r=$(head -1 "${T}/rozmiary"); sed -i 1d "${T}/rozmiary"; if [[ "${r}" == esc ]]; then return 1; fi; echo "${r:-$3}"; }
-    dialog_msgbox() { echo "uwaga" >> "${T}/okna"; }
+    dialog_msgbox() { echo "uwaga" >> "${T}/okna"; [[ -z "${ODMOWA:-}" ]]; }
     rc=0; screen_swap_config >/dev/null 2>&1 || rc=$?
     echo "${rc} ${SWAP_TYPE} ${SWAP_SIZE_MIB:-} ${HIBERNATION:-brak} | $(paste -sd, "${T}/okna")" ); }
 unset HIBERNATION SWAP_SIZE_MIB; LUKS_ENABLED=yes SWAP_TYPE=zram
@@ -248,6 +276,9 @@ assert_eq "z hibernacją: rozmiar według pamięci" "0 file 16384 yes | okno 163
 assert_contains "…a pytanie mówi, ile to miejsca" "16 GiB of the disk" "$(cat "${T}/pytanie")"
 assert_contains "…i że sesja jest zaszyfrowana" "inside the encrypted partition" "$(cat "${T}/pytanie")"
 assert_eq "za mały rozmiar: uwaga i jeszcze raz" "0 file 16384 yes | okno 16384,uwaga,okno 16384" "$(_ekran file tak 8000)"
+assert_eq "rozmiar, który nie jest liczbą: też" "0 file 16384 yes | okno 16384,uwaga,okno 16384" "$(_ekran file tak 16g)"
+assert_eq "Esc z gum to 128" "1 file  brak | " "$(_ekran file esc128)"
+assert_eq "Esc przy uwadze o rozmiarze cofa" "1" "$(ODMOWA=1 _ekran file tak 8000 | cut -d' ' -f1)"
 assert_eq "większy przechodzi" "0 file 20000 yes | okno 16384" "$(_ekran file tak 20000)"
 assert_eq "Esc przy pytaniu cofa, nie odpowiada" "1 file  brak | " "$(_ekran file esc)"
 assert_eq "Esc przy rozmiarze cofa" "1" "$(_ekran file tak esc | cut -d' ' -f1)"
