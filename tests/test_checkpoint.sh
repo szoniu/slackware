@@ -63,13 +63,42 @@ assert_false "katalog roboczy usunięty" test -e "${WORK}"
 checkpoint_migrate_to_target
 assert_true "drugie wywołanie niczego nie kasuje" checkpoint_reached disks
 
+echo "=== xfs: katalog od razu na swoim miejscu, bo --resume szuka go bez dziennika ==="
+fsfreeze() { echo "$1 ${2/#${MOUNTPOINT}/CEL} $([[ -f "${TARGET}/disks" ]] && echo po || echo przed)" >> "${T}/mroz"; [[ "$1" != -f || -z "${BEZ_MROZU:-}" ]]; }
+mountpoint() { [[ "${NIE_ZAMONTOWANY:-}" != 1 ]]; }
+for _fs in xfs ext4 btrfs; do
+    _reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
+    DRY_RUN=0 FILESYSTEM="${_fs}" checkpoint_migrate_to_target
+    assert_eq "${_fs}" "$([[ "${_fs}" != xfs ]] || echo "-f CEL po|-u CEL po")" "$(paste -sd'|' - < "${T}/mroz")"
+done
+_reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
+BEZ_MROZU=1 DRY_RUN=0 FILESYSTEM=xfs checkpoint_migrate_to_target
+assert_eq "czego nie zamrożono, tego nie odmraża" "-f CEL po" "$(paste -sd'|' - < "${T}/mroz")"
+# fsfreeze zamraża system plików, na którym leży katalog: w próbie na sucho dysk gospodarza
+for _co in DRY_RUN NIE_ZAMONTOWANY; do
+    _reset; : > "${T}/mroz"; checkpoint_set "disks" 2>/dev/null
+    ( DRY_RUN=0; export "${_co}=1"; FILESYSTEM=xfs checkpoint_migrate_to_target )
+    assert_eq "${_co}: niczego nie zamraża" "" "$(cat "${T}/mroz")"
+done
+unset -f fsfreeze mountpoint
+
 echo "=== Zacznij od nowa czyści oba miejsca ==="
 _reset
 mkdir -p "${TARGET}"; touch "${TARGET}/users"
 checkpoint_set "users" 2>/dev/null
+echo "stara uwaga" > "${SKIPPED_LOG}"
 checkpoint_clear 2>/dev/null
+assert_false "uwagi z porzuconej próby nie trafią do podsumowania nowej" test -e "${SKIPPED_LOG}"
 assert_eq "dysk wyczyszczony" "brak" "$(_has "${TARGET}" users)"
 assert_false "kopia robocza też" checkpoint_reached users
+
+echo "=== Uwagi z faz przed chrootem przeżywają odcięcie prądu ==="
+_reset; SKIPPED_LOG="${T}/uwagi"; echo "czas zgubione pliki" > "${SKIPPED_LOG}"
+checkpoint_set "preflight" 2>/dev/null
+assert_false "zanim jest dysk: zostają na live ISO" test -e "${MOUNTPOINT}/var/log/slackware-installer-skipped.log"
+CHECKPOINT_DIR="${TARGET}"; checkpoint_set "pkg_install" 2>/dev/null; checkpoint_set "chroot" 2>/dev/null
+assert_eq "z punktem kontrolnym są na dysku, raz" "czas zgubione pliki" "$(cat "${MOUNTPOINT}/var/log/slackware-installer-skipped.log")"
+assert_eq "…więc po wznowieniu trafią do podsumowania" "" "$(cat "${SKIPPED_LOG}")"
 
 echo "=== Dane trafiają na dysk przed punktem kontrolnym ==="
 # Punkt, który przeżył odcięcie zasilania bez swoich danych, każe pominąć fazę z pustymi plikami

@@ -9,7 +9,11 @@
 #   aktualizacja.sh przerwanie <dysk> Ctrl+C w trakcie: polecenie mówi, dokąd wrócić, i cofnięcie wraca
 #   aktualizacja.sh rozlaczenie <dysk> zerwane SSH w trakcie: aktualizacja dobiega końca
 #   aktualizacja.sh initrd <dysk>     zepsuty most: uszkodzony initrd nowego jądra, ratunek z menu
+#   aktualizacja.sh zwykla <dysk>     bez migawek, trzema poleceniami slackpkg z README; dysk po "instalacja.sh calosc"
+#                                     ze starszego drzewa (MIRROR_URL=https://10.0.2.2:8443/starsze-pelne)
 #   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa
+#   aktualizacja.sh bez_wpisu <dysk>  firmware bez wpisów startowych i takie, które je gubi: nowy GRUB trafia
+#                                     do EFI/BOOT, skąd ta maszyna naprawdę startuje
 # oraz osobne kroki: przygotuj, aktualizuj, zimny, z_migawki, cofnij, kontrola (opis przy funkcjach)
 #
 # "stary" robi też kopię dysku (<dysk>-wzor.qcow2); pozostałe próby zaczynają od niej.
@@ -84,7 +88,8 @@ z_migawki() {
 SPIS='cd / && find bin boot etc lib lib64 opt root sbin srv usr var -xdev \( -type f -exec md5sum {} + -o -type l -printf "%l  %p\n" \) | sort -k2'
 # Zmienia się samo przy każdym starcie albo ma się różnić: menu i moduły GRUB-a oraz
 # listy slackpkg, bo te są pobierane przed migawką
-ZMIENNE='boot/grub/(grub\.cfg|x86_64-efi/)|etc/(mtab|adjtime|resolv\.conf|random-seed|ld\.so\.cache|NetworkManager/)|var/(lib/(NetworkManager|dhcpcd|seedrng|slackpkg|slackpkg-snapshot|logrotate|elogind|sddm)|cache|tmp|spool)/|root/(\.|akt\.log|w-sesji\.sh)'
+# 99-proba: zgoda na sudo, którą kompozytory.sh zakłada na czas próby, więc jest w migawce
+ZMIENNE='etc/sudoers\.d/99-proba|boot/grub/(grub\.cfg|x86_64-efi/)|etc/(mtab|adjtime|resolv\.conf|random-seed|ld\.so\.cache|NetworkManager/)|var/(lib/(NetworkManager|dhcpcd|seedrng|slackpkg|slackpkg-snapshot|logrotate|elogind|sddm)|cache|tmp|spool)/|root/(\.|akt\.log|w-sesji\.sh)'
 
 # Pliki, które baza pakietów wymienia, a których nie ma na dysku
 BRAKI='cd / && sed -s "1,/^FILE LIST:/d" var/lib/pkgtools/packages/* | grep -vE "^(\./|install/)|\.new$|/$" | LC_ALL=C sort -u | while IFS= read -r f; do [ -e "$f" ] || [ -L "$f" ] || echo "$f"; done'
@@ -109,10 +114,10 @@ kontrola() {
     vm ssh "${SPIS}" > "${VM_DIR}/spis-po.txt"
     ok "pliki różne niż przed aktualizacją" "" "$(diff "${VM_DIR}/spis-przed.txt" "${VM_DIR}/spis-po.txt" | sed -n 's/^[<>] [^ ]*  //p' | sort -u | grep -vE "^(${ZMIENNE})" | paste -sd' ' -)"
     # Baza zgodna z dyskiem: brakuje tylko tego, czego brakowało przed aktualizacją (pliki,
-    # które skrypty pakietów same przenoszą)
+    # które skrypty pakietów same przenoszą). /dev jest w pamięci: vcs8 zależy od użytych konsol
     vm ssh "${BRAKI}" > "${VM_DIR}/braki-po.txt"
     [[ -s "${VM_DIR}/braki-przed.txt" ]] || die "brak pomiaru sprzed aktualizacji"
-    ok "pliki z bazy pakietów, których nie ma na dysku, a były" "" "$(comm -13 "${VM_DIR}/braki-przed.txt" "${VM_DIR}/braki-po.txt" | head -5 | paste -sd' ' -)"
+    ok "pliki z bazy pakietów, których nie ma na dysku, a były" "" "$(LC_ALL=C comm -13 "${VM_DIR}/braki-przed.txt" "${VM_DIR}/braki-po.txt" | grep -v '^dev/' | head -5 | paste -sd' ' -)"
     ok "jądro w bazie" "kernel-generic-$(cat "${VM_DIR}/jadro-przed.txt")-x86_64-1" "$(vm ssh 'ls /var/lib/pkgtools/packages | grep ^kernel-generic')"
 }
 
@@ -222,6 +227,25 @@ initrd() {
     cofnij; zimny "$1"; kontrola
 }
 
+zwykla() {
+    vm stan >/dev/null || zimny "$1"
+    przygotuj
+    local wy
+    for co in update install-new upgrade-all "upgrade-all"; do
+        echo "== slackpkg ${co} ($(date +%T))"
+        wy=$(vm ssh "slackpkg -batch=on -default_answer=y ${co} > /root/slackpkg-${co}.log 2>&1 < /dev/null; echo kod \$?; tail -3 /root/slackpkg-${co}.log" | tail -4)
+        echo "${wy}"
+        # 50: wymienił sam siebie i prosi o powtórzenie, jak w README
+        if [[ "${co}" == upgrade-all && "${wy}" != *"kod 50"* ]]; then break; fi
+    done
+    ok "nic nie zostało do zrobienia" "20" "$(vm ssh 'slackpkg -batch=on -default_answer=n upgrade-all > /dev/null 2>&1 < /dev/null; echo $?')"
+    vm ssh sync; zimny "$1"
+    [[ "$(vm ssh 'uname -r')" != "$(cat "${VM_DIR}/jadro-przed.txt")" ]] || die "jądro się nie zmieniło"
+    echo "jądro: $(cat "${VM_DIR}/jadro-przed.txt") -> $(vm ssh 'uname -r')"
+    inst sprawdz | grep -E 'ŹLE|WSZYSTKO|BŁĘDY'
+    echo "ZWYKŁA AKTUALIZACJA OK"
+}
+
 zapas() {
     od_nowa "$1"
     vm ssh 'cd /boot/efi/EFI && cmp Slackware/grubx64.efi BOOT/BOOTX64.EFI && head -c 100000 BOOT/BOOTX64.EFI > Slackware/grubx64.efi && mv /boot/grub/x86_64-efi /boot/grub/schowane && sync'
@@ -235,8 +259,27 @@ zapas() {
     ok "zapis o programie zgadza się z plikiem" "tak" "$(vm ssh '[ "$(cut -d" " -f1 /boot/grub/x86_64-efi/slackware-loader)" = "$(sha256sum < /boot/efi/EFI/Slackware/grubx64.efi | cut -d" " -f1)" ] && echo tak')"
 }
 
+bez_wpisu() {
+    od_nowa "$1"
+    local skad='efibootmgr -v | grep "^Boot$(efibootmgr | sed -n "s/^BootCurrent: //p")" | grep -ci "EFI.Slackware.grubx64"'
+    # Zapas różni się od programu jednym bajtem na końcu, jak po wymianie pakietu
+    local usun='for n in $(efibootmgr | sed -n "s/^Boot\([0-9A-F]*\)\* Slackware.*/\1/p"); do efibootmgr -q -b $n -B; done; printf x >> /boot/efi/EFI/BOOT/BOOTX64.EFI; sync'
+    local stan='cd /boot/efi/EFI; cmp -s Slackware/grubx64.efi BOOT/BOOTX64.EFI && echo -n nowy; cmp -s BOOT/BOOTX64.EFI BOOT/BOOTX64.EFI.old || echo -n ", poprzedni obok"; [ -s BOOT/BOOTX64.EFI.old ] || echo -n " BRAK"'
+    vm ssh "${usun}"; zimny "$1"
+    ok "bez wpisu maszyna startuje z EFI/BOOT" "0" "$(vm ssh "${skad}" || true)"
+    # Bez efivarfs: tak wygląda firmware, które nie przyjmuje zmian
+    vm ssh 'umount /sys/firmware/efi/efivars; /boot/grub/grub-install-slackware.sh > /root/hak.log 2>&1; echo "wymiana bez dostępu do wpisów: kod $?"; tail -3 /root/hak.log; mount -t efivarfs efivarfs /sys/firmware/efi/efivars; sync'
+    ok "firmware bez wpisów: nowy program jest tam, skąd startuje" "nowy, poprzedni obok" "$(vm ssh "${stan}")"
+    zimny "$1"
+    ok "…i maszyna z niego wstaje" "0" "$(vm ssh "${skad}" || true)"
+    vm ssh 'rm /boot/efi/EFI/BOOT/BOOTX64.EFI.old; printf x >> /boot/efi/EFI/BOOT/BOOTX64.EFI; /boot/grub/grub-install-slackware.sh > /root/hak.log 2>&1; echo "wymiana, gdy wpis znikł: kod $?"; sync'
+    ok "firmware, które wpis zgubiło: tak samo" "nowy, poprzedni obok" "$(vm ssh "${stan}")"
+    zimny "$1"
+    ok "…a wpis powstał na nowo i działa" "1" "$(vm ssh "${skad}")"
+}
+
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zapas) "${cmd}" "$@" ;;
-    *) sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas|bez_wpisu) "${cmd}" "$@" ;;
+    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

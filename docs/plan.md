@@ -171,6 +171,48 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | `wpa_passphrase` 2.11 z live ISO Voida (02.2025) czyta hasło tylko z terminala, nie z potoku | każde hasło do Wi-Fi odrzucone jako złe | `test_wifi` |
 | Działający na live ISO `wpa_supplicant -M` trzyma kartę, a w argumentach nie ma jej nazwy | nasz nie rusza (kod 255), połączenie nieudane mimo dobrego hasła | `test_wifi` |
 
+### Znalezione w etapie 7
+
+| Usterka | Skutek | Test | W void |
+|---|---|---|---|
+| Podgląd cudzych partycji przez `mount -o ro` odtwarza dziennik ext4, xfs i btrfs, czyli zapisuje | kreator i `--resume` zmieniają inne dyski w komputerze; pod zahibernowanym systemem niszczy to jego pliki | `test_hardware`, `test_resume`, `dwa-dyski.sh` | tak, ten sam kod |
+| Prąd odcięty zaraz po `useradd`: konto jest już na dysku, `/home/<konto>` (osobny subwolumen) jeszcze nie, a `--resume` uznaje konto za gotowe | instalacja kończy się sukcesem, użytkownik nie ma katalogu domowego (wyszło w maszynie, `fazy.sh`) | `test_system` | tak, ten sam kod |
+| `ntpd` ze źródłem `127.127.1.0` z pakietu po pięciu minutach bez sieci zużywa na nie jedyną dużą poprawkę | laptop po Windows, który łączy się z Wi-Fi po zalogowaniu: `ntpd` kończy pracę, zegar zostaje przesunięty o godzinę (#12) | `test_clock`, próba w maszynie | nie dotyczy |
+| `--install`, gdy pod `/mnt/slackware` wisi inny system | wybrany dysk sformatowany, a Slackware instaluje się na tym drugim, bez zgody | `test_progress` | tak samo zbudowane, niesprawdzone |
+| `lsblk` podaje w `MOUNTPOINT` jeden z kilku punktów montowania | dysk z działającym systemem na btrfs przechodzi jako cel | `test_hardware` | prawdopodobnie |
+| `tar` live ISO ustala właścicieli plików po nazwie, według własnego `/etc/passwd` | po instalacji z Fedory albo Debiana pliki `polkitd` i `messagebus` należą do nikogo; na Voidzie prawie nie widać | `test_pkg` | nie dotyczy (`xbps`) |
+| `--resume` wymaga sieci, choć wszystkie pakiety są na dysku, i nie ma jak ustawić Wi-Fi; profil sieci ginie razem z `/tmp` | laptop z samym Wi-Fi nie dokończy instalacji po odcięciu prądu | `test_hardware`, `test_install`, `test_progress` | niesprawdzone |
+| Pod systemd montowania są wspólne: kopia celu trafia do przestrzeni ok. 20 usług i zostaje tam po odmontowaniu | zaszyfrowany kontener otwarty po „udanej” instalacji (wyszło na live ISO Fedory) | `test_disk`, `instalacja.sh calosc` z Fedory | prawdopodobnie, na live ISO z systemd |
+| `tar` z poprawką CVE-2025-45582 nie pisze przez dowiązanie z `..`, a takie jest `/var/log/setup`; `installpkg` ukrywa błąd | z live ISO Fedory 45 cicho giną cztery pliki, w tym skrypt certyfikatów: HTTPS nie działa. Teraz każdy zgubiony plik trafia do podsumowania | `test_pkg` | nie dotyczy (`xbps`) |
+| Przy wymianie na dysku Plasma proponuje „Zahibernuj”, a jądro nie wie, skąd wstać | komputer zapisuje pamięć, wyłącza się i startuje od zera: niezapisana praca przepada. Wyłączone, kreator przestał ją obiecywać | `test_desktop`, `pulpit.sh hibernacja` | niesprawdzone |
+| Router z WPA2 i WPA3 naraz, a profil ma tylko wyliczony klucz | Wi-Fi się nie łączy (zgłoszone z prawdziwego T490s) | `test_wifi`, `wifi.sh … mieszana` | już poprawione |
+| xfs po `sync` trzyma nowy katalog tylko w dzienniku, do pół minuty, a `--resume` szuka instalacji bez odtwarzania dziennika | instalacja na xfs przerwana zaraz po partycjonowaniu jest niewidoczna; skutek uboczny `mount_untouched`, znaleziony przy przenoszeniu go do `void` | `test_checkpoint`, `fazy.sh` na xfs | poprawione razem z podglądem |
+| Skrypty pakietów robią `chown` po nazwie, a działają na live ISO | z Voida `/var/log/wtmp` należy do grupy 14, czyli `uucp` (znalezione przez `multiboot`) | `test_pkg`, porównanie właścicieli w `fazy.sh` | nie dotyczy |
+| dracut wpisuje do initrd opcje montowania z live ISO, a pod SELinuksem jest wśród nich `seclabel` | z live ISO Fedory system na ext4 nie wstaje (znalezione przez `multiboot`) | `test_configure`, instalacja ext4 z Fedory | prawdopodobnie, na live ISO z SELinuksem |
+| Firmware nie przyjmuje wpisu EFI | instalacja staje przed skopiowaniem GRUB-a do `EFI/BOOT`, skąd ruszyłby sam | `test_snapshots`, `test_bootloader` | nie dotyczy |
+| Hasła kont wpisywane na klawiaturze live ISO, a czytane na wybranej | przy innym układzie nie da się zalogować; kreator teraz o tym mówi | brak, to tekst | tak |
+| Esc przy migawkach i w pytaniu zapasowym znaczy „nie”, a ext4 po drodze zmienia odpowiedź domyślną | system bez migawek albo bez szyfrowania, choć nikt tego nie wybrał | `test_preset_wizard`, `test_gum` | częściowo |
+| `whiptail` wyłącza Ctrl+C w odliczaniu i ucina długie okna | nie działa ostatnie wyjście przed skasowaniem dysku | `test_gum` | tak |
+| Sieć Wi-Fi wpisana ręcznie nie jest oznaczana jako ukryta | nie łączy się ani live ISO, ani zainstalowany system | `test_wifi` | tak |
+| „Start fresh” zostawia wartości z wczytanego presetu | na przykład krótka lista pakietów, której żaden ekran nie pokazuje | `test_preset_wizard` | tak |
+| initrd budowany przez pakiet jądra w połowie aktualizacji | mieszanka starych programów i nowych bibliotek; teraz na końcu powstaje jeszcze raz | `test_snapshots` | nie dotyczy |
+| Własny wpis w menu albo drugi zaszyfrowany dysk przed systemowym | fałszywe „THE SYSTEM MAY NOT START” po dobrej aktualizacji | `test_snapshots` | nie dotyczy |
+| Partycja zamontowana przez `/dev/disk/by-*` i wymiana pod nazwą `dm-N` nierozpoznane przy zwalnianiu dysku (#11) | tablica partycji zapisana na zajętym dysku | `test_disk` | tak |
+| Nieudany odczyt subwolumenów brany za ich brak (#11) | instalacja idzie dalej w innym miejscu niż istniejące `@` | `test_disk` | tak |
+
+| `mount -o ro` nie wystarcza do podglądu: ext4 zapisuje licznik błędów w superbloku także wtedy | na cudzym dysku zostaje ślad; partycja jest teraz zablokowana do zapisu aż do odmontowania | `test_hardware`, `dwa-dyski.sh` | poprawione razem z podglądem |
+| `fsfreeze` bierze dowolny katalog, a przy próbie na sucho cel nie jest zamontowany | zamrożony zostałby system plików, na którym stoi live ISO (znalezione w przeglądzie, nie zdarzyło się) | `test_checkpoint` | poprawione |
+| Katalog domowy po przerwanym `useradd` dostawał prawa, zanim znany był właściciel | użytkownik bez dostępu do własnego katalogu | `test_system` | poprawione |
+| Nazwa z polską literą przechodziła przy angielskim języku live ISO | konto albo host z nazwą, której reszta systemu nie przyjmie | `test_validate` | poprawione |
+| Pytanie o Wi-Fi przy wznowieniu, choć brakowało tylko serwera nazw; bez karty Wi-Fi okno za oknem | wznowienie po kablu zatrzymane na zbędnym pytaniu | `test_install` | poprawione |
+| `useradd` i `chpasswd` piszą `/etc/shadow` obok, jako `shadow.cioXXXXXX`, i zmieniają nazwę; prąd odcięty pomiędzy | w gotowym systemie zostaje na zawsze kopia z hashami haseł (czyta ją root i grupa `shadow`); wyszło w ostatnim łańcuchu `fazy.sh` | `test_system`, `fazy.sh` | tak samo zbudowane, niesprawdzone |
+| `--resume` pomijał po cichu partycję, której nie dało się zamontować do podglądu | „nic nie znaleziono” i kreator od nowa, choć przerwana instalacja jest na dysku; teraz staje i podaje nazwę | `test_resume`, `test_install` | niesprawdzone |
+| Lista zgubionych plików szła przez `<(…)`, a uwagi z faz przed chrootem leżały tylko w `/tmp` live ISO | błąd listowania wyglądał jak „nic nie zginęło”, a po odciętym prądzie nikt się o brakach nie dowiadywał | `test_pkg`, `test_checkpoint` | uwagi: prawdopodobnie |
+| Nieudana przebudowa initrd po aktualizacji zostawiała stary plik, a kontrola go przyjmowała; po aktualizacji na dwa razy nie budował się wcale | system startuje z mieszanki starych programów i nowych bibliotek, a polecenie melduje sukces | `test_snapshots` | nie dotyczy |
+| Firmware bez trwałych wpisów startuje z `EFI/BOOT`, a wymiana GRUB-a tej kopii nie ruszała | komputer na zawsze zostaje na GRUB-ie z dnia instalacji, także po poprawkach bezpieczeństwa | `test_snapshots`, `aktualizacja.sh bez_wpisu` | nie dotyczy |
+| Kontrola menu po aktualizacji patrzyła tylko na ostatni plik z linii `initrd` | brakujący mikrokod zatrzymuje GRUB-a, a kontrola mówi „w porządku” | `test_snapshots` | nie dotyczy |
+| `blockdev` i `fsfreeze` nie były wśród wymaganych narzędzi live ISO | bez nich `--resume` niczego nie widzi, a xfs po odciętym prądzie ginie z oczu | `test_livetools` | niesprawdzone |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -294,13 +336,15 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 
 ## Handoff
 
-- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze.
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze. Etap 7 (#8) 29-30.12.2026: wszystkie próby i czego nie obejmują w [`przed-sprzetem.md`](przed-sprzetem.md).
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues).
-- **Wi-Fi:** hasło i zajęta karta na live ISO Voida poprawione w PR 9, prawdziwe połączenie niesprawdzone: maszyna nie ma karty, a jądro tego ISO nie ma `mac80211_hwsim`.
-- **Następna sesja zaczyna od:** etapu 7 (#8, całość przed sprzętem). Drugi live ISO, `--resume` w każdej fazie, przebieg z prawdziwego serwera.
-- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`), #12 (zegar sprzętowy i `ntpd`, z decyzją Macieja). #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
+- **Wi-Fi:** hasło i zajęta karta na live ISO Voida poprawione w PR 9; prawdziwe połączenie WPA2 i WPA2+WPA3 sprawdzone w etapie 7 na live ISO Fedory z wirtualnym nadajnikiem (`wifi.sh`). Z live ISO bez NetworkManagera i z prawdziwą kartą dalej nie.
+- **Następna sesja zaczyna od:** decyzji Macieja o bramce przed sprzętem (#8). Po zgodzie: wybór komputera, dane z listy w [`przed-sprzetem.md`](przed-sprzetem.md) i próba GRUB-a z pendrive'a, zanim cokolwiek ruszy jego dysk.
+- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`) zrobione w etapie 7, #12 (zegar) w PR 10, #13 (hibernacja) otwarte: dziś jest wyłączona, bo bez `resume=` gubi pracę. #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
 - **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
+  - Z etapu 7 (lista dla `void`: void#56; `multiboot` część już ma): `mount_untouched` i podgląd cudzych dysków bez zapisu, `_keep_mounts_here`, `_real_devices` (#11), wznowienie z siecią Wi-Fi z dysku (`WIFI_ON_TARGET`, `offer_network`), `pmf=1` i sieć ukryta, `release_other_target` przed partycjonowaniem, `_assert_root_is_mounted`, brak wpisu EFI jako uwaga, `stay_awake`, zapasowe pytania bez `gum`. Tylko Slackware: konta i opcje `tar` przy `installpkg`, `_pkg_lost_files`, `zz-cmdline.conf`.
+  - Próby z etapu 7 (`fazy.sh`, `dwa-dyski.sh`, `klopoty.sh`, `czlowiek.sh`, `wifi.sh`, `VM_LIVE=fedora`) zależą od instalatora tylko przez jego haki, nazwy faz i okien.
   - Z PR 9: `tui/wifi_config.sh`, `_wifi_psk`, `_wifi_passphrase_ok` i `_wifi_stop_supplicants`, do przeniesienia do każdego instalatora z tym ekranem.
   - Z etapu 5: nic w `lib/` poza usunięciem mango i niri. `slackpkg-snapshot` jest osobnym plikiem (`data/system/`); lista programów bez bibliotek to `foreign_packages`, `missing_libraries`, `dropped_names` i `report_broken`, zależą tylko od bazy `pkgtools` i list `slackpkg`. `tests/e2e/kompozytory.sh` i `udostepnianie.py` (udostępnianie ekranu przez portal) nadają się do każdego systemu z SDDM.
   - `install.sh`: `umask 022` na początku; kreator bez terminala staje z komunikatem, zamiast kręcić się w kółko. Oba dotyczą każdego instalatora rodziny.
@@ -310,7 +354,7 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
   - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
   - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).
   - Z etapu 3: `zz-luks.conf` dla dracuta, plik wymiany na `@swap`, odrzucanie układu btrfs z dwukropkiem na końcu, `grub-install` przez skrypt w systemie, `install_system_file`.
-- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; ext4 i xfs z pełnym zestawem; inne live ISO niż Void (etap 7).
+- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; xfs z pełnym zestawem (z krótką listą tak); live ISO inne niż Void i Fedora; `--resume` ze złym hasłem i dwa rzadsze warianty LUKS na obecnym kodzie (dowód z etapu 2).
 - **Znane ograniczenia:**
   - Monitor podłączony po pierwszym logowaniu dostaje obraz Breeze, nie kolor ([`pulpit.md`](pulpit.md)).
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.

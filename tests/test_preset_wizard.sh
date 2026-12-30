@@ -197,6 +197,34 @@ FILESYSTEM=btrfs
 screen_filesystem_select >/dev/null 2>&1
 assert_eq "ext4, powrót i btrfs: znów układ domyślny, nie pusty" "${BTRFS_DEFAULT_SUBVOLUMES}" "${BTRFS_SUBVOLUMES}"
 
+# _migawki <odpowiedź na pytanie o migawki> — Enter na liście zostawia to, co domyślne
+_migawki() { ( FILESYSTEM=btrfs LUKS_ENABLED=no; BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"; ODP="$1"
+               _screen_btrfs_layout() { :; }; _screen_luks_prompt() { :; }
+               dialog_yesno() { case "$1:${ODP}:${3:-}" in *Snapshots:esc:*) return 128 ;; *Snapshots:enter:defaultno) return 1 ;; esac; return 0; }
+               eval "${2:-}"; rc=0; screen_filesystem_select >/dev/null 2>&1 || rc=$?; echo "${rc} ${ENABLE_SNAPSHOTS:-brak}" ); }
+assert_eq "Esc przy migawkach cofa, a nie wyłącza" "1 yes" "$(ENABLE_SNAPSHOTS=yes _migawki esc)"
+assert_eq "ext4 po drodze to nie odpowiedź 'nie': Enter dalej daje migawki" "0 yes" \
+    "$(unset ENABLE_SNAPSHOTS; _migawki enter 'FILESYSTEM=ext4; screen_filesystem_select >/dev/null 2>&1; FILESYSTEM=btrfs; BTRFS_SUBVOLUMES="${BTRFS_DEFAULT_SUBVOLUMES}"')"
+assert_eq "…ale świadome 'nie' zostaje" "0 no" "$(ENABLE_SNAPSHOTS=no _migawki enter)"
+
+echo "=== Ostatnie pytanie przed skasowaniem dysku ==="
+_zgoda() { ( source "${TUI_DIR}/summary.sh"; ODP="$1" DIALOG_CMD=gum; validate_config() { :; }; missing_phase_functions() { :; }; disk_contents() { :; }
+             dialog_msgbox() { :; }; dialog_inputbox() { echo "${ODP}"; }; dialog_gauge() { cat >/dev/null; }; sleep() { :; }
+             rc=0; screen_summary >/dev/null 2>&1 || rc=$?; echo "${rc}" ); }
+assert_eq "YES: dalej" "${TUI_NEXT}" "$(_zgoda YES)"
+for odp in "" yes Y "YES " NO; do assert_eq "'${odp}' to nie zgoda" "${TUI_BACK}" "$(_zgoda "${odp}")"; done
+
+echo "=== Rozmyślenie się po wczytaniu presetu ==="
+printf "PACKAGE_SET='minimal'\nLUKS_VARIANT='luks1'\nFILESYSTEM='xfs'\n" > "${T}/obcy.conf"
+out=$( unset PACKAGE_SET LUKS_VARIANT; TARGET_DISK=/dev/sda GPU_VENDOR=intel
+       dialog_menu() { echo file; }; dialog_inputbox() { echo "${T}/obcy.conf"; }; dialog_yesno() { return 1; }
+       screen_preset_load >/dev/null 2>&1; echo "${PACKAGE_SET:-brak} ${LUKS_VARIANT:-brak}"
+       dialog_menu() { echo skip; }; screen_preset_load >/dev/null 2>&1
+       echo "${PACKAGE_SET:-brak} ${LUKS_VARIANT:-brak} ${TARGET_DISK} ${GPU_VENDOR}" )
+assert_eq "'od nowa' zapomina preset, a wykryty sprzęt zostaje" "minimal luks1|brak brak /dev/sda intel" "$(paste -sd'|' - <<< "${out}")"
+out=$( HOSTNAME=moja; dialog_menu() { echo skip; }; screen_preset_load >/dev/null 2>&1; echo "${HOSTNAME:-brak}" )
+assert_eq "bez presetu 'od nowa' nie kasuje tego, co już wpisane" "moja" "${out}"
+
 out=$( FILESYSTEM=btrfs LUKS_ENABLED=yes LUKS_ALLOW_DISCARDS=yes; luks_prompt_passphrase() { return 1; }
        rc=0; screen_filesystem_select >/dev/null 2>&1 || rc=$?; echo "${rc} ${LUKS_ENABLED} ${LUKS_ALLOW_DISCARDS}" )
 assert_eq "Esc przy haśle cofa, ale nie wyłącza szyfrowania na następny raz" "1 yes yes" "${out}"
@@ -267,6 +295,7 @@ _account() {
         _configure_sudo_wheel() { :; }
         _set_password_hash() { :; }
         ROOT_PASSWORD_HASH=x
+        export SYS_ROOT="${T}/puste"  # nigdy /etc maszyny, na której działa test
         USER_GROUPS="wheel"
         system_create_users >/dev/null 2>&1
         cat "${CALLS}"
@@ -281,7 +310,7 @@ USER_FULLNAME=""
 assert_eq "bez pełnego imienia: useradd bez -c" \
     "[useradd][-m][-G][wheel][-s][/bin/bash][jan]" "$(_account 0)"
 
-out=$( ( DRY_RUN=1 USERNAME=games ROOT_PASSWORD_HASH=x; id() { [[ "$1" == -u ]] && echo 12; return 0; }
+out=$( ( export SYS_ROOT="${T}/puste"; DRY_RUN=1 USERNAME=games ROOT_PASSWORD_HASH=x; id() { [[ "$1" == -u ]] && echo 12; return 0; }
          getent() { :; }; _set_password_hash() { :; }; system_create_users ) 2>&1 ) && rc=0 || rc=$?
 assert_eq "konto systemowe o tej nazwie: stop zamiast hasła na koncie bez powłoki" "1" "${rc}"
 assert_contains "…z powodem" "system account" "${out}"

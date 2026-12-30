@@ -189,6 +189,9 @@ assert_eq "okna administratora: pytają o hasło kogoś z wheel, nic więcej" \
     'polkit.addAdminRule(function(action, subject) { return ["unix-group:wheel"]; });' \
     "$(grep -v '^//' "${R}/etc/polkit-1/rules.d/49-wheel.rules" | tr -s ' ' | paste -sd' ' | tr -s ' ')"
 assert_eq "…a polkitd może to przeczytać" 'rw-r--r--' "$(file_mode "${R}/etc/polkit-1/rules.d/49-wheel.rules")"
+_system; desktop_install >/dev/null 2>&1
+assert_eq "hibernacji nie proponuje, bo system nie miałby z czego wstać" "[Sleep] AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no" \
+    "$(grep -v '^#' "${R}/etc/elogind/sleep.conf.d/10-no-hibernation.conf" | paste -sd' ' -)"
 _system; rm -r "${R}/etc/polkit-1"; _desktop_admin >/dev/null 2>&1
 assert_contains "bez polkit: ślad" "polkit" "$(cut -f2 "${SKIPPED_LOG}")"
 

@@ -427,6 +427,12 @@ _devices_on() {
     lsblk -nrpo NAME "$1" 2>/dev/null | awk '{ line[NR] = $1 } END { for (i = NR; i > 0; i--) print line[i] }'
 }
 
+# _real_devices — device names on stdin, each as the node behind it
+_real_devices() {
+    local name
+    while IFS= read -r name; do readlink -f -- "${name}" 2>/dev/null || printf '%s\n' "${name}"; done
+}
+
 # release_other_target — Let go of an interrupted installation on ANOTHER disk
 #
 # It can still be mounted from an earlier run in this live session. A new
@@ -477,21 +483,24 @@ cleanup_target_disk() {
 
     einfo "Cleaning up ${disk} (unmounting, deactivating swap)..."
 
+    # The same device has many names (/dev/disk/by-uuid/..., /dev/mapper/... and
+    # /dev/dm-0), and /proc shows the one it was mounted by
     local devices dev mnt
-    devices=$(_devices_on "${disk}")
+    devices=$(_devices_on "${disk}" | _real_devices)
 
     # Swap: partitions of this disk, and swap files on its filesystems
     local kind
     while read -r dev kind; do
         [[ -z "${dev}" ]] && continue
+        printf -v dev '%b' "${dev}"
         if [[ "${kind}" == "file" ]]; then
             local source
             source=$(findmnt -nro SOURCE -T "${dev}" 2>/dev/null) || source=""
             # An empty pattern matches an empty list: somebody else's swap file
             [[ -n "${source}" ]] || continue
-            grep -qxF -- "${source%%\[*}" <<< "${devices}" || continue
+            grep -qxF -- "$(_real_devices <<< "${source%%\[*}")" <<< "${devices}" || continue
         else
-            grep -qxF -- "${dev}" <<< "${devices}" || continue
+            grep -qxF -- "$(_real_devices <<< "${dev}")" <<< "${devices}" || continue
         fi
         if swapoff "${dev}" 2>/dev/null; then einfo "Deactivated swap: ${dev}"; fi
     done < <(awk 'NR > 1 {print $1, $2}' "${PROC_SWAPS:-/proc/swaps}" 2>/dev/null)
@@ -501,9 +510,11 @@ cleanup_target_disk() {
         [[ -z "${mnt}" ]] && continue
         printf -v mnt '%b' "${mnt}"    # a space in a mount point is written as \040
         if umount -l "${mnt}" 2>/dev/null; then einfo "Unmounted: ${mnt}"; fi
-    done < <(awk -v list="${devices}" '
-        BEGIN { n = split(list, d, "\n"); for (i = 1; i <= n; i++) on[d[i]] = 1 }
-        ($1 in on) { print $2 }' "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
+    done < <(while read -r dev mnt _; do
+                 [[ "${dev}" == /dev/* ]] || continue
+                 printf -v dev '%b' "${dev}"    # /dev/disk/by-label/MY\134x20DISK
+                 if grep -qxF -- "$(_real_devices <<< "${dev}")" <<< "${devices}"; then printf '%s\n' "${mnt}"; fi
+             done < "${PROC_MOUNTS:-/proc/mounts}" 2>/dev/null | sort -r)
 
     # Open LUKS containers, under whatever name
     while read -r dev kind; do
@@ -692,6 +703,16 @@ disk_execute_plan() {
 
 # --- Mount/unmount ---
 
+# _keep_mounts_here — What is mounted below the target stays out of other namespaces
+#
+# systemd shares all mounts, and every service with a namespace of its own (udev,
+# NetworkManager and some twenty more) gets a copy. The copies of /dev and /sys were
+# never taken down there, and the LUKS container stayed open after the installation
+# (29.12.2026, live medium of Fedora 45). Before anything is mounted below.
+_keep_mounts_here() {
+    mount --make-private "${MOUNTPOINT}" 2>/dev/null || ewarn "Other programs of the live medium can keep the disk busy"
+}
+
 # mount_filesystems — Mount root, ESP, and btrfs subvolumes
 mount_filesystems() {
     einfo "Mounting filesystems..."
@@ -726,14 +747,21 @@ mount_filesystems() {
             # Mount btrfs top level to create subvolumes
             try "Mounting btrfs root" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
 
+            # Failing to read them is not the same as having none: without its @
+            # an installation that exists would go on in the top level
+            local subvolumes
+            subvolumes=$(btrfs subvolume list "${MOUNTPOINT}" 2>>"${LOG_FILE}") || {
+                umount "${MOUNTPOINT}" 2>/dev/null || true
+                die "The btrfs subvolumes of ${ROOT_PARTITION} cannot be read. Nothing was changed."
+            }
+
             if [[ -n "${BTRFS_SUBVOLUMES:-}" ]]; then
                 local -a parts
                 IFS=':' read -ra parts <<< "${BTRFS_SUBVOLUMES}"
                 local idx
                 for (( idx = 0; idx < ${#parts[@]}; idx += 2 )); do
                     local subvol="${parts[$idx]}"
-                    if ! btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | \
-                         awk -v s="${subvol}" '$NF == s { found = 1 } END { exit !found }'; then
+                    if ! awk -v s="${subvol}" '$NF == s { found = 1 } END { exit !found }' <<< "${subvolumes}"; then
                         try "Creating btrfs subvolume ${subvol}" \
                             btrfs subvolume create "${MOUNTPOINT}/${subvol}"
                     fi
@@ -743,8 +771,7 @@ mount_filesystems() {
             # An explicitly empty layout means "create nothing", not "there is
             # no @": a resumed run may find one on the disk. Record it, so fstab
             # and GRUB describe the same root.
-            if [[ -z "${BTRFS_SUBVOLUMES:-}" ]] && \
-               btrfs subvolume list "${MOUNTPOINT}" 2>/dev/null | grep ' @$' >/dev/null; then
+            if [[ -z "${BTRFS_SUBVOLUMES:-}" ]] && grep ' @$' <<< "${subvolumes}" >/dev/null; then
                 BTRFS_SUBVOLUMES="@:/"
                 export BTRFS_SUBVOLUMES
                 einfo "Found an existing @ subvolume - using it as root"
@@ -759,6 +786,7 @@ mount_filesystems() {
             [[ -n "${BTRFS_SUBVOLUMES:-}" ]] && root_opts="subvol=@,${root_opts}"
             try "Mounting btrfs root (${root_opts})" \
                 mount -o "${root_opts}" "${ROOT_PARTITION}" "${MOUNTPOINT}"
+            _keep_mounts_here
         fi
 
         # Mount the non-@ subvolumes ALWAYS — including the --resume path where
@@ -787,6 +815,7 @@ mount_filesystems() {
         # Simple mount for ext4/xfs — no-op when already mounted (resume)
         if ! mountpoint -q "${MOUNTPOINT}" 2>/dev/null; then
             try "Mounting root filesystem" mount "${ROOT_PARTITION}" "${MOUNTPOINT}"
+            _keep_mounts_here
         fi
     fi
 
@@ -842,7 +871,10 @@ unmount_filesystems() {
         swapoff "${SWAP_PARTITION}" 2>/dev/null || true
     fi
 
+    # "umount -l" comes back at once, and the next thing may be the power button
+    sync
     _unmount_target
+    sync
 
     # Close the LUKS container last — it can only go once nothing is mounted
     # on top of it.

@@ -100,6 +100,26 @@ assert_eq "wymiana, potem montowania od najgłębszych, na końcu kontenery; inn
 assert_eq "aktywny LVM: stop przed zapisem" "stop" "$(_cleanup '/dev/mapper/vg-root lvm')"
 assert_contains "…z nazwą tego, co trzyma dysk" "/dev/mapper/vg-root (lvm)" "$(cat "${T}/err")"
 
+# Ta sama partycja pod inną nazwą: /proc pokazuje tę, pod którą ją zamontowano (#11)
+mkdir -p "${T}/dev/by-uuid"; touch "${T}/dev/sda1" "${T}/dev/dm-0" "${T}/dev/sdb1"
+ln -s ../sda1 "${T}/dev/by-uuid/AAAA"; ln -s dm-0 "${T}/dev/cryptroot"; ln -s ../sdb1 "${T}/dev/by-uuid/BBBB"
+out=$( DRY_RUN=0 TARGET_DISK="${T}/dev/sda" PROC_MOUNTS="${T}/mounts-uuid" PROC_SWAPS="${T}/swaps-dm"
+       printf '%s\n' "${T}/dev/by-uuid/AAAA /mnt/uuid ext4 rw 0 0" "${T}/dev/by-uuid/BBBB /mnt/inny ext4 rw 0 0" "tmpfs /tmp tmpfs rw 0 0" > "${PROC_MOUNTS}"
+       printf 'Filename\n%s partition 1 0 -2\n' "${T}/dev/dm-0" > "${PROC_SWAPS}"
+       eval "$(declare -f cleanup_target_disk | sed "s#/dev/\\*#${T}/dev/*#")"
+       lsblk() { case "$*" in *TYPE*) echo "${T}/dev/sda disk" ;; *) printf '%s\n' "${T}/dev/sda" "${T}/dev/sda1" "${T}/dev/cryptroot" ;; esac; }
+       umount() { echo "umount:${*: -1}"; }; swapoff() { echo "swapoff:${1##*/}"; }
+       cleanup_target_disk 2>/dev/null | grep -E '^(umount|swapoff)' | paste -sd' ' - )
+assert_eq "zamontowane przez by-uuid i wymiana pod nazwą dm: zwolnione, cudzy dysk nie" "swapoff:dm-0 umount:/mnt/uuid" "${out}"
+# udev pisze spację w etykiecie jako \x20, a /proc każdy ukośnik jako \134
+mkdir -p "${T}/dev/by-label"; ln -s ../sda1 "${T}/dev/by-label/MOJ\\x20DYSK"
+out=$( DRY_RUN=0 TARGET_DISK="${T}/dev/sda" PROC_MOUNTS="${T}/mounts-label" PROC_SWAPS="${T}/brak"
+       printf '%s\n' "${T}/dev/by-label/MOJ\\134x20DYSK /mnt/etykieta ext4 rw 0 0" > "${PROC_MOUNTS}"
+       eval "$(declare -f cleanup_target_disk | sed "s#/dev/\\*#${T}/dev/*#")"
+       lsblk() { case "$*" in *TYPE*) echo "${T}/dev/sda disk" ;; *) printf '%s\n' "${T}/dev/sda" "${T}/dev/sda1" ;; esac; }
+       umount() { echo "umount:${*: -1}"; }; cleanup_target_disk 2>/dev/null | grep '^umount' )
+assert_eq "partycja zamontowana po etykiecie ze spacją" "umount:/mnt/etykieta" "${out}"
+
 echo "=== Jądro musi znać nową tablicę ==="
 # _sees <początek i rozmiar sda2 w sysfs> <rozmiar sektora>
 _sees() {
@@ -154,15 +174,15 @@ _btrfs_mounts() {
 }
 BTRFS_SUBVOLUMES="@:/:@home:/home"
 assert_eq "układ @/@home: utworzony i zamontowany" \
-    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
+    "mount /dev/fake2 T|create @|create @home|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T|mount -o subvol=@home,compress=zstd,noatime /dev/fake2 T/home
 układ=[@:/:@home:/home]" "$(_btrfs_mounts 0)"
 assert_contains "nieustawiony układ: domyślny" "układ=[${BTRFS_DEFAULT_SUBVOLUMES}]" "$(unset BTRFS_SUBVOLUMES; _btrfs_mounts 0)"
 BTRFS_SUBVOLUMES=""
 assert_eq "pusty układ: root bez subvol=, nic nie powstaje" \
-    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[]" "$(_btrfs_mounts 0)"
 assert_eq "pusty układ, ale @ już jest: montowane @ i zapisane w układzie" \
-    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T
+    "mount /dev/fake2 T|umount|mount -o subvol=@,compress=zstd,noatime /dev/fake2 T|mount --make-private T
 układ=[@:/]" "$(_btrfs_mounts 1)"
 
 # Drugi przebieg w tej samej sesji: root zamontowany, plik kreatora mówi "pusto".
@@ -188,6 +208,22 @@ assert_contains "kropka w nazwie subwolumenu to kropka, nie dowolny znak" "creat
         btrfs() { case "$2" in list) echo "ID 256 gen 9 top level 5 path @"; echo "ID 257 gen 9 top level 5 path @axb" ;; create) echo "create ${3##*/}" ;; esac; }
         mount_filesystems 2>/dev/null )"
 
+# Nieudany odczyt to nie to samo co brak subwolumenów (#11)
+_bez_listy() {
+    ( BTRFS_SUBVOLUMES="$1" DRY_RUN=0 FILESYSTEM=btrfs ROOT_PARTITION=/dev/f2 ESP_PARTITION=/dev/f1 SWAP_TYPE=zram MOUNTPOINT="${T}/bez-listy"
+      mountpoint() { return 1; }; mount() { echo "mount $*"; }; umount() { echo umount; }; try() { shift; "$@"; }
+      btrfs() { case "$2" in list) return 1 ;; create) echo UTWORZONY ;; esac; }
+      mount_filesystems 2>/dev/null | grep -vF 'INFO' ) || true
+}
+for uklad in "" "@:/"; do
+    assert_eq "subwolumenów nie da się odczytać (układ '${uklad}'): stop, odmontowane, nic nie powstaje" "mount /dev/f2 ${T}/bez-listy umount" "$(_bez_listy "${uklad}" | paste -sd' ' -)"
+done
+
+out=$( DRY_RUN=0 FILESYSTEM=ext4 ROOT_PARTITION=/dev/f2 ESP_PARTITION=/dev/f1 SWAP_TYPE=zram MOUNTPOINT="${T}/ext"
+       mountpoint() { return 1; }; mount() { echo "mount ${*//${T}\/ext/T}"; }; try() { shift; "$@"; }
+       mount_filesystems 2>/dev/null | grep -v INFO | paste -sd'|' - )
+assert_eq "ext4: cel prywatny, zanim cokolwiek trafi pod niego" "mount /dev/f2 T|mount --make-private T|mount /dev/f1 T/boot/efi" "${out}"
+
 echo "=== Odmontowanie na koniec wyłącza plik wymiany ==="
 out=$( DRY_RUN=0 SWAP_TYPE=file LUKS_ENABLED=yes PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"
        printf 'Filename\n%s\n' "${T}/cel/var/swapfile file 1 0 -2" > "${PROC_SWAPS}"
@@ -199,6 +235,10 @@ out=$( DRY_RUN=0 SWAP_TYPE=file PROC_SWAPS="${T}/swaps2" MOUNTPOINT="${T}/cel"
        swapoff() { echo "swapoff ${1#"${T}/cel"}"; }; umount() { :; }
        unmount_filesystems 2>/dev/null )
 assert_eq "także z własnego subwolumenu" "swapoff /swap/swapfile" "${out}"
+
+out=$( DRY_RUN=0 SWAP_TYPE=zram LUKS_ENABLED=yes; sync() { echo sync; }; _unmount_target() { echo odmontowanie; }; luks_close() { echo zamkniecie; }
+       unmount_filesystems 2>/dev/null | grep -v INFO | paste -sd' ' - )
+assert_eq "wszystko na dysku, zanim ktoś wciśnie wyłącznik" "sync odmontowanie sync zamkniecie" "${out}"
 
 echo "=== Plik wymiany dostaje własny subwolumen ==="
 _uklad() { ( export DRY_RUN=1 TARGET_DISK=/dev/sdz FILESYSTEM="$1" SWAP_TYPE="$2"; if [[ "$3" == brak ]]; then unset BTRFS_SUBVOLUMES; else BTRFS_SUBVOLUMES="$3"; fi

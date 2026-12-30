@@ -202,18 +202,29 @@ prune() {
 
 # --- The GRUB menu ---
 
-# first_entry <grub.cfg> - kernel and initrd of the entry that starts by itself
+# first_entry <grub.cfg> - kernel and initrd of the first entry of this system. One the
+# owner has put before it (another system, a kernel of their own) is not ours to judge.
 first_entry() {
-    awk '/^[[:space:]]*(menuentry|submenu) / { if (seen++) exit }
-         seen && ($1 == "linux" || $1 == "initrd") { print $1, $NF == "" ? "" : ($1 == "initrd" ? $NF : $2) }' "$1" 2>/dev/null
+    awk -v skip="$(grep -c '^### BEGIN /etc/grub.d/10_linux ###' "$1" 2>/dev/null)" '
+         /^### BEGIN \/etc\/grub.d\/10_linux ###/ { skip = 0 }
+         skip > 0 { next }
+         /^[[:space:]]*(menuentry|submenu) / { if (seen++) exit }
+         seen && $1 == "linux" { print $1, $2 }
+         seen && $1 == "initrd" { for (i = 2; i <= NF; i++) print $1, $i }' "$1" 2>/dev/null
 }
 
 # menu_starts <grub.cfg> <directory with the system> - would the first entry start?
+# With the microcode there are several files on the initrd line, and GRUB stops at the
+# first one it cannot find.
 menu_starts() {
-    local kernel initrd
+    local kernel file initrd=""
     kernel=$(first_entry "$1" | sed -n 's#^linux /@/#/#p')
-    initrd=$(first_entry "$1" | sed -n 's#^initrd /@/#/#p')
-    [[ -n "${kernel}" && -s "$2${kernel}" && -n "${initrd}" && -s "$2${initrd}" ]]
+    [[ -n "${kernel}" && -s "$2${kernel}" ]] || return 1
+    while read -r file; do
+        [[ "${file}" == /@/* && -s "$2${file#/@}" ]] || return 1
+        initrd="${file}"
+    done < <(first_entry "$1" | sed -n 's#^initrd ##p')
+    [[ -n "${initrd}" ]]
 }
 
 _put_menu() { sync -f "$1.next" && mv -f "$1.next" "$1" && sync -f "$1"; }
@@ -233,7 +244,7 @@ half_upgraded() { command ls -1 "${PACKAGES}" 2>/dev/null | sed -n 's/-upgraded-
 
 # initrd_problem - what is wrong with the initrd of the present kernel, or nothing
 initrd_problem() {
-    local version image list key item
+    local version image list key item device
     version=$(kernel_of "${R}")
     if [[ -z "${version}" || ! -s "${R}/boot/vmlinuz-${version}" ]]; then echo "there is no kernel in /boot"; return; fi
     if [[ ! -d "${R}/lib/modules/${version}" ]]; then echo "there are no modules for Linux ${version}"; return; fi
@@ -246,8 +257,10 @@ initrd_problem() {
         echo "${image} is incomplete"
         return
     fi
-    if [[ "$(_device)" != /dev/mapper/* || ! -s "${R}/etc/crypttab" ]]; then return; fi
-    key=$(awk '$3 ~ /^\// { print $3; exit }' "${R}/etc/crypttab")
+    device=$(_device)
+    if [[ "${device}" != /dev/mapper/* || ! -s "${R}/etc/crypttab" ]]; then return; fi
+    # Of the disk with the system. The owner may have others, with keys of their own
+    key=$(awk -v name="${device##*/}" '$1 == name && $3 ~ /^\// { print $3; exit }' "${R}/etc/crypttab")
     for item in sbin/cryptroot-ask sbin/cryptsetup etc/crypttab ${key:+"${key#/}"}; do
         if ! grep -qE " (usr/)?${item}( |\$)" <<< "${list}"; then
             echo "${image} has no ${item} for the encrypted disk"
@@ -293,7 +306,7 @@ keep_settings() { if [[ -x "${SETTINGS}" ]]; then "${SETTINGS}"; fi; }
 
 # make_startable <packages before> - check, repair once, check again. Fills PROBLEMS.
 make_startable() {
-    local problem
+    local problem image before after
     PROBLEMS=()
     keep_settings || PROBLEMS+=("the settings of geninitrd and GRUB cannot be restored")
     problem=$(half_upgraded)
@@ -302,10 +315,27 @@ make_startable() {
     if [[ -n "${problem}" ]]; then PROBLEMS+=("new packages are not complete on the disk ($(free_mib) MiB free), for example: ${problem}"); fi
 
     problem=$(initrd_problem)
+    # The package of the kernel has built one, but in the middle of the upgrade: with
+    # programs from before it and libraries from after it, or the other way round. The
+    # same after an upgrade that took several runs, in whichever the kernel came.
+    if [[ -z "${problem}" ]] && grep -q '^GENERATOR=dracut' "${R}/etc/default/geninitrd" 2>/dev/null; then
+        if [[ -n "${MARKED:-}" ]] || LC_ALL=C comm -13 <(printf '%s\n' "$1") <(package_list) | grep '^kernel-generic-' >/dev/null; then
+            problem="the present initrd is from the middle of the upgrade"
+        fi
+    fi
     if [[ -n "${problem}" ]]; then
         say "${problem} - building the initrd again"
+        image="${R}/boot/initrd-$(kernel_of "${R}").img"
+        before=$(stat -c '%i %z' "${image}" 2>/dev/null) || before=""
+        # The status of geninitrd proves nothing. After a failure the old image is
+        # still there, and nothing would be wrong with it.
         geninitrd >> "${LOG}" 2>&1 9>&-
+        # Now: initrd_problem sets the mode, and with it the time of the last change
+        after=$(stat -c '%i %z' "${image}" 2>/dev/null) || after=""
         problem=$(initrd_problem)
+        if [[ -z "${problem}" && "${after}" == "${before}" ]]; then
+            problem="${image} could not be built again, it is still the one from the middle of the upgrade"
+        fi
         if [[ -n "${problem}" ]]; then PROBLEMS+=("${problem}"); fi
     fi
     if ! grub_is_current; then

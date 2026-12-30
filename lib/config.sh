@@ -249,6 +249,13 @@ _validate_phase_pending() {
     return 0
 }
 
+# _matches_ascii <text> <pattern> — With [a-z] meaning those 26 letters
+# In en_US.UTF-8 bash counts "ł" among them, and useradd does not.
+_matches_ascii() {
+    local LC_ALL=C
+    [[ "$1" =~ $2 ]]
+}
+
 # $1 — validation mode:
 #   full   (default) every field the wizard collects must be present. Used by
 #          the summary screen and by --install, where the config file is
@@ -353,13 +360,13 @@ validate_config() {
     # --- Format validation ---
     # Hostname: RFC 1123
     if [[ -n "${HOSTNAME:-}" ]] && \
-       [[ ! "${HOSTNAME}" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; then
+       ! _matches_ascii "${HOSTNAME}" '^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$'; then
         errors+=("HOSTNAME='${HOSTNAME}' - invalid (RFC 1123: alphanumeric + hyphens, 1-63 chars)")
     fi
 
     # The same rule useradd applies; the name also becomes a path under /home.
     if [[ -n "${USERNAME:-}" ]] && \
-       [[ ! "${USERNAME}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
+       ! _matches_ascii "${USERNAME}" '^[a-z_][a-z0-9_-]{0,31}$'; then
         errors+=("USERNAME='${USERNAME}' - only lowercase letters, digits, underscore and hyphen")
     elif [[ -n "${USERNAME:-}" && "${SYSTEM_ACCOUNTS}" == *" ${USERNAME} "* ]]; then
         errors+=("USERNAME='${USERNAME}' - Slackware uses this name for a system account")

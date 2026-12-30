@@ -30,7 +30,7 @@ _go() {
         : > "${T}/slad"
         _slad() { echo "$1" >> "${T}/slad"; }
         validate_config_gate() { :; }
-        disk_execute_plan() { _slad FORMAT; }
+        disk_execute_plan() { _slad FORMAT; ROOT_PARTITION="${ROOT_PARTITION:-${REAL_DEV}}"; }
         mount_filesystems() { _slad montuj; }
         findmnt() { echo "${ZAMONTOWANE:-${ROOT_PARTITION}}[/@]"; }
         mountpoint() { [[ "${mounts}" == "1" ]] && grep -q montuj "${T}/slad"; }
@@ -50,6 +50,20 @@ PKG="pkg_index pkg_download pkg_verify pkg_install"
 
 echo "=== Nowa instalacja ==="
 assert_eq "partycjonuje raz, potem reszta faz" "FORMAT montuj ${PKG} chroot" "$(_go full "" "" "" 1 tak)"
+
+# --install omija kreator, który zwalnia cel. Z obcym systemem pod MOUNTPOINT wybrany dysk
+# był formatowany, a pakiety szły na ten drugi (przegląd etapu 7).
+_faza_dyskow() {   # <co widać pod celem po montowaniu>
+    ( DRY_RUN=0 _KEEP_DISK=0 ROOT_PARTITION="${REAL_DEV}" LUKS_ENABLED=no; Z="${T}/kolejnosc"; : > "${Z}"
+      for f in release_other_target disk_execute_plan mount_filesystems luks_ensure_keyfile checkpoint_migrate_to_target _save_config_to_target checkpoint_set; do eval "${f}() { echo ${f} >> '${Z}'; }"; done
+      eval "findmnt() { echo '$1'; }"
+      _execute_phase disks opis ) >/dev/null 2>"${T}/err" || echo STOP >> "${T}/kolejnosc"
+    paste -sd' ' "${T}/kolejnosc"
+}
+assert_eq "najpierw zwalnia cel, potem partycjonuje" \
+    "release_other_target disk_execute_plan mount_filesystems luks_ensure_keyfile checkpoint_migrate_to_target _save_config_to_target checkpoint_set" "$(_faza_dyskow "${REAL_DEV}[/@]")"
+assert_eq "pod celem dalej coś obcego: stop, zanim cokolwiek tam trafi" "release_other_target disk_execute_plan mount_filesystems STOP" "$(_faza_dyskow /dev/obcy2)"
+assert_contains "…z nazwą" "/dev/obcy2" "$(cat "${T}/err")"
 
 echo "=== --resume nigdy nie partycjonuje ==="
 # Pierwsze "montuj" jest przed sprawdzaniem punktów, drugie w fazie disks.
@@ -120,6 +134,17 @@ assert_eq "drugie --install zna partycje" "1" "$(grep -c "^ROOT_PARTITION='/dev/
 assert_eq "przy --config z inną nazwą kopia na dysku leży tam, gdzie szuka jej --resume" "1" \
     "$(grep -c "^HOSTNAME='proba'" "${MOUNTPOINT}${CONFIG_ON_TARGET}" || true)"
 
+echo "=== Sieć Wi-Fi przeżywa odcięcie prądu ==="
+export WIFI_PROFILE_STAGE="${T}/wifi.nmconnection"; echo "psk=tajne" > "${WIFI_PROFILE_STAGE}"
+( DRY_RUN=0; mountpoint() { return 0; }; _save_config_to_target ) 2>/dev/null
+assert_eq "profil leży obok konfiguracji, tylko dla roota" "psk=tajne rw-------" "$(cat "${MOUNTPOINT}${WIFI_ON_TARGET}") $(file_mode "${MOUNTPOINT}${WIFI_ON_TARGET}")"
+mkdir -p "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}"; touch "${MOUNTPOINT}${CHECKPOINT_DIR_SUFFIX}/disks"
+_wroc() { ( CHECKPOINT_DIR="${T}/wroc"; CONFIG_FILE="${T}/wroc.conf"; _copy_resume_data "${MOUNTPOINT}" ) >/dev/null 2>&1; cat "${WIFI_PROFILE_STAGE}"; }
+rm "${WIFI_PROFILE_STAGE}"
+assert_eq "--resume przynosi go z powrotem" "psk=tajne" "$(_wroc)"
+echo "psk=nowe" > "${WIFI_PROFILE_STAGE}"
+assert_eq "…ale nie nadpisuje sieci ustawionej przed chwilą" "psk=nowe" "$(_wroc)"
+
 echo "=== Przerwana instalacja na INNYM dysku wciąż zamontowana ==="
 # _inny <źródło pod celem> <partycja pod mapperem> <czy daje się odmontować: tak|nie>
 _inny() {
@@ -144,7 +169,7 @@ assert_contains "…z powodem" "Nothing was changed" "$(_inny "/dev/y2[/@]" "" n
 # W obu miejscach, które kasują punkty kontrolne: najpierw zwolnij, potem kasuj
 for x in "${SCRIPT_DIR}/install.sh" "${TUI_DIR}/progress.sh"; do
     assert_eq "punkty innego dysku nie giną (${x##*/})" "release_other_target checkpoint_clear" \
-        "$(grep -oE '^ +(release_other_target|checkpoint_clear)$' "${x}" | tr -s ' ' | paste -sd' ' - | sed 's/^ //; s/  */ /g')"
+        "$(grep -oE '^ +(release_other_target|checkpoint_clear)$' "${x}" | head -2 | tr -s ' ' | paste -sd' ' - | sed 's/^ //; s/  */ /g')"
 done
 
 echo "=== Próba na sucho nie zostawia otwartego dysku ==="

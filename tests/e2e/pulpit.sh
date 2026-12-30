@@ -10,6 +10,7 @@
 #   pulpit.sh uprawnienia [zrzut.png] okno polkit przyjmuje hasło użytkownika z wheel
 #   pulpit.sh blokada [zrzut.png]     blokada, złe hasło, dobre hasło
 #   pulpit.sh wylacz [zrzut.png]      wyłączenie z menu programów
+#   pulpit.sh hibernacja <dysk>       czy system hibernuje, a jeśli tak, to czy z tego wstaje
 #   pulpit.sh calosc <dysk> <katalog zrzutów>    zimny start i wszystko po kolei
 #
 # Miejsca kliknięć są z ekranu 1920x1080 i Plasmy 6.7. Po większej zmianie wyglądu
@@ -48,14 +49,20 @@ sddm() {
         xkbcomp -xkb "$DISPLAY" - 2>/dev/null | sed -n "s/^xkb_symbols \"pc+\([a-z]*\).*/\1/p"')"
 }
 
+# panel_widac — pasek na dole ma inny kolor niż pulpit nad nim
+panel_widac() { local k; k=$(vm ekran kolor 960,1050 960,900) && [[ "${k% *}" != "${k#* }" ]]; }
 zaloguj() {
     vm ssh 'cat > /root/w-sesji.sh && chmod 700 /root/w-sesji.sh' < "${HERE}/w-sesji.sh"
     vm qmp type "${HASLO}"; sleep 1; vm qmp key ret
     czekaj_az 90 "plasmashell" dziala plasmashell
+    local od=${SECONDS}
     # Ekran powitalny KDE znika, gdy pulpit jest gotowy
     # Negacja w maszynie, nie tutaj: brak połączenia też jest „nieudany”
     czekaj_az 60 "koniec ekranu powitalnego" vm ssh '! pgrep -x ksplashqml >/dev/null'
-    sleep 6
+    # Procesy działają na długo przed tym, zanim cokolwiek widać. Pierwsze logowanie nowego
+    # konta na zajętym gospodarzu: panel po 27 s (29.12.2026), a zrzut po 6 s był pusty.
+    czekaj_az 120 "panel" panel_widac; echo "  panel widać po $(( SECONDS - od )) s od startu plasmashell"
+    sleep 3
     [[ $# -eq 0 ]] || vm shot "$1"
 }
 
@@ -115,6 +122,23 @@ wylacz() {
     vm shot "${VM_DIR}/pulpit-blad.png"; die "maszyna działa minutę po wyłączeniu z menu"
 }
 
+# hibernacja <dysk> — bez resume= komputer zapisuje pamięć, a potem startuje od zera
+hibernacja() {
+    local moze i; vm stop >/dev/null; inst start_z_dysku "$1" | tail -1
+    moze=$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')
+    echo "  elogind: czy można hibernować: ${moze}"
+    if [[ "${moze}" != *yes* ]]; then echo "HIBERNACJA NIEDOSTĘPNA"; return 0; fi
+    vm ssh 'touch /run/niezapisana-praca; sync; nohup sh -c "sleep 1; loginctl hibernate" > /root/hibernacja.log 2>&1 < /dev/null &'
+    for i in $(seq 1 90); do vm stan >/dev/null || break; sleep 1; done
+    if vm stan >/dev/null; then
+        vm ssh 'cat /root/hibernacja.log; grep -ihE "elogind.*(sleep|hibern|suspend)" /var/log/messages /var/log/syslog /var/log/secure 2>/dev/null | tail -6; lsmod | grep -iE "virtio_gpu|bochs|balloon"; dmesg | grep -iE "PM: |hibern|swap" | tail -12; free -m | head -3; cat /proc/swaps /sys/power/state /sys/power/disk /sys/power/resume' || vm shot "${VM_DIR}/pulpit-blad.png"
+        die "maszyna nie zahibernowała w 90 s"
+    fi
+    echo "  zapisała pamięć i wyłączyła się po ${i} s"
+    inst start_z_dysku "$1" | tail -1
+    if vm ssh 'test -e /run/niezapisana-praca'; then echo "HIBERNACJA DZIAŁA"; else die "po hibernacji system wstał od zera: niezapisana praca przepadła"; fi
+}
+
 calosc() {
     local dysk="$1" z="$2"
     mkdir -p "${z}"
@@ -132,6 +156,6 @@ calosc() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|calosc) "${cmd}" "$@" ;;
-    *) sed -n '2,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|hibernacja|calosc) "${cmd}" "$@" ;;
+    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

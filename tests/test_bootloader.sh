@@ -28,6 +28,7 @@ _efi() {
 }
 
 echo "=== Wpis EFI ==="
+export SYS_ROOT="${T}/sys"; ZAPAS="${SYS_ROOT}/boot/efi/EFI/BOOT/BOOTX64.EFI"; mkdir -p "${ZAPAS%/*}"; echo grub > "${ZAPAS}"
 assert_eq "wpis na naszą partycję: nic do zrobienia" "0 " "$(_efi "$(_wpis Slackware "${NOWA}")")"
 assert_eq "GUID wielkimi literami to ten sam" "0 " "$(_efi "$(_wpis Slackware "${NOWA^^}")")"
 assert_eq "po poprzedniej instalacji został wpis na skasowaną partycję: dodaje własny" "1 " "$(_efi "$(_wpis Slackware "${STARA}")")"
@@ -39,6 +40,8 @@ assert_eq "inny system na tej samej partycji to nie nasz wpis" "1 " "$(_efi "$(_
 ( ESP_PARTITION=/dev/nvme0n1p1; _efi "" >/dev/null )
 assert_contains "NVMe: dysk i numer" "--disk /dev/nvme0n1 --part 1 " "$(cat "${T}/efi.log")"
 assert_contains "nie da się ustalić partycji: ślad w podsumowaniu, bez sukcesu" "0 The firmware has no boot entry" "$(GUID="" _efi "$(_wpis Slackware "${STARA}")")"
-assert_eq "firmware odmawia, bez obsługi: stop" "kod 1" "$(EFI_ODMOWA=1; export EFI_ODMOWA; _efi "" | head -1)"
+assert_contains "firmware odmawia, ale GRUB jest też w EFI/BOOT: dalej, ze śladem" "1 The firmware has no boot entry" "$(EFI_ODMOWA=1; export EFI_ODMOWA; _efi "")"
+rm "${ZAPAS}"
+assert_eq "…a bez niego: stop" "kod 1" "$(EFI_ODMOWA=1; export EFI_ODMOWA; _efi "" | head -1)"
 
 finish

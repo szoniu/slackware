@@ -35,8 +35,9 @@ _atrapa grub-mkconfig <<'ATRAPA'
 echo "menu${SLACKPKG_SNAPSHOT_SKIP:+ bez ${SLACKPKG_SNAPSHOT_SKIP}}" >> "${S}.log"
 [[ -z "${ZLE_MENU:-}" || $(grep -c ^menu "${S}.log") -lt ${ZLE_MENU} ]] || exit 1
 v=$(readlink "${S}/boot/vmlinuz-generic")
-{ if [[ -e "${S}/boot/${v}" ]]; then
-      printf "menuentry 'x' {\n\tlinux\t/@/boot/%s root=UUID=1 ro\n\tinitrd\t/@/boot/initrd-%s.img\n}\n" "${v}" "${v#vmlinuz-}"
+{ if [[ -n "${OBCY_WPIS:-}" ]]; then printf "menuentry 'Windows' {\n\tchainloader /EFI/Microsoft/Boot/bootmgfw.efi\n}\n### BEGIN /etc/grub.d/10_linux ###\n"; fi
+  if [[ -e "${S}/boot/${v}" ]]; then
+      printf "menuentry 'x' {\n\tlinux\t/@/boot/%s root=UUID=1 ro\n\tinitrd\t%s/@/boot/initrd-%s.img\n}\n" "${v}" "${MIKROKOD:-}" "${v#vmlinuz-}"
   fi
   GRUB_FS=btrfs GRUB_DEVICE_UUID=1 GRUB_DEVICE=/dev/x pkgdatadir="${S}.lib" sh "${S}/etc/grub.d/43_slackpkg-snapshot" 2>/dev/null; } > "$2"
 ATRAPA
@@ -178,7 +179,7 @@ echo "=== Udana aktualizacja ==="
 _system "jadro bash"; _snap --yes
 assert_eq "kod 0" "0" "${KOD}"
 assert_eq "kolejność: listy, próba, migawka, menu, pakiety, kontrola" \
-    "slackpkg update (próba)|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|btrfs snapshot|menu|slackpkg install-new|slackpkg upgrade-all|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|menu" \
+    "slackpkg update (próba)|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|btrfs snapshot|menu|slackpkg install-new|slackpkg upgrade-all|slackpkg install-new (próba)|slackpkg upgrade-all (próba)|geninitrd|menu" \
     "$(sed 's/^\(btrfs snapshot\).*/\1/' "${S}.log" | paste -sd'|' -)"
 M=$(_nazwy)
 assert_true "w migawce stare jądro z initrd" test -s "${S}/.snapshots/${M}/boot/initrd-7.2.11.img"
@@ -193,6 +194,21 @@ assert_eq "ustawienia pakietów przywrócone, zanim nowe jądro zbuduje initrd" 
 assert_contains "w trakcie komputer nie zaśnie ani się nie wyłączy z pulpitu" "--mode=block --what=sleep:idle:shutdown:handle-lid-switch" "$(cat "${S}.czuwa")"
 sleep 1.5; assert_false "…a prośba kończy się razem z poleceniem" kill -0 "$(cat "${S}.czuwa-pid")"
 kill "$(cat "${S}.czuwa-pid")" 2>/dev/null || true    # gdy test padł, nic po nim nie zostaje
+
+echo "=== To, co właściciel dodał sam ==="
+# Pakiet jądra buduje initrd w połowie wymiany, z mieszanki starych i nowych bibliotek
+_system "bash"; _snap --yes
+assert_eq "jądro bez zmian: initrd nie jest budowany bez potrzeby" "0 0" "${KOD} $(_ile geninitrd)"
+_system "jadro"; OBCY_WPIS=1 _snap --yes
+assert_eq "własny wpis w menu przed systemem: aktualizacja przechodzi" "0 nie" "${KOD} $(_znacznik)"
+_system "jadro"; printf 'dane UUID=2 /root/dane.key luks\ncryptroot UUID=1 /boot/luks-keyfile luks\n' > "${S}/etc/crypttab"; _snap --yes
+assert_eq "drugi zaszyfrowany dysk w crypttab przed systemowym: jego klucza w initrd nie szuka" "0 nie" "${KOD} $(_znacznik)"
+
+_system "jadro"; INITRD_NIE_DO_NAPRAWY=1 _snap --yes
+assert_eq "nowy initrd się nie zbudował, a stary wygląda dobrze: to nie sukces" "1 tak" "${KOD} $(_znacznik)"
+assert_contains "…i to widać" "could not be built again, it is still the one from the middle of the upgrade" "${WY}"
+_system "jadro blad" "bash"; _snap --yes; pierwszy="${KOD} $(_ile geninitrd)"; _snap --yes
+assert_eq "aktualizacja na dwa razy: initrd powstaje jeszcze raz, gdy wszystko jest nowe" "1 1, 0 2" "${pierwszy}, ${KOD} $(_ile geninitrd)"
 
 echo "=== Nie ma czego albo jak aktualizować ==="
 _system; _snap --yes
@@ -259,6 +275,11 @@ _system "jadro bezmod"; _snap --yes
 assert_eq "jądro bez modułów: kod 1" "1 tak" "${KOD} $(_znacznik)"
 _system "jadro"; export ZLE_MENU=2; _snap --yes; unset ZLE_MENU
 assert_eq "po aktualizacji menu się nie udaje, stare wskazuje dawne jądro: kod 1" "1 tak" "${KOD} $(_znacznik)"
+assert_contains "…i to widać" "names a kernel or an initrd that is not there" "${WY}"
+_system "jadro"; export MIKROKOD="/@/boot/intel-ucode.cpio "; echo m > "${S}/boot/intel-ucode.cpio"; _snap --yes
+assert_eq "mikrokod przed initrd: w porządku" "0 nie" "${KOD} $(_znacznik)"
+_system "jadro"; _snap --yes; unset MIKROKOD
+assert_eq "…a gdy go nie ma, GRUB na nim stanie: kod 1" "1 tak" "${KOD} $(_znacznik)"
 assert_contains "…i to widać" "names a kernel or an initrd that is not there" "${WY}"
 _system "grub"; _snap --yes
 assert_eq "nowy GRUB, a skrypt pakietu go nie zainstalował: instaluje" "0 1" "${KOD} $(_ile grub-install)"
@@ -551,6 +572,7 @@ ATRAPA
 _atrapa grub-install <<'ATRAPA'
 echo "$*" >> "${S}.log"; e="${S}/boot/efi/EFI"
 echo "zapas przy wymianie: $(cat "${e}/BOOT/BOOTX64.EFI" 2>/dev/null)" >> "${S}.log"
+if [[ -n "${BEZ_WPISOW:-}" && "$*" != *--no-nvram* ]]; then mkdir -p "${e}/Slackware"; echo nowy > "${e}/Slackware/grubx64.efi"; exit 1; fi
 [[ -z "${GRUB_ODMAWIA:-}" ]] || { : > "${e}/Slackware/grubx64.efi"; exit 1; }
 mkdir -p "${e}/Slackware"; echo nowy > "${e}/Slackware/grubx64.efi"
 ATRAPA
@@ -560,6 +582,7 @@ _hak() {
     if [[ -n "$1" ]]; then echo "$1" > "${S}/boot/efi/EFI/Slackware/grubx64.efi"; fi
     echo "$(echo "${ZAPISANY:-$1}" | sha256sum | cut -d' ' -f1) ${KIEDY:-dawny-start}" > "${S}/boot/grub/x86_64-efi/slackware-loader"
     if [[ -n "${2:-}" ]]; then echo "$2" > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; fi
+    if [[ -n "${BEZ_SLADU:-}" ]]; then rm "${S}/boot/grub/x86_64-efi/slackware-loader"; fi
     touch "${S}/usr/lib64/grub/x86_64-efi/btrfs.mod"
     printf 'Boot0001* Slackware\tHD(1,GPT,%s,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' "${WPIS:-aaaa-1}" > "${S}.efi"
     KOD=0; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1 || KOD=$?
@@ -571,7 +594,10 @@ assert_eq "program, z którego wstała ta maszyna, zostaje zapasem na czas wymia
 assert_contains "moduły menu są w samym programie, ale tylko te, które GRUB ma" "--modules=normal btrfs" "$(cat "${S}.log")"
 assert_eq "grub-install czyta to ustawienie tylko stąd" "1" "$(grep -c '^GRUB_ENABLE_CRYPTODISK=y$' "${S}/etc/default/grub")"
 assert_eq "wpis EFI jest: bez nowego" "0" "$(_ile '^wpis')"
+assert_false "…i bez poprzedniego zapasu obok" test -e "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old"
 assert_eq "zapisane, co i w którym uruchomieniu zainstalowano" "$(echo nowy | sha256sum | cut -d' ' -f1) ten-start" "$(cat "${S}/boot/grub/x86_64-efi/slackware-loader")"
+export BEZ_WPISOW=1; _hak ""; unset BEZ_WPISOW
+assert_eq "firmware nie przyjmuje wpisów: GRUB jest na miejscu i w EFI/BOOT, skąd ruszy sam" "0 nowy" "${KOD} ${ZAPAS}"
 KIEDY=ten-start _hak nowszy dobry
 assert_eq "program wymieniony w tym samym uruchomieniu jeszcze niczego nie uruchomił: zapas zostaje" "0 dobry" "${KOD} ${ZAPAS}"
 export Z_WPISU=0007; _hak stary dobry; unset Z_WPISU
@@ -586,5 +612,34 @@ ROOT=/@snapshots/x _hak stary
 assert_eq "z migawki GRUB-a się nie instaluje, bo szukałby w niej menu" "1 0" "${KOD} $(_ile target)"
 WPIS=bbbb-2 _hak stary
 assert_contains "wpis EFI na inną partycję: dodaje własny" "wpis --create --disk /dev/sda --part 1 --label Slackware --loader \\EFI\\Slackware\\grubx64.efi" "$(cat "${S}.log")"
+
+assert_eq "…a dopóki firmware go nie pokazuje, startuje z EFI/BOOT: tam też nowy, poprzedni obok" "0 nowy stary" "$(WPIS=bbbb-2 _hak stary dobry; echo "${KOD} ${ZAPAS} $(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old")")"
+_atrapa efibootmgr <<'ATRAPA'
+if [[ "$1" == --create ]]; then printf 'Boot0002* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' >> "${S}.efi"; else echo "BootCurrent: 0007"; cat "${S}.efi"; fi
+ATRAPA
+assert_eq "firmware, które wpis przyjmuje i gubi: tak samo" "0 nowy" "$(WPIS=bbbb-2 _hak stary dobry; echo "${KOD} ${ZAPAS}")"
+# Dwie wymiany bez restartu: obok ma zostać ten, z którego maszyna naprawdę wstała
+WPIS=bbbb-2 _hak stary dobry; echo trzeci > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; printf 'nic\n' > "${S}.efi"
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "druga wymiana w tym samym uruchomieniu: obok dalej ten sprzed pierwszej" "nowy dobry" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -)"
+_atrapa mv <<< 'if [[ -n "${PELNY_ESP:-}" && "$*" == *BOOTX64.EFI ]]; then exit 1; fi; exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"'
+export PELNY_ESP=1; WPIS=bbbb-2 _hak stary dobry; unset PELNY_ESP; command rm -f "${ATRAPY}/mv"; hash -r
+assert_eq "zapasu nie dało się wymienić: kod 1 i bez zapisu, że gotowe" "1 dobry stary" "${KOD} ${ZAPAS} $(cut -d' ' -f1 "${S}/boot/grub/x86_64-efi/slackware-loader" | grep -qx "$(echo stary | sha256sum | cut -d' ' -f1)" && echo stary)"
+# Drugie podejście widzi już wpis, który powstał za pierwszym i zniknie przy restarcie
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "druga próba po nieudanej: zapas dalej czeka na wymianę i ją dostaje" "nowy dobry done" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -) $(cut -d' ' -f1 "${S}/boot/grub/x86_64-efi/slackware-spare")"
+export GRUB_ODMAWIA=1; WPIS=bbbb-2 _hak stary dobry; unset GRUB_ODMAWIA
+printf 'Boot0002* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' >> "${S}.efi"; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "…także gdy pierwsza stanęła na grub-install, a wpis już powstał" "nowy" "$(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI")"
+# Wpis zginął raz (nowy firmware), a potem się trzyma: zapas ma zostać sprawdzony, nie nowy
+_hak stary dobry; echo dobry > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; echo "pending dawny-start" > "${S}/boot/grub/x86_64-efi/slackware-spare"
+printf 'Boot0007* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' > "${S}.efi"; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "maszyna wstała z naszego wpisu: zapasu z dawnej nieudanej próby już nie wymienia" "dobry" "$(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI")"
+# Wymiana na taki sam program nie jest kopią: następna dalej ma co zachować
+WPIS=bbbb-2 _hak stary dobry; echo v1 > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old"; echo "done dawny-start" > "${S}/boot/grub/x86_64-efi/slackware-spare"; printf 'nic\n' > "${S}.efi"
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1; echo v2 > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; printf 'nic\n' > "${S}.efi"
+sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "obok trafia ten, z którego maszyna wstała, nie starszy" "nowy v2" "$(cat "${S}"/boot/efi/EFI/BOOT/BOOTX64.EFI{,.old} | paste -sd' ' -)"
+assert_eq "pierwsza instalacja, bez śladu poprzedniej: nowy wpis wystarcza" "0 dobry" "$(WPIS=bbbb-2 BEZ_SLADU=1 _hak "" dobry; echo "${KOD} ${ZAPAS}")"
 
 finish

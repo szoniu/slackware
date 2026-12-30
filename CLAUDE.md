@@ -64,6 +64,11 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Kroki faz wołasz przez `run_step`, wtedy próba na sucho ich nie wykona. Piszą po `/etc` maszyny, na której działają. Próba na sucho ma własny katalog na punkty kontrolne, konfigurację i `MOUNTPOINT`.
 - Przed zapisem tablicy partycji nic nie może trzymać dysku, a po nim jądro musi znać nowe granice. Sama nazwa `/dev/sda2` niczego nie dowodzi.
 - Pułapka wyjścia sprząta tylko to, co zamontował ten proces.
+- **Obcego systemu plików nie zmienia nawet podgląd.** `mount -o ro` odtwarza dziennik, czyli zapisuje. Podgląd idzie przez `mount_untouched`, z blokadą zapisu na urządzeniu.
+- Pod systemd usługi live ISO dostają kopię każdego montowania i trzymają dysk. Cel jest prywatny (`_keep_mounts_here`), zanim cokolwiek pod nim stanie.
+- Skrypty pakietów działają na live ISO: `installpkg` idzie w `unshare -m` z kontami Slackware w `/etc/passwd` i `/etc/group`, a `tar` z `--numeric-owner --absolute-names`. Bez tego pliki dostają cudze grupy albo giną po cichu. Na końcu `_pkg_lost_files` porównuje bazę z dyskiem.
+- initrd nie dostaje opcji montowania z live ISO (`zz-cmdline.conf`): podaje je tylko GRUB.
+- Hibernacja jest wyłączona, bo bez `resume=` gubi niezapisaną pracę (zmierzone, #13).
 - `gum` z pytaniem uruchamia tylko `_gum_ask`: na ten czas wyłącza zamianę Entera na nową linię (`icrnl`), bo wczesny Enter byłby „w dół”, i zawsze ją przywraca, bo `read` w drogach zapasowych by się nie skończył. Terminal sprząta tylko proces, który go zmienił.
 - Okno, które niczego nie rozstrzyga, idzie przez `notify`: Esc nie przerywa, a tryb bez obsługi nie czeka.
 - Ustawienia pulpitu są domyślne dla systemu (`/etc/xdg`, skrypt `updates` Plasmy), nigdy w katalogu domowym ani w plikach pakietów. Brak czegoś, na czym rysuje się logowanie, zostawia poziom 3, nie czarny ekran.
@@ -129,7 +134,18 @@ instalacja.sh calosc pelny PACKAGE_SET=full LUKS_ENABLED=yes ENABLE_SNAPSHOTS=ye
 pulpit.sh calosc pelny ~/zrzuty                     # logowanie, dźwięk, sieć, polkit, blokada, wyłączenie
 ```
 
-Zrzuty obejrzyj: to, że SDDM wybiera X11 zamiast Waylanda, było widać tylko na nich.
+Awarie i inne warunki (opis w nagłówku każdego skryptu):
+
+```bash
+fazy.sh wzorzec w LUKS_ENABLED=yes                  # instalacja bez awarii, wzorzec plików i właścicieli
+WZORZEC=w fazy.sh lancuch proba po LUKS_ENABLED=yes # prąd odcięty w każdej fazie; także "przed" i "w"
+dwa-dyski.sh proba                                  # obcy dysk bez zmian, nazwy zamienione w trakcie
+klopoty.sh siec proba                               # także mrugniecie, pelny_dysk, pamiec, stara_lista, secureboot
+czlowiek.sh kreator ~/zrzuty                        # prawdziwa instalacja klawiszami, z rozmyślaniem się
+VM_LIVE=fedora instalacja.sh calosc proba           # live ISO z systemd, dnf i SELinuksem; także wifi.sh
+```
+
+`dwa-dyski.sh` i `fazy.sh` nie ufają bazie pakietów: liczą sumę dysku i każdego pliku. Zrzuty obejrzyj: to, że SDDM wybiera X11 zamiast Waylanda, było widać tylko na nich.
 
 mango i niri z zewnętrznego wizarda, na systemie z tego instalatora (katalog z wizardem podajesz sam):
 

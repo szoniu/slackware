@@ -111,6 +111,10 @@ assert_eq "kod 1" "1" "${rc}"
 assert_contains "okna gotowe przed szukaniem" "okna: [atrapa]" "${out}"
 assert_contains "nieotwarte kontenery: stop z ich nazwami, bez nowej instalacji" "were not unlocked: /dev/x2 /dev/y3" "${out}"
 
+sed -i 's|^try_resume_from_disk() .*|try_resume_from_disk() { RESUME_LOCKED=""; RESUME_UNREADABLE="/dev/x5"; return 3; }|' "${T}/kopia2/install.sh"
+rc=0; out=$(CHECKPOINT_DIR="${T}/cp3" LOG_FILE="${T}/r.log" bash "${T}/kopia2/install.sh" --resume 2>&1 < /dev/null) || rc=$?
+assert_contains "partycja, której nie dało się obejrzeć: stop z jej nazwą, bez nowej instalacji" "1 could not be examined, the interrupted installation may be on one of them: /dev/x5." "${rc} $(grep -o 'could not be examined.*' <<< "${out}")"
+
 # _odmowa <kod skanu> <czy ustawienia pasują: 0|1> — co zostaje na live ISO po --resume
 _odmowa() {
     { sed '/^try_resume_from_disk() /,$d' "${T}/kopia2/install.sh"; cat <<'KONIEC'
@@ -179,7 +183,7 @@ assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/od
 assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
 assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
-    "0 system_configure install_staged_wifi_profile system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install snapshots_setup system_finalize" \
+    "0 install_staged_wifi_profile system_configure system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install snapshots_setup system_finalize install_staged_wifi_profile" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
 rm -rf "${T}/kroki" "${T}/w-chroocie"
 ( umask 077; _run __chroot_phase >/dev/null )
@@ -273,6 +277,36 @@ assert_contains "PATH ma katalogi sbin" "/usr/sbin:/sbin" "${env_in}"
 assert_contains "wypisywanie na żywo przechodzi" "LIVE_OUTPUT=1" "${env_in}"
 unset -f chroot
 
+assert_contains "sieć ustawiona dopiero przy wznowieniu trafia do systemu, choć faza system_config już była" "install_staged_wifi_profile" \
+    "$(sed -n '/^_do_chroot_phases() {/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep '^    run_step ')"
+
+echo "=== Ctrl+C w trakcie oglądania cudzej partycji ==="
+# W podpowłoce, jak większość podglądów. Partycja nie może zostać tylko do odczytu.
+K3="${T}/ctrlc"; mkdir -p "${K3}/katalog"; for _x in lib tui data presets hooks; do [[ ! -e "${SCRIPT_DIR}/${_x}" ]] || ln -s "${SCRIPT_DIR}/${_x}" "${K3}/${_x}"; done
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; cat <<'PODGLAD'
+findmnt() { return 1; }; blockdev() { echo "$*" >> "${SLAD}"; [[ "$1" != --getro ]] || echo 0; }; umount() { echo "umount" >> "${SLAD}"; }
+mount() { kill -INT $$; sleep 1; }; x=$(mount_untouched /dev/x1 ext4 "${K3}/katalog"); echo NIE-PRZERWANE
+PODGLAD
+} > "${K3}/install.sh"
+out=$(export SLAD="${K3}/slad" K3 TMPDIR="${K3}"; bash "${K3}/install.sh" 2>&1 < /dev/null || true)
+assert_eq "sprzątanie odmontowuje i zdejmuje blokadę" "--getro /dev/x1|--setro /dev/x1|umount|--setrw /dev/x1" "$(paste -sd'|' - < "${K3}/slad")"
+assert_eq "…i nic po sobie nie zostawia" "" "$(find "${K3}" -maxdepth 1 \( -name 'slackware-untouched*' -o -name katalog \); grep -o NIE-PRZERWANE <<< "${out}" || true)"
+
+echo "=== Wi-Fi także poza kreatorem ==="
+_oferta() { ( eval "$(sed -n '/^offer_network() {/,/^}/p' "${SCRIPT_DIR}/install.sh")"; NON_INTERACTIVE="$1" DRY_RUN=0; n=0
+              eval "screen_wifi_config() { n=\$(( n + 1 )); [[ \${n} -ge $2 ]]; }"; _wifi_list_interfaces() { echo "${KARTA-wlan0}"; }; ensure_dns() { DNS="dns "; }
+              offer_network && echo "${DNS:-}${n}" ); }
+# _oferta potrzebuje terminala: bez niego nie ma kogo pytać
+eval "$(declare -f _oferta | sed '1s/_oferta/_oferta_tu/')"
+_oferta() { local w="${T}/oferta"; ( export -f _oferta_tu; export SCRIPT_DIR; [[ -z "${KARTA+x}" ]] || export KARTA; script -qec "bash -c '_oferta_tu $1 $2 > ${w}'" /dev/null >/dev/null 2>&1 < /dev/null ); cat "${w}"; }
+assert_eq "od razu się udaje, a przedtem serwer nazw" "dns 1" "$(_oferta 0 1)"
+assert_eq "złe hasło: jeszcze raz" "dns 2" "$(_oferta 0 2)"
+assert_eq "najwyżej trzy razy, dalej rozstrzyga preflight" "dns 3" "$(_oferta 0 9)"
+assert_eq "bez karty Wi-Fi: jeden komunikat, nie trzy" "dns 1" "$(KARTA='' _oferta 0 9)"
+assert_eq "bez terminala nie pyta" "0" "$(setsid -w bash -c "$(declare -f _oferta_tu); SCRIPT_DIR='${SCRIPT_DIR}'; _oferta_tu 0 1" < /dev/null 2>/dev/null)"
+assert_eq "bez obsługi nie pyta" "0" "$(_oferta 1 1)"
+assert_eq "--install i --resume pytają, zanim ruszą fazy" "2" "$(sed -n '/^main() {/,/^}/p' "${SCRIPT_DIR}/install.sh" | grep -c '^            offer_network$')"
+
 echo "=== Opcje docierają do chroota ==="
 # install.sh bez ostatniej linii (main) i z chroot_exec, który wypisuje argumenty
 { sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'chroot_exec() { echo "CHROOT $*"; }; run_chroot_phase'; } > "${K}/install.sh"
@@ -292,6 +326,12 @@ _post() {
       echo "$1"; echo run_post_install; } > "${K}/install.sh"
     I="${K}/install.sh"; _run "${@:2}"; I="${SCRIPT_DIR}/install.sh"
 }
+# Kreator na sucho zaczyna od nowa, czyli czyści uwagi poprzedniej próby: swoje, nie prawdziwej
+echo "uwaga z prawdziwej instalacji" > "${T}/run.skipped"
+{ sed '$d' "${SCRIPT_DIR}/install.sh"; echo 'take_lock() { :; }; init_dialog() { :; }'
+  echo 'run_configuration_wizard() { checkpoint_clear; record_problem sucho; echo KREATOR; exit 0; }; main'; } > "${K}/install.sh"
+out=$(I="${K}/install.sh"; _run --dry-run)
+assert_eq "próba na sucho nie rusza uwag prawdziwej, przerwanej instalacji" "KREATOR uwaga z prawdziwej instalacji" "$(grep -o KREATOR <<< "${out}") $(cat "${T}/run.skipped" 2>/dev/null)"
 out=$(_post '') && rc=0 || rc=$?
 assert_eq "Esc na ostatnim oknie nie przerywa (dialog zwraca 1)" "0" "${rc}"
 assert_contains "udana instalacja" "OKNO: Installation Complete" "${out}"

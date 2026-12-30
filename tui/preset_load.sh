@@ -2,6 +2,19 @@
 # tui/preset_load.sh — Optional preset loading screen
 source "${LIB_DIR}/protection.sh"
 
+# _forget_preset — "Start fresh" after a preset was loaded and then given up
+# Its values would stay, and some have no screen of their own (PACKAGE_SET, LUKS_VARIANT).
+# What the hardware detection found is not from the preset.
+_forget_preset() {
+    local name
+    if [[ "${_PRESET_LOADED:-0}" != "1" ]]; then return 0; fi
+    for name in "${CONFIG_VARS[@]}"; do
+        if ! _in_list "${name}" "${PRESET_HW_VARS[@]}"; then unset "${name}"; fi
+    done
+    _PRESET_LOADED=0
+    einfo "The settings of the preset are forgotten"
+}
+
 screen_preset_load() {
     # Consent from an earlier visit must not skip a configuration started fresh
     unset _PRESET_SKIP_TO_USER
@@ -14,6 +27,7 @@ screen_preset_load() {
 
     case "${choice}" in
         skip)
+            _forget_preset
             return "${TUI_NEXT}"
             ;;
         file)
@@ -33,6 +47,8 @@ screen_preset_load() {
                 return "${TUI_BACK}"
             fi
 
+            _forget_preset
+            _PRESET_LOADED=1
             if ! preset_import "${file}"; then
                 dialog_msgbox "Error" "The preset could not be read - see ${LOG_FILE}.\n\nNothing was loaded from it."
                 return "${TUI_BACK}"
@@ -66,6 +82,8 @@ screen_preset_load() {
             local selected
             selected=$(dialog_menu "Select Preset" "${presets[@]}") || return "${TUI_BACK}"
 
+            _forget_preset
+            _PRESET_LOADED=1
             if ! preset_import "${selected}"; then
                 dialog_msgbox "Error" "The preset could not be read - see ${LOG_FILE}.\n\nNothing was loaded from it."
                 return "${TUI_BACK}"

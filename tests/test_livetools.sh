@@ -58,6 +58,13 @@ NON_INTERACTIVE=1
 echo "=== Sieć bez curl i bez ICMP ==="
 _atrapa curl 'exit 1'; _atrapa ping 'exit 1'
 _atrapa timeout "echo \"\$*\" > '${T}/polaczenie'; exit \"\${WYNIK}\""
+# Live ISO z pulpitem usypia bezczynny laptop w środku instalacji
+out=$( mkdir -p "${T}/czuwa"; printf '#!/bin/sh\necho "$*" > "%s/czuwa/prosba"\nwhile [ "${1#--}" != "$1" ]; do shift; done\necho $$ > "%s/czuwa/pid"; exec "$@"\n' "${T}" "${T}" > "${T}/czuwa/systemd-inhibit"; chmod +x "${T}/czuwa/systemd-inhibit"
+       PATH="${T}/czuwa:${PATH}" DRY_RUN=0 bash -c 'for m in constants logging utils; do source "${LIB_DIR}/${m}.sh"; done; stay_awake; sleep 0.5' >/dev/null 2>&1
+       cat "${T}/czuwa/prosba"; for _ in {1..30}; do kill -0 "$(cat "${T}/czuwa/pid")" 2>/dev/null || break; sleep 0.1; done
+       if kill -0 "$(cat "${T}/czuwa/pid")" 2>/dev/null; then echo ZOSTAŁA; else echo skończona; fi )
+assert_contains "w trakcie instalacji komputer nie zaśnie" "--mode=block --what=sleep:idle:handle-lid-switch" "${out}"
+assert_contains "…a prośba kończy się razem z instalatorem" "skończona" "${out}"
 _siec() { ( export WYNIK="$1" PATH="${ATRAPY}:${PATH}"; hash -r; has_network ) && echo tak || echo nie; }
 assert_eq "samo połączenie z serwerem wystarcza" "tak" "$(_siec 0)"
 assert_contains "…z serwerem pakietów" "mirrors.slackware.com" "$(cat "${T}/polaczenie")"

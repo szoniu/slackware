@@ -14,16 +14,23 @@ ok "jądro z pakietu" "$(readlink -f /boot/vmlinuz-generic | sed 's/.*vmlinuz-//
 if [[ "${PACKAGE_SET:-minimal}" == full ]]; then poziom=4; else poziom=3; fi
 ok "poziom" "${poziom}" "$(runlevel | awk '{print $2}')"
 echo "== Dyski"
-ok "/ na @" "[/@]" "$(zrodlo /)"
-ok "/home na @home" "[/@home]" "$(zrodlo /home)"
-ok "/var/log na @var-log" "[/@var-log]" "$(zrodlo /var/log)"
-ok "/.snapshots na @snapshots" "[/@snapshots]" "$(zrodlo /.snapshots)"
+if [[ "${FILESYSTEM:-btrfs}" == btrfs ]]; then
+    ok "/ na @" "[/@]" "$(zrodlo /)"
+    ok "/home na @home" "[/@home]" "$(zrodlo /home)"
+    ok "/var/log na @var-log" "[/@var-log]" "$(zrodlo /var/log)"
+    ok "/.snapshots na @snapshots" "[/@snapshots]" "$(zrodlo /.snapshots)"
+else
+    ok "system plików" "${FILESYSTEM}" "$(findmnt -no FSTYPE /)"
+    ok "bez subwolumenów i osobnych partycji" "/ / /" "$(for k in / /home /var/log; do findmnt -no TARGET -T "${k}"; done | paste -sd' ' -)"
+fi
 ok "ESP" "vfat" "$(findmnt -no FSTYPE /boot/efi)"
 ok "/dev/shm" "tmpfs" "$(findmnt -no FSTYPE /dev/shm)"
 ok "devpts" "devpts" "$(findmnt -no FSTYPE /dev/pts)"
 if [[ "${SWAP_TYPE:-zram}" == file ]]; then
     ok "plik wymiany poza @, także po restarcie" "/swap/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
     ok "/swap na @swap" "[/@swap]" "$(zrodlo /swap)"
+elif [[ "${SWAP_TYPE:-zram}" == partition ]]; then
+    ok "partycja wymiany" "partition" "$(awk 'NR > 1 { print $2 }' /proc/swaps | paste -sd' ' -)"
 else
     tak "wymiana w zram" grep -q zram /proc/swaps
 fi
@@ -65,11 +72,19 @@ tak "polska klawiatura na konsoli" bash -c 'dumpkeys < /dev/tty1 | grep -qi aogo
 tak "czcionka konsoli ma polskie litery" bash -c 'setfont -C /dev/tty1 -ou /tmp/uni && grep -qi "U+0105" /tmp/uni'
 echo "== Konta"
 ok "root ma hasło" '$6$' "$(awk -F: '$1=="root"{print substr($2,1,3)}' /etc/shadow)"
-ok "jan" "Jan Próbny:/home/jan:/bin/bash" "$(grep '^jan:' /etc/passwd | cut -d: -f5-)"
+# Klawiszami maszyny (czlowiek.sh) nie da się wpisać ó
+imie="Jan Próbny"; if [[ "${IMIE_ASCII:-0}" == 1 ]]; then imie="Jan Probny"; fi
+ok "jan" "${imie}:/home/jan:/bin/bash" "$(grep '^jan:' /etc/passwd | cut -d: -f5-)"
 ok "grupy" "audio cdrom floppy input jan lp netdev plugdev power scanner video wheel" "$(id -nG jan | tr ' ' '\n' | sort | paste -sd' ' -)"
 tak "gpg bez demona kluczy" test ! -e /root/.gnupg/common.conf
 ok "właściciel /home/jan" "jan" "$(stat -c %U /home/jan)"
 tak "jan może użyć sudo" bash -c 'sudo -l -U jan | grep -q "(ALL"'
+# Pakiety rozpakowuje tar z live ISO; po nazwach dałby plikom numery kont stamtąd
+ok "pomocnik D-Bus: grupa messagebus ze Slackware" "0:81" "$(stat -c %u:%g /usr/libexec/dbus-daemon-launch-helper 2>/dev/null)"
+ok "wtmp: grupa utmp, shadow: grupa shadow, poczta roota: grupa mail" "0:22 0:43 0:12" "$(stat -c %u:%g /var/log/wtmp /etc/shadow /var/spool/mail/root 2>/dev/null | paste -sd' ' -)"
+[[ ! -d /etc/polkit-1/rules.d ]] || ok "reguły polkit: grupa polkitd" "0:87" "$(stat -c %u:%g /etc/polkit-1/rules.d)"
+# Dokumentacja python2 ma numer budującego już w pakiecie (4 pliki)
+ok "pliki bez właściciela albo grupy" "" "$(find / -xdev -path /usr/doc -prune -o \( -nouser -o -nogroup \) -print 2>/dev/null | head -5 | paste -sd' ' -)"
 echo "== Usługi i sieć"
 for p in dbus-daemon elogind-daemon NetworkManager syslogd crond sshd udevd; do tak "działa ${p}" pgrep -x "${p:0:15}"; done
 ok "NetworkManager" "connected" "$(nmcli -t -f STATE general 2>/dev/null)"

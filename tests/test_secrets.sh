@@ -33,6 +33,7 @@ ROOT_PASSWORD_HASH='$6$sol$HASHROOTA' USERNAME="jan" USER_PASSWORD_HASH='$6$sol$
     useradd() { :; }
     _configure_sudo_wheel() { :; }
     echo 'root:$6$x:1::::::' > "${T}/shadow"; SHADOW_FILE="${T}/shadow"
+    export SYS_ROOT="${T}/puste"  # nigdy /etc maszyny, na której działa test
     DRY_RUN=0
     system_create_users >/dev/null 2>&1
 )

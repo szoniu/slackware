@@ -17,10 +17,12 @@ findmnt() { [[ -n "${MOUNTED:-}" && "${*: -1}" == "${MOUNTED%%=*}" ]] && echo "$
 mount() {
     local opts="$2" src="${DEV}/${3##*/}"
     [[ "${opts}" == *ro* ]] || { echo "MONTOWANIE DO ZAPISU: $*" >> "${T}/mount.log"; return 1; }
+    echo "$2 $3" >> "${T}/opcje.log"
     [[ "${opts}" == *subvol=@* ]] && src+="/@"
     [[ -d "${src}" ]] || return 32
     cp -a "${src}/." "$4/"
 }
+blockdev() { if [[ "$1" == --getro ]]; then echo 0; fi; }
 umount() { [[ "$1" == "${T}"* ]] && find "$1" -mindepth 1 -delete; }
 export TMPDIR="${T}"
 
@@ -68,6 +70,22 @@ assert_eq "btrfs bez subwolumenów też" "0" "$(_resume)"
 _reset; _part sda2 btrfs /@ 1; MOUNTED="/dev/sda2=${DEV}/sda2"
 assert_eq "góra btrfs już zamontowana przez live ISO" "0" "$(_resume)"
 
+echo "=== Cudze systemy plików bez odtwarzania dziennika ==="
+# Sam "ro" po nagłym wyłączeniu zapisuje na dysku: dziennik jest odtwarzany mimo to
+_reset; PARTS="/dev/sda1 ext4"$'\n'"/dev/sda2 xfs"$'\n'"/dev/sda3 btrfs"$'\n'"/dev/sda4 btrfs"$'\n'
+mkdir -p "${DEV}"/sda1/etc "${DEV}"/sda2/etc "${DEV}"/sda3/@/etc "${DEV}"/sda4/etc; : > "${T}/opcje.log"
+assert_eq "cudze dyski: nic do wznowienia" "2" "$(_resume)"
+assert_eq "…i żaden dziennik nie jest odtwarzany" \
+    "ro,noload /dev/sda1|ro,norecovery /dev/sda2|ro,rescue=nologreplay,subvol=@ /dev/sda3|ro,rescue=nologreplay,subvol=@ /dev/sda4|ro,rescue=nologreplay /dev/sda4" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; _part sda1 ext4 "" 1; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "nasza przerwana: drugi raz, z dziennikiem, bo po awarii część danych jest tylko w nim" "ro,noload /dev/sda1|ro /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; PARTS="/dev/sda1 ext4"$'\n'; mkdir -p "${DEV}/sda1${TARGET_STATE_DIR}"; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "nasz katalog bez punktów: mogą być tylko w dzienniku, więc jest odtwarzany" "ro,noload /dev/sda1|ro /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; PARTS="/dev/sda1 ext4"$'\n'; mkdir -p "${DEV}/sda1/cudzy" "${DEV}/sda1${TARGET_STATE_DIR%/*}"; ln -s ../../cudzy "${DEV}/sda1${TARGET_STATE_DIR}"; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "…a dowiązanie o tej nazwie nie jest nasze" "ro,noload /dev/sda1" "$(paste -sd'|' "${T}/opcje.log")"
+_reset; _part sda2 btrfs /@ 1; : > "${T}/opcje.log"; _resume >/dev/null
+assert_eq "…tak samo w @" "ro,rescue=nologreplay,subvol=@ /dev/sda2|ro,subvol=@ /dev/sda2" "$(paste -sd'|' "${T}/opcje.log")"
+
 echo "=== Skan niczego nie zmienia ==="
 assert_false "żadnego montowania do zapisu" test -e "${T}/mount.log"
 assert_eq "żadnych katalogów po skanie" "" "$(find "${T}" -maxdepth 1 -name 'slackware-resume.*')"
@@ -92,6 +110,23 @@ _reset; _part sda2 ext4 "" 1
 echo cudze > "${T}/cudze"; ln -s "${T}/cudze" "${CONFIG_FILE}"
 _resume >/dev/null
 assert_eq "dowiązanie czekające pod nazwą konfiguracji jest zastąpione, nie użyte" "cudze" "$(cat "${T}/cudze")"
+
+echo "=== Partycja, której nie dało się obejrzeć, nie jest pusta ==="
+_nieobejrzana() { ( export SYSFS_ROOT="${T}/sys"; rm -rf "${T:?}/sys"; eval "$1"; rc=0; try_resume_from_disk >/dev/null 2>&1 || rc=$?; echo "${rc} [${RESUME_UNREADABLE}]" ); }
+_reset; _part sda2 ext4 "" 1
+assert_eq "coś trzyma podgląd: nie 'nic nie ma'" "3 [/dev/sda2]" "$(_nieobejrzana 'umount() { [[ "$1" == -l ]]; }')"
+_reset; PARTS="/dev/sdb1 xfs"$'\n'
+assert_eq "nie daje się zamontować: tak samo" "3 [/dev/sdb1]" "$(_nieobejrzana '')"
+assert_eq "…ale dysk pod LVM ogląda się pod inną nazwą" "2 []" "$(_nieobejrzana 'mkdir -p "${T}/sys/class/block/sdb1/holders/dm-3"')"
+_reset; PARTS="/dev/sdb1 xfs"$'\n'; _part sda2 ext4 "" 1
+assert_eq "…a znaleziona gdzie indziej jest ważniejsza" "0 [/dev/sdb1]" "$(_nieobejrzana '')"
+
+_reset; _part sda2 ext4 "" 1
+out=$( ( unset -f blockdev; command() { if [[ "$1 $2" == "-v blockdev" ]]; then [[ -e "${T}/jest-blockdev" ]]; else builtin command "$@"; fi; }
+      install_live_tools() { echo "dogrywa $1"; }; try_resume_from_disk 2>&1; echo dalej ) || true)
+assert_contains "bez blockdev: próbuje go dograć" "dogrywa blockdev" "${out}"
+assert_contains "…a gdy się nie da, mówi, czego brakuje, zamiast 'nic nie ma'" "has no blockdev (package util-linux)" "${out}"
+assert_not_contains "…i nie idzie dalej" "dalej" "${out}"
 
 echo "=== Zamknięte kontenery LUKS (void#44) ==="
 # _luks <partycja> <hasło> [instalacja 0/1] — kontener; w środku ext4, z instalacją albo bez

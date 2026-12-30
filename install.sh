@@ -134,6 +134,7 @@ cleanup() {
         ewarn "Cleaning up mount points..."
         chroot_teardown || true
     fi
+    release_all_untouched || true
     if [[ -n "${_DRY_DIR}" ]]; then rm -rf "${_DRY_DIR}"; fi
     if [[ -n "${_DRY_LUKS_OPENED:-}" ]]; then cryptsetup luksClose "${_DRY_LUKS_OPENED}" 2>/dev/null || true; fi
     release_lock
@@ -147,6 +148,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'trap - EXIT; cleanup; exit 130' INT
 trap 'trap - EXIT; cleanup; exit 143' TERM
+
+# Partitions that are read-only while they are looked at: cleanup gives them back
+UNTOUCHED_LIST=$(mktemp "${TMPDIR:-/tmp}/slackware-untouched.XXXXXX")
 
 # --- Parse arguments ---
 MODE="full"
@@ -379,7 +383,10 @@ _do_chroot_phases() {
     export _IN_CHROOT=1
     einfo "=== Chroot installation phases ==="
 
-    run_inner_phase "system_config" system_configure install_staged_wifi_profile
+    # Not in a phase: --resume may bring a network long after that phase is done, and
+    # the file with its key must not stay in /tmp of the installed system
+    run_step install_staged_wifi_profile
+    run_inner_phase "system_config" system_configure
     run_inner_phase "users"         system_create_users
     run_inner_phase "fstab"         generate_fstab luks_configure_system setup_periodic_trim
     run_inner_phase "initrd"        initrd_build verify_luks_discards
@@ -483,6 +490,7 @@ Log file: ${LOG_FILE}"
 
 # preflight_checks — Verify system readiness
 preflight_checks() {
+    local offline=0
     einfo "Running preflight checks..."
 
     if [[ "${DRY_RUN}" != "1" ]]; then
@@ -494,7 +502,11 @@ preflight_checks() {
             die "Secure Boot is on, and Slackware does not start with it. Turn it off in the firmware settings - nothing was changed."
         fi
         ensure_dns
-        has_network || die "Network connectivity required"
+        if ! has_network; then
+            pkg_all_on_disk || die "Network connectivity required"
+            offline=1
+            ewarn "No network - going on with the packages that are already on the disk"
+        fi
     fi
 
     # Sync clock (skip if NTP daemon already running). A wrong clock makes
@@ -504,13 +516,16 @@ preflight_checks() {
     if [[ "${DRY_RUN}" != "1" ]]; then
         if pgrep -x chronyd &>/dev/null || pgrep -x ntpd &>/dev/null; then
             einfo "NTP daemon already running, clock should be synced"
+        elif [[ ${offline} -eq 1 ]]; then
+            ewarn "Without a network the clock stays as it is"
         elif command -v chronyc &>/dev/null; then
-            chronyc makestep &>/dev/null || chronyd -q &>/dev/null || true
+            # These clients wait for a server for as long as it takes
+            timeout 30 chronyc makestep &>/dev/null || timeout 60 chronyd -q &>/dev/null || true
             einfo "Clock synced via chrony"
         elif command -v ntpdate &>/dev/null; then
-            try "Syncing system clock" ntpdate pool.ntp.org || true
+            timeout 60 ntpdate pool.ntp.org >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
         elif command -v ntpd &>/dev/null; then
-            try "Syncing system clock" ntpd -q -g || true
+            timeout 60 ntpd -q -g >> "${LOG_FILE}" 2>&1 || ewarn "Could not sync the clock"
         else
             ewarn "No NTP client found - cannot sync clock automatically"
         fi
@@ -542,6 +557,23 @@ preflight_checks() {
     if [[ "${DRY_RUN}" != "1" ]]; then pkg_probe; fi
 
     einfo "Preflight checks passed"
+}
+
+# offer_network — Wi-Fi for --install and --resume, which skip the wizard
+#
+# After a power cut the live medium has forgotten the network, and a laptop may have
+# no other. Going back from the screen means another try, three at the most.
+offer_network() {
+    local _
+    if [[ "${NON_INTERACTIVE}" == "1" || "${DRY_RUN}" == "1" ]]; then return 0; fi
+    { true >/dev/tty; } 2>/dev/null || return 0    # nobody to ask
+    # A cable with no working name server is a network, too
+    ensure_dns || true
+    for _ in 1 2 3; do
+        if screen_wifi_config; then return 0; fi
+        # Without a card there is nothing to try again
+        [[ -n "$(_wifi_list_interfaces)" ]] || return 0
+    done
 }
 
 # _adopt_found_installation — Tie the recovered settings to this boot, or stop
@@ -587,6 +619,7 @@ main() {
         _DRY_DIR=$(mktemp -d "${TMPDIR:-/tmp}/slackware-dry-run.XXXXXX")
         MOUNTPOINT="${_DRY_DIR}/target"
         CHECKPOINT_DIR="${_DRY_DIR}/checkpoints"
+        SKIPPED_LOG="${_DRY_DIR}/skipped.log"
         if [[ "${MODE}" == "full" || "${MODE}" == "resume" ]]; then CONFIG_FILE="${_DRY_DIR}/config"; fi
     fi
 
@@ -612,6 +645,7 @@ main() {
             assert_phases_implemented
             deserialize_detected_oses
             init_dialog
+            offer_network
             screen_progress
             run_post_install
             ;;
@@ -619,6 +653,7 @@ main() {
             local resume_rc=0
             # First, because an encrypted disk needs its passphrase
             init_dialog
+            offer_network
             try_resume_from_disk || resume_rc=$?
 
             case ${resume_rc} in
@@ -685,7 +720,10 @@ main() {
                     ;;
                 3)
                     # A new installation offered here would be a guess: the
-                    # interrupted one may well be behind the passphrase
+                    # interrupted one may well be behind the passphrase, or on what
+                    # could not be mounted
+                    [[ -z "${RESUME_UNREADABLE:-}" ]] || \
+                        die "These partitions could not be examined, the interrupted installation may be on one of them: ${RESUME_UNREADABLE}.${RESUME_LOCKED:+ Not unlocked: ${RESUME_LOCKED}.} Nothing was changed. Close whatever uses them and run --resume again, or ./install.sh to install from scratch."
                     command -v cryptsetup >/dev/null 2>&1 || \
                         die "Encrypted partitions were found (${RESUME_LOCKED}), but this live medium has no cryptsetup to open them. Nothing was changed. Install cryptsetup and run --resume again."
                     die "No interrupted installation on the unencrypted partitions, and these encrypted ones were not unlocked: ${RESUME_LOCKED}. Nothing was changed. Run --resume again with the passphrase, or ./install.sh to install from scratch."

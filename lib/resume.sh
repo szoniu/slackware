@@ -7,24 +7,39 @@ source "${LIB_DIR}/protection.sh"
 # saved under that name and --resume never found it.
 readonly CONFIG_ON_TARGET="${TARGET_STATE_DIR}/config"
 
+# The Wi-Fi network of the wizard, kept there for the same reason
+readonly WIFI_ON_TARGET="${TARGET_STATE_DIR}/wifi.nmconnection"
+
 # Results of the scan
 RESUME_FOUND_PARTITION=""
 RESUME_FOUND_FSTYPE=""
 RESUME_HAS_CONFIG=0
 # Encrypted partitions that nobody could look into
 RESUME_LOCKED=""
+# Partitions with a filesystem that could not be mounted for a look
+RESUME_UNREADABLE=""
 
 # _mount_installed_root — Mount the root of an installed system read-only
+#
+# Untouched first: this looks at every disk of the computer, and most of what is
+# there belongs to others. Only an interrupted installation of ours is mounted again
+# with its journal replayed, because after a power cut part of it is still in there.
+# Its directory is found without that, see checkpoint_migrate_to_target.
 #
 # btrfs: subvol=@ FIRST. Mounting the top level of the filesystem always
 # succeeds, so trying it first never got to @, and an installation living in @
 # was invisible to --resume (void#36).
 _mount_installed_root() {
-    local part="$1" fstype="$2" mp="$3"
-    if [[ "${fstype}" == "btrfs" ]] && mount -o ro,subvol=@ "${part}" "${mp}" 2>/dev/null; then
-        return 0
+    local part="$1" fstype="$2" mp="$3" subvol=""
+    if [[ "${fstype}" == "btrfs" ]] && mount_untouched "${part}" "${fstype}" "${mp}" subvol=@; then
+        subvol="@"
+    else
+        mount_untouched "${part}" "${fstype}" "${mp}" || return 1
     fi
-    mount -o ro "${part}" "${mp}" 2>/dev/null
+    # Not "are there checkpoints": those can be in the journal only
+    [[ -d "${mp}${TARGET_STATE_DIR}" && ! -L "${mp}${TARGET_STATE_DIR}" ]] || return 0
+    release_untouched "${mp}" || return 1
+    mount -o "ro${subvol:+,subvol=${subvol}}" "${part}" "${mp}" 2>/dev/null
 }
 
 # with_installed_root — Run a function with the root directory of a partition
@@ -47,10 +62,14 @@ with_installed_root() {
     mp=$(mktemp -d "${TMPDIR:-/tmp}/slackware-resume.XXXXXX") || return 1
     if ! _mount_installed_root "${part}" "${fstype}" "${mp}"; then
         rmdir "${mp}" 2>/dev/null || true
+        # What is on top of it (LVM, RAID, the live medium itself) is looked at by its own name
+        if ! compgen -G "${SYSFS_ROOT:-/sys}/class/block/$(basename "$(readlink -f "${part}")")/holders/*" >/dev/null; then
+            RESUME_UNREADABLE+="${RESUME_UNREADABLE:+ }${part}"
+        fi
         return 1
     fi
     "$@" "${mp}" || rc=$?
-    umount "${mp}" 2>/dev/null || umount -l "${mp}" 2>/dev/null || true
+    release_untouched "${mp}" || true
     rmdir "${mp}" 2>/dev/null || true
     return "${rc}"
 }
@@ -82,6 +101,11 @@ _copy_resume_data() {
         rm -f "${CONFIG_FILE}"
         ( umask 077; cp "${root}${CONFIG_ON_TARGET}" "${CONFIG_FILE}" ) || return 1
         RESUME_HAS_CONFIG=1
+    fi
+    # Not over one that was set up just now
+    local wifi="${WIFI_PROFILE_STAGE:-/tmp/slackware-installer-wifi.nmconnection}"
+    if [[ -f "${root}${WIFI_ON_TARGET}" && ! -L "${root}${WIFI_ON_TARGET}" && ! -e "${wifi}" ]]; then
+        ( umask 077; cp "${root}${WIFI_ON_TARGET}" "${wifi}" ) || ewarn "The Wi-Fi network of the interrupted installation cannot be read"
     fi
     return 0
 }
@@ -166,12 +190,18 @@ _resume_unlock() {
 
 # try_resume_from_disk — Scan all partitions for resume data (checkpoints + config)
 # Returns: 0 = config + checkpoints found, 1 = only checkpoints, 2 = nothing found,
-#          3 = nothing found, but some encrypted partitions stayed locked
+#          3 = nothing found, but some partitions stayed locked or could not be read
 try_resume_from_disk() {
     RESUME_FOUND_PARTITION=""
     RESUME_FOUND_FSTYPE=""
     RESUME_HAS_CONFIG=0
     RESUME_LOCKED=""
+    RESUME_UNREADABLE=""
+
+    # Without it no partition can be looked at safely, and every one would seem unreadable
+    command -v blockdev >/dev/null 2>&1 || install_live_tools blockdev || true
+    command -v blockdev >/dev/null 2>&1 || \
+        die "This live medium has no blockdev (package util-linux). Install it and run --resume again. Nothing was changed."
 
     einfo "Scanning partitions for previous installation data..."
 
@@ -180,7 +210,7 @@ try_resume_from_disk() {
 
     if [[ -z "${RESUME_FOUND_PARTITION}" ]]; then
         ewarn "No previous installation data found on any partition"
-        if [[ -n "${RESUME_LOCKED}" ]]; then return 3; fi
+        if [[ -n "${RESUME_LOCKED}${RESUME_UNREADABLE}" ]]; then return 3; fi
         return 2
     fi
     if [[ ${RESUME_HAS_CONFIG} -eq 0 ]]; then

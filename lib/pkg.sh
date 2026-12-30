@@ -319,6 +319,12 @@ _pkg_pending() {
     }
 }
 
+# pkg_all_on_disk — Is an interrupted installation past the point where it needs a server?
+# pkg_install starts only after every file has been downloaded.
+pkg_all_on_disk() {
+    mountpoint -q "${MOUNTPOINT}" 2>/dev/null && [[ -f "$(_pkg_dir)/started" ]]
+}
+
 # pkg_index — Phase: the signed list on the target disk
 pkg_index() {
     local dir
@@ -521,15 +527,36 @@ _pkg_make_markers() {
     done
 }
 
+# _pkg_accounts <passwd|group> — The file with the accounts of Slackware
+#
+# Scripts of packages say "chown root:utmp" while they run on the live medium, and
+# utmp has the number 14 on Void: uucp in Slackware. So installpkg gets a view of its
+# own (unshare -m) in which /etc/passwd and /etc/group are the ones of the target, or
+# of the package "etc" as long as that is not installed. (Found by the sister project
+# multiboot, 29.12.2026.)
+_pkg_accounts() {
+    if [[ -s "${MOUNTPOINT}/etc/$1" ]]; then echo "${MOUNTPOINT}/etc/$1"; else echo "${_PKG_TOOLS}/accounts/$1"; fi
+}
+
 # _pkg_install_one <package file> <name with version>
 #
 # installpkg throws away the errors of tar and exits with 0 on a full disk, so
 # the result is checked here: the file list in the database is written after the
 # files, and there has to be space left.
+#
+# TAR_OPTIONS: the tar of the live medium would look the names of the owners up in ITS
+# /etc/passwd. Fedora or Debian have a polkitd and a messagebus, too, under other
+# numbers, and the installed system would find files that belong to nobody. And since
+# the fix for CVE-2025-45582 tar does not write through a link with ".." in it, which
+# is what /var/log/setup is: files got lost, without a word from installpkg (Fedora 45,
+# 29.12.2026). It still does with --absolute-names; the signatures have been checked.
 _pkg_install_one() {
     local file="$1" short="$2" lines free
-    env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
-        INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" \
+    # shellcheck disable=SC2016  # expanded by the inner bash
+    unshare -m bash -c 'mount --bind "$1" /etc/passwd && mount --bind "$2" /etc/group || exit 1; shift 2; exec "$@"' _ \
+        "$(_pkg_accounts passwd)" "$(_pkg_accounts group)" \
+        env -i PATH="${_PKG_TOOLS}/quiet:${PATH}:/usr/sbin:/sbin" HOME=/root TERM="${TERM:-linux}" LC_ALL=C \
+        INSIDE_INSTALLER=true INSTLOCKDIR="${_PKG_TOOLS}/lock" TAR_OPTIONS="--numeric-owner --absolute-names" \
         "${_PKG_TOOLS}/sbin/installpkg" --root "${MOUNTPOINT}" --terse --terselength 78 "${file}" \
         < /dev/null || return 1
     lines=$(sed -n '/^FILE LIST:/,$p' "${MOUNTPOINT}/var/lib/pkgtools/packages/${short}" 2>/dev/null | wc -l)
@@ -543,6 +570,31 @@ _pkg_install_one() {
         return 1
     fi
     return 0
+}
+
+# _pkg_lost_files — Files the packages list that are not on the disk
+#
+# installpkg hides the errors of tar, and its list comes from tar as well: a name is in
+# there whether the file was written or not. Left out is what the scripts of packages
+# move into place; with that, nothing is missing after a good installation of the full
+# set of 28.12.2026.
+#
+# Both lists go through files: an error behind <(...) is lost, and an empty first list
+# would say that nothing is missing (grep fails on one). On the target, the live medium may have little memory.
+_pkg_lost_files() {
+    local file dir
+    dir=$(_pkg_dir)
+    (
+        cd "${MOUNTPOINT}" || exit 1
+        export LC_ALL=C TMPDIR="${dir}"
+        find var/lib/pkgtools/packages -type f -exec awk 'FNR == 1 { on = 0 } on { print } /^FILE LIST:/ { on = 1 }' {} + | \
+            grep -vE '^(\./|install/|dev/|var/lib/rpm/tmp/)|incoming/|\.new$|/$|\\' | sort -u > "${dir}/listed" || exit 1
+        find . -path ./dev -prune -o ! -type d -print | sed 's|^\./||' | sort -u > "${dir}/present" || exit 1
+        # Most are found in one go, only the rest (behind links) one by one
+        comm -23 "${dir}/listed" "${dir}/present" > "${dir}/lost" || exit 1
+        while IFS= read -r file; do if [[ ! -e "${file}" && ! -L "${file}" ]]; then printf '%s\n' "${file}"; fi; done < "${dir}/lost"
+        rm -f "${dir}/listed" "${dir}/present" "${dir}/lost"
+    )
 }
 
 # pkg_install — Phase
@@ -574,6 +626,17 @@ pkg_install() {
     if [[ -f "${dir}/files/${path}" ]]; then
         tar -xf "${dir}/files/${path}" -C "${_PKG_TOOLS}" || die "Cannot unpack ${path}"
     fi
+    # The accounts, see _pkg_accounts
+    mkdir "${_PKG_TOOLS}/accounts" || die "Cannot write to ${_PKG_TOOLS}"
+    path=$(awk '$4 == "etc" { print $3 }' "${dir}/index/list")
+    local name_file
+    for name_file in passwd group; do
+        if [[ -f "${dir}/files/${path}" ]]; then
+            { tar -xOf "${dir}/files/${path}" "etc/${name_file}.new" 2>/dev/null || tar -xOf "${dir}/files/${path}" "./etc/${name_file}.new"; } \
+                > "${_PKG_TOOLS}/accounts/${name_file}" 2>>"${LOG_FILE}" || true
+        fi
+        if [[ ! -s "$(_pkg_accounts "${name_file}")" ]]; then die "The package 'etc' has no ${name_file} file"; fi
+    done
     _pkg_make_markers
     # Scripts of pipewire and kscreenlocker end the sound server and the screen lock
     # by name, whatever runs them. Here that would be those of the live medium.
@@ -604,6 +667,15 @@ pkg_install() {
 
     _pkg_pending "${dir}" || die "The installation of packages is not complete"
     [[ ! -s "${dir}/pending" ]] || die "Not installed: $(cut -d' ' -f4 "${dir}/pending" | paste -sd' ' -)"
+
+    local lost
+    if ! lost=$(_pkg_lost_files); then
+        record_problem "It could not be checked whether all files of the packages got onto the disk"
+    elif [[ -n "${lost}" ]]; then
+        elog "Files that are not on the disk:"$'\n'"${lost}"
+        printf '%s\n' "${lost}" > "${MOUNTPOINT}/var/log/slackware-installer-lost-files.txt" || true
+        record_problem "$(wc -l <<< "${lost}") files of the packages did not get onto the disk, among them $(head -3 <<< "${lost}" | paste -sd' ' -) (all of them: /var/log/slackware-installer-lost-files.txt)"
+    fi
 
     try_must "Updating the library cache" chroot "${MOUNTPOINT}" /sbin/ldconfig
     rm -rf "${dir}/files"

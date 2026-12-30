@@ -60,7 +60,7 @@ A USB ethernet adapter or USB tethering from a phone also works."
     # Scan and let the user pick an SSID (or type a hidden one).
     # _wifi_pick_ssid draws dialogs, so it returns via _WIFI_SSID rather than
     # stdout — capturing it in $() would swallow the UI along with the value.
-    _WIFI_SSID=""
+    _WIFI_SSID="" _WIFI_HIDDEN=0
     local pick_rc=0
     _wifi_pick_ssid "${iface}" || pick_rc=$?
     case ${pick_rc} in
@@ -98,8 +98,9 @@ Wi-Fi up by hand before starting the installer."
     if ! _wifi_connect "${iface}" "${ssid}" "${psk_hex}" "${open_network}"; then
         dialog_msgbox "Connection Failed" \
             "Could not connect to \"${ssid}\".\n\n\
-Common causes: wrong passphrase, 5 GHz-only network the\n\
-card's firmware does not support, or a captive portal.\n\n\
+Common causes: wrong passphrase, a network with WPA3 only\n\
+(this screen knows WPA2), a 5 GHz network the card's\n\
+firmware does not support, or a captive portal.\n\n\
 Log: ${LOG_FILE:-/tmp/slackware-installer.log}"
         return "${TUI_BACK}"
     fi
@@ -206,7 +207,9 @@ _wifi_pick_ssid() {
 
     case "${choice}" in
         skip)   return 2 ;;
-        manual) _WIFI_SSID=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1 ;;
+        # Such a network answers only when it is asked for by name
+        manual) _WIFI_SSID=$(dialog_inputbox "Wi-Fi Network" "Enter the SSID:" "") || return 1
+                _WIFI_HIDDEN=1 ;;
         *)      _WIFI_SSID="${ssids[choice - 1]}" ;;
     esac
     return 0
@@ -263,6 +266,7 @@ _wifi_connect() {
         # As hex: wpa_supplicant knows no escaping inside quotes, and the name is
         # whatever the access point sends.
         printf '    ssid=%s\n' "$(printf '%s' "${ssid}" | od -An -v -tx1 | tr -d ' \n')"
+        if [[ "${_WIFI_HIDDEN:-0}" == "1" ]]; then echo "    scan_ssid=1"; fi
         if [[ "${open_network}" == "1" ]]; then
             echo "    key_mgmt=NONE"
         else
@@ -324,10 +328,6 @@ _wifi_nm_active() {
     nmcli -t -f RUNNING general 2>/dev/null | grep -q '^running$'
 }
 
-# _wifi_connect_nm — Connect through NetworkManager by dropping in a keyfile.
-# `nmcli device wifi connect ... password X` would put the passphrase in argv
-# (visible in ps); a keyfile with the derived PSK avoids that entirely and is
-# byte-identical to what the installed system will get.
 # _wifi_stop_supplicants — whichever holds the card, or ours cannot start
 #
 # The one of the Void live ISO takes every card by itself and has no card in its
@@ -345,6 +345,10 @@ _wifi_stop_supplicants() {
     ewarn "wpa_supplicant of the live medium does not stop - the connection may fail"
 }
 
+# _wifi_connect_nm — Connect through NetworkManager by dropping in a keyfile.
+# `nmcli device wifi connect ... password X` would put the passphrase in argv
+# (visible in ps); a keyfile with the derived PSK avoids that entirely and is
+# byte-identical to what the installed system will get.
 _wifi_connect_nm() {
     local ssid="$1" psk_hex="$2" open_network="$3"
 
@@ -391,11 +395,16 @@ _wifi_write_nm_keyfile() {
         echo "mode=infrastructure"
         # As a list of bytes, for the same reason as in _wifi_connect
         echo "ssid=$(printf '%s' "${ssid}" | od -An -v -tu1 | tr -s ' \n' ';' | sed 's/^;//')"
+        if [[ "${_WIFI_HIDDEN:-0}" == "1" ]]; then echo "hidden=true"; fi
         if [[ "${open_network}" != "1" ]]; then
             echo ""
             echo "[wifi-security]"
             echo "key-mgmt=wpa-psk"
             echo "psk=${psk_hex}"
+            # Routers that speak WPA2 and WPA3 at once: NetworkManager would take WPA3,
+            # which needs the passphrase itself and not the key made from it. Without
+            # protected management frames (1 = off) it stays with WPA2. Seen on a T490s.
+            echo "pmf=1"
         fi
         echo ""
         echo "[ipv4]"

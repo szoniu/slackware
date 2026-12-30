@@ -54,6 +54,7 @@ Po cofnięciu, a przed restartem, drugie `rollback` bez nazwy odmawia: odwróci�
 Zapis programu na partycji EFI i modułów w `/boot/grub` to dwa różne systemy plików, więc brak prądu między nimi mógłby zostawić komputer bez menu. Dlatego:
 
 - w `EFI/BOOT/BOOTX64.EFI` leży kopia ostatniego programu, z którego ta maszyna naprawdę wstała. Firmware uruchamia ją sam, gdy zwykłego nie da się wczytać. Gdy nowy GRUB rusza, ale nie otwiera dysku, kopię wybiera się w menu firmware'u: dysk zamiast „Slackware”;
+- gdy firmware nie przyjmuje wpisów startowych albo je gubi, komputer zawsze startuje z tej kopii. Wtedy nowy program trafia także tam, a poprzedni zostaje obok jako `BOOTX64.EFI.old`;
 - wszystko, czego potrzebuje menu, jest wbudowane w program, więc startuje on także bez modułów w `/boot/grub`.
 
 ## Pliki `.new`

@@ -7,7 +7,7 @@ DRY_RUN=0
 echo "=== Konto root nigdy nie zostaje z pustym hasłem ==="
 # Pakiet etc instaluje /etc/shadow z linią "root::9804:0:::::".
 _root() {
-    ( ROOT_PASSWORD_HASH="$1"; unset USERNAME
+    ( export SYS_ROOT="${T}/puste"; ROOT_PASSWORD_HASH="$1"; unset USERNAME
       SHADOW_FILE="${T}/shadow"; echo 'root::9804:0:::::' > "${SHADOW_FILE}"
       _set_password_hash() { [[ "${BREAK:-0}" == 0 ]] && sed -i "s|^root::|root:$2:|" "${SHADOW_FILE}"; return 0; }
       usermod() { [[ "${BREAK:-0}" == 0 ]] && sed -i "s|^root::|root:$2:|" "${SHADOW_FILE}"; return 0; }
@@ -19,10 +19,53 @@ assert_eq "pominięty krok ustawiania hasła zatrzymuje instalację" "stop" "$(B
 
 echo "=== Grupy użytkownika z /etc/group systemu ==="
 printf 'root:x:0:root\nwheel:x:10:root\naudio:x:17:root,pulse\nvideo:x:18:sddm\n' > "${T}/grupy"
-out=$( ( ROOT_PASSWORD_HASH='$6$a' USERNAME=jan USER_GROUPS="wheel,audio,video,nie-ma,oot,r..t,.*"; export GROUP_FILE="${T}/grupy" SHADOW_FILE=/dev/null
+out=$( ( export SYS_ROOT="${T}/puste"; ROOT_PASSWORD_HASH='$6$a' USERNAME=jan USER_GROUPS="wheel,audio,video,nie-ma,oot,r..t,.*"; export GROUP_FILE="${T}/grupy" SHADOW_FILE=/dev/null
          _set_password_hash() { :; }; _configure_sudo_wheel() { :; }; id() { return 1; }; useradd() { echo "useradd $*"; }
          getent() { return 1; }; system_create_users; cat "${LOG_FILE}" ) 2>/dev/null )
 assert_contains "istniejące grupy, bez programu getent" "useradd -m -G wheel,audio,video -s" "${out}"
+
+# Prąd zgasł po useradd: /etc/passwd był już na dysku, a grupa i /home/jan jeszcze nie.
+# System wstawał, a jan nie miał katalogu domowego (29.12.2026, w maszynie).
+_konto() {
+    ( export SYS_ROOT="${T}/konto"; rm -rf "${SYS_ROOT}"; mkdir -p "${SYS_ROOT}/etc/skel" "${SYS_ROOT}/home"; echo ustawienie > "${SYS_ROOT}/etc/skel/.screenrc"
+      USERNAME=jan ROOT_PASSWORD_HASH=x PASSWD_FILE="${T}/passwd" GROUP_FILE="${T}/grupy" SHADOW_FILE="${T}/shadow"
+      printf 'root:x:0:0::/root:/bin/bash\njan:x:%s:1000:Jan:/home/jan:/bin/bash\n' "$(id -u)" > "${PASSWD_FILE}"
+      printf 'wheel:x:10:\n%s' "$1" > "${GROUP_FILE}"; echo 'root:x:1::::::' > "${SHADOW_FILE}"
+      _set_password_hash() { :; }; _configure_sudo_wheel() { :; }; id() { echo 1000; }; S="${T}/konto.slad"; : > "${S}"; usermod() { echo "usermod $*" >> "${S}"; }
+      groupadd() { echo "groupadd $*" >> "${S}"; }; chown() { echo "chown $*" >> "${S}"; }; eval "${2:-}"
+      system_create_users >/dev/null 2>&1; cat "${S}" "${SYS_ROOT}/home/jan/.screenrc" )
+}
+assert_eq "konto bez grupy i katalogu domowego: jedno i drugie powstaje" \
+    "usermod -G wheel -s /bin/bash jan|groupadd -g 1000 jan|chown -R $(id -u):1000 ${T}/konto/home/jan|ustawienie" "$(_konto '' | paste -sd'|' -)"
+assert_eq "plik z /etc/skel urwany do zera: przywrócony, grupa już jest" \
+    "usermod -G wheel -s /bin/bash jan|chown -R $(id -u):1000 ${T}/konto/home/jan|ustawienie" \
+    "$(_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; : > "${SYS_ROOT}/home/jan/.screenrc"' | paste -sd'|' -)"
+_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 711 "${SYS_ROOT}/home/jan"' >/dev/null
+assert_eq "prawa istniejącego katalogu domowego zostają, nie przechodzą z /etc/skel" "rwx--x--x" "$(file_mode "${T}/konto/home/jan")"
+_konto '' 'echo "HOME_MODE 0700" > "${SYS_ROOT}/etc/login.defs"' >/dev/null
+assert_eq "nowy dostaje te, które dałby useradd" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+_konto '' 'echo "UMASK 077" > "${SYS_ROOT}/etc/login.defs"' >/dev/null
+assert_eq "…także z samego UMASK" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+# useradd zakłada katalog z prawami 0, a właściwe nadaje na końcu
+_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 0 "${SYS_ROOT}/home/jan"' >/dev/null
+assert_eq "urwany przed nadaniem praw: dostaje zwykłe, nie zostaje zamknięty" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
+_konto $'jan:x:1000:\n' 'mkdir -p "${SYS_ROOT}/home/jan"; chmod 755 "${SYS_ROOT}/home/jan"; echo "HOME_MODE 0700" > "${SYS_ROOT}/etc/login.defs"; stat() { echo "0 755"; }' >/dev/null
+assert_eq "…a oddany użytkownikowi jeszcze nie został: prawa z ustawień" "rwx------" "$(file_mode "${T}/konto/home/jan")"
+# Drugie odcięcie tuż po oddaniu: katalog jest już jego, więc następny raz nic nie poprawi
+assert_eq "prawa są nadane, zanim katalog jest jego" "rwxr-xr-x" "$(_konto '' 'chown() { file_mode "${SYS_ROOT}/home/jan" > "${S}.prawa"; }' >/dev/null; cat "${T}/konto.slad.prawa")"
+_konto '' >/dev/null
+assert_eq "…a bez ustawienia zwykłe" "rwxr-xr-x" "$(file_mode "${T}/konto/home/jan")"
+
+# useradd i chpasswd piszą obok i zmieniają nazwę; po odcięciu prądu zostawała kopia z hashami
+_konto '' 'touch "${SYS_ROOT}"/etc/{shadow.ciomTZntL,passwd.cioABCDEF,gshadow.lock,passwd.812,passwd,passwd-,shadow.new,shadow.cio}' >/dev/null
+assert_eq "resztki po przerwanym useradd i chpasswd znikają, inne pliki zostają" "passwd passwd- shadow.cio shadow.new skel" \
+    "$(find "${T}/konto/etc" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | paste -sd' ' -)"
+
+echo "=== Profil Wi-Fi z live ISO nie zostaje w /tmp systemu ==="
+_profil() { ( WIFI_PROFILE_STAGE="${T}/wifi"; echo psk=x > "${T}/wifi"; mkdir() { :; }; install() { return "$1"; }; eval "install() { return $1; }"
+              install_staged_wifi_profile >/dev/null 2>&1; [[ -e "${T}/wifi" ]] && echo jest || echo "nie ma" ); }
+assert_eq "zainstalowany" "nie ma" "$(_profil 0)"
+assert_eq "…a gdy się nie udało, też nie" "nie ma" "$(_profil 1)"
 
 echo "=== sudo dla grupy wheel ==="
 _sudo() { rm -rf "${T}/s"; mkdir -p "${T}/s/etc"; [[ -z "$1" ]] || printf '%b' "$1" > "${T}/s/etc/sudoers"

@@ -23,6 +23,23 @@ initrd_build() {
     [[ -f "${kernel}" && -d "${root}/lib/modules/${version}" ]] || \
         die "No kernel with its modules in ${root}/boot - the system would not start"
 
+    # The package of dracut has it write the options the root is mounted with into the
+    # initrd. Here those are the ones of the live medium: under SELinux "seclabel" is
+    # among them, the kernel of Slackware does not know it, and an ext4 root was not
+    # mounted (found by multiboot, live medium of Fedora). GRUB passes root=, rootflags=
+    # and rd.luks.* anyway. Last by name, as zz-luks.conf.
+    mkdir -p "${root}/etc/dracut.conf.d"
+    printf '%s\n' "# Written by the Slackware installer: the kernel command line comes from GRUB" \
+        'hostonly_cmdline="no"' > "${root}/etc/dracut.conf.d/zz-cmdline.conf"
+
+    # What dracut picks the drivers from. In void a power cut left it empty, and the
+    # system did not start; here it is a file of the package, so this is a second net.
+    if [[ ! -s "${root}/lib/modules/${version}/modules.dep" ]]; then
+        ewarn "The list of kernel modules is empty - making a new one"
+        try_must "Listing the kernel modules" depmod "${version}"
+        [[ -s "${root}/lib/modules/${version}/modules.dep" ]] || die "There is no list of modules for Linux ${version} - the system would not start"
+    fi
+
     # An old file must not pass for a new one
     rm -f "${root}/boot/initrd-${version}.img"
     try_must "Building the initrd for ${version} (dracut)" _initrd_generate "${version}"

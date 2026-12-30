@@ -2,7 +2,7 @@
 # tests/e2e/vm.sh — maszyna wirtualna do testów instalatora
 #
 #   vm.sh setup              pobierz live ISO (suma SHA-256), wyjmij jądro, zrób klucz
-#   vm.sh live <dysk> [GB]   start z live ISO; dysk powstaje, gdy go nie ma
+#   vm.sh live <dysk> [GB]   start z live ISO; dysk powstaje, gdy go nie ma (45 GB albo DYSK_GB)
 #   vm.sh disk <dysk>        zimny start z dysku
 #   vm.sh wpusc              klucz SSH na live ISO przez konsolę szeregową
 #   vm.sh ssh [polecenie]    root w maszynie
@@ -27,6 +27,13 @@
 # sprzętowego nie używa. HPET jest wyłączony zawsze, bo zabiera przerwania zegarowi i
 # hwclock kończy się po 10 s błędem "select() ... timed out".
 #
+# VM_SECBOOT=1 (z VM_LIVE=fedora): firmware z kluczami Microsoftu i włączonym Secure
+# Bootem. Live ISO rusza wtedy z napędu, przez swój podpisany shim, a klucz SSH wpuszcza
+# "klopoty.sh secureboot", bo konsoli szeregowej nie ma.
+#
+# VM_DRUGI=<nazwa> dokłada drugi dysk (4 GB, numer seryjny OBCY-DYSK), a VM_ZAMIANA=1
+# zamienia ich kolejność, jak bywa po restarcie: nasz jest wtedy /dev/sdb.
+#
 # Wszystko leży w $VM_DIR (dyski w plikach) i słucha tylko na 127.0.0.1. Sieć
 # gospodarza bez zmian: QEMU w trybie użytkownika. Partycjonowanie zawsze w
 # środku maszyny, nigdy na dyskach gospodarza.
@@ -47,16 +54,27 @@ DISK_SERIAL="SLACKWARE-TEST"
 GUEST_MEM="${GUEST_MEM:-5G}"         # mniej: czy GRUB ma dość pamięci na Argon2id
 LIMITS=(-p MemoryMax=6G -p MemorySwapMax=0 -p "CPUQuota=$(( CPUS * 100 ))%" -p CPUWeight=20)
 
-LIVE_URL="https://repo-default.voidlinux.org/live/current"
-LIVE_ISO="void-live-x86_64-20250202-base.iso"
+# VM_LIVE=fedora: drugie live ISO, z innej rodziny (systemd, dnf, SELinux, zaostrzona
+# polityka kryptograficzna). Tak samo trzeba je najpierw pobrać: VM_LIVE=fedora vm.sh setup
+VM_LIVE="${VM_LIVE:-void}"
 DVD_URL="https://slackware.nl/slackware/slackware64-current-iso"
 DVD_ISO="slackware64-current-install-dvd.iso"
 # Lustro, które stanęło 19.10.2026: jądro 7.2.11, GRUB 2.16-4, starsze pkgtools
 # i slackpkg. Komplet z podpisaną listą, więc instalator przyjmuje go jak każde inne.
 OLD_URL="${OLD_URL:-http://mirror.datacenter.by/pub/slackware}"
 IMAGE="vm-slackware"
-LIVE_USER="root" LIVE_PASS="voidlinux"
-LIVE_CMDLINE="root=live:CDLABEL=VOID_LIVE ro init=/sbin/init rd.luks=0 rd.md=0 rd.dm=0 loglevel=4 vconsole.keymap=us locale.LANG=en_US.UTF-8 rd.live.overlay.overlayfs=1 console=tty0 console=ttyS0,115200"
+LIVE_USER="root"
+case "${VM_LIVE}" in
+    void)   LIVE_URL="https://repo-default.voidlinux.org/live/current" LIVE_SUMS="sha256sum.txt"
+            LIVE_ISO="void-live-x86_64-20250202-base.iso" LIVE_PASS="voidlinux"
+            LIVE_KERNEL="/boot/vmlinuz" LIVE_INITRD="/boot/initrd" LIVE_BOOT=""
+            LIVE_CMDLINE="root=live:CDLABEL=VOID_LIVE ro init=/sbin/init rd.luks=0 rd.md=0 rd.dm=0 loglevel=4 vconsole.keymap=us locale.LANG=en_US.UTF-8 rd.live.overlay.overlayfs=1 console=tty0 console=ttyS0,115200" ;;
+    fedora) LIVE_URL="https://dl.fedoraproject.org/pub/fedora/linux/releases/45/Spins/x86_64/iso" LIVE_SUMS="Fedora-Spins-45-1.4-x86_64-CHECKSUM"
+            LIVE_ISO="Fedora-i3-Live-45-1.4.x86_64.iso" LIVE_PASS=""
+            LIVE_KERNEL="/boot/x86_64/loader/linux" LIVE_INITRD="/boot/x86_64/loader/initrd" LIVE_BOOT="fedora-"
+            LIVE_CMDLINE="root=live:CDLABEL=Fedora-i3-Live-45 rd.live.image console=tty0 console=ttyS0,115200" ;;
+    *)      echo "vm.sh: VM_LIVE: void albo fedora" >&2; exit 1 ;;
+esac
 
 die() { echo "vm.sh: $*" >&2; exit 1; }
 
@@ -97,15 +115,15 @@ setup() {
     mkdir -p "${VM_DIR}"; cd "${VM_DIR}"
     if [[ ! -f "${LIVE_ISO}" ]]; then
         local sum
-        curl -fsSL -o sha256sum.txt "${LIVE_URL}/sha256sum.txt"
+        curl -fsSL -o sha256sum.txt "${LIVE_URL}/${LIVE_SUMS}"
         sum=$(sed -n "s/^SHA256 (${LIVE_ISO}) = //p" sha256sum.txt)
         [[ -n "${sum}" ]] || die "brak sumy dla ${LIVE_ISO}"
         curl -fsSL -C - -o "${LIVE_ISO}.part" "${LIVE_URL}/${LIVE_ISO}"
         echo "${sum}  ${LIVE_ISO}.part" | sha256sum -c - || die "zła suma ${LIVE_ISO}.part"
         mv "${LIVE_ISO}.part" "${LIVE_ISO}"
     fi
-    [[ -f vmlinuz ]] || python3 "${HERE}/iso.py" "${LIVE_ISO}" /boot/vmlinuz vmlinuz
-    [[ -f initrd ]]  || python3 "${HERE}/iso.py" "${LIVE_ISO}" /boot/initrd initrd
+    [[ -f "${LIVE_BOOT}vmlinuz" ]] || python3 "${HERE}/iso.py" "${LIVE_ISO}" "${LIVE_KERNEL}" "${LIVE_BOOT}vmlinuz"
+    [[ -f "${LIVE_BOOT}initrd" ]]  || python3 "${HERE}/iso.py" "${LIVE_ISO}" "${LIVE_INITRD}" "${LIVE_BOOT}initrd"
     [[ -f id_vm ]]   || ssh-keygen -q -t ed25519 -N "" -C "${NAME}" -f id_vm
     [[ -f serwer.crt ]] || openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
         -subj "/CN=${NAME}" -addext "subjectAltName=IP:10.0.2.2" -keyout serwer.key -out serwer.crt 2>/dev/null
@@ -126,7 +144,7 @@ tree() {
 }
 
 start() {   # live|disk <dysk> [GB]
-    local mode="$1" disk size="${3:-45}"
+    local mode="$1" disk size="${3:-${DYSK_GB:-45}}"
     disk=$(disk_name "${2:-}")
     cd "${VM_DIR}" 2>/dev/null || die "najpierw: vm.sh setup"
     is_running && die "maszyna już działa — jedna naraz (vm.sh stop)"
@@ -137,19 +155,31 @@ start() {   # live|disk <dysk> [GB]
         [[ "${mode}" == "live" ]] || die "nie ma dysku ${disk}.qcow2"
         w_obrazie qemu-img create -q -f qcow2 "${disk}.qcow2" "${size}G"
     fi
-    [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf VARS)" > "${disk}.vars.fd"
+    local sb="" maszyna="q35,accel=kvm,hpet=off" procesor="host"
+    if [[ -n "${VM_RTC:-}" ]]; then procesor+=",kvmclock=off"; fi
+    if [[ "${VM_SECBOOT:-0}" == 1 ]]; then sb=".secboot" maszyna+=",smm=on"; fi
+    [[ -f "${disk}.vars.fd" ]] || w_obrazie cat "$(find_ovmf "VARS${sb}")" > "${disk}.vars.fd"
     chmod u+w "${disk}.vars.fd"
 
-    local procesor="host"
-    if [[ -n "${VM_RTC:-}" ]]; then procesor+=",kvmclock=off"; fi
+    local -a drugi=()
+    local nasz=0 obcy=1
+    if [[ "${VM_ZAMIANA:-0}" == 1 ]]; then nasz=1 obcy=0; fi
+    if [[ -n "${VM_DRUGI:-}" ]]; then
+        local plik; plik="$(disk_name "${VM_DRUGI}").qcow2"
+        [[ -f "${plik}" ]] || w_obrazie qemu-img create -q -f qcow2 "${plik}" 4G
+        # shellcheck disable=SC2054
+        drugi=(-drive "file=${VM_DIR}/${plik},if=none,id=d1,format=qcow2" -device "ide-hd,drive=d1,bus=ide.${obcy},serial=OBCY-DYSK,rotation_rate=1")
+    fi
+
     # shellcheck disable=SC2054  # przecinki należą do opcji QEMU
     local -a q=(
-        -name "${NAME}" -machine q35,accel=kvm,hpet=off -cpu "${procesor}" -smp "${CPUS}" -m "${GUEST_MEM}"
-        -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf CODE)"
+        -name "${NAME}" -machine "${maszyna}" -cpu "${procesor}" -smp "${CPUS}" -m "${GUEST_MEM}"
+        -drive "if=pflash,format=raw,readonly=on,file=$(find_ovmf "CODE${sb}")"
         -drive "if=pflash,format=raw,file=${VM_DIR}/${disk}.vars.fd"
         -drive "file=${VM_DIR}/${disk}.qcow2,if=none,id=d0,format=qcow2,discard=unmap"
         # Jak dysk SSD na SATA: nieobrotowy, z TRIM i sektorem fizycznym 4 KB
-        -device "ide-hd,drive=d0,bus=ide.0,bootindex=1,serial=${DISK_SERIAL},rotation_rate=1,logical_block_size=512,physical_block_size=4096"
+        -device "ide-hd,drive=d0,bus=ide.${nasz},bootindex=1,serial=${DISK_SERIAL},rotation_rate=1,logical_block_size=512,physical_block_size=4096"
+        "${drugi[@]}"
         -device virtio-rng-pci
         -rtc "base=$(date -u -d "${VM_RTC:-now}" +%Y-%m-%dT%H:%M:%S)"
         -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:${SSH_PORT}-:22" -device virtio-net-pci,netdev=n0
@@ -169,8 +199,11 @@ start() {   # live|disk <dysk> [GB]
              dri=(--device /dev/dri/renderD128 --group-add "$(stat -c %g /dev/dri/renderD128)" -e HOME=/tmp) ;;
         *)   die "VM_GPU: std albo 3d" ;;
     esac
-    if [[ "${mode}" == "live" ]]; then
-        q+=(-cdrom "${VM_DIR}/${LIVE_ISO}" -kernel "${VM_DIR}/vmlinuz" -initrd "${VM_DIR}/initrd" -append "${LIVE_CMDLINE}")
+    if [[ "${mode}" == "live" && -n "${sb}" ]]; then
+        # shellcheck disable=SC2054
+        q+=(-global driver=cfi.pflash01,property=secure,value=on -drive "file=${VM_DIR}/${LIVE_ISO},if=none,id=cd,media=cdrom,readonly=on" -device ide-cd,drive=cd,bus=ide.2,bootindex=0)
+    elif [[ "${mode}" == "live" ]]; then
+        q+=(-cdrom "${VM_DIR}/${LIVE_ISO}" -kernel "${VM_DIR}/${LIVE_BOOT}vmlinuz" -initrd "${VM_DIR}/${LIVE_BOOT}initrd" -append "${LIVE_CMDLINE}")
     fi
 
     rm -f qmp.sock serial.sock serial.log

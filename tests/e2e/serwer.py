@@ -7,6 +7,9 @@
   https://10.0.2.2:PORT/<nazwa>/slackware64-current/...     -> katalog/nakladki/<nazwa>/...,
                                                               a gdy pliku tam nie ma, katalog/drzewo/...
 
+Plik katalog/wolno spowalnia wysyłanie (ok. 1 MB/s na połączenie): bez tego krótka
+lista pobiera się w dwie sekundy i nie ma kiedy zerwać sieci.
+
 Nakładka zmienia pojedyncze pliki, więc podmieniony pakiet nie wymaga drugiej kopii
 drzewa. Certyfikat (serwer.crt, serwer.key) robi "vm.sh setup".
 """
@@ -16,6 +19,7 @@ import re
 import shutil
 import ssl
 import sys
+import time
 
 
 class Obsluga(http.server.BaseHTTPRequestHandler):
@@ -47,7 +51,11 @@ class Obsluga(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
             self.end_headers()
-            if tresc:
+            if tresc and os.path.exists("wolno"):
+                while kawalek := f.read(1 << 16):
+                    self.wfile.write(kawalek)
+                    time.sleep(0.06)
+            elif tresc:
                 shutil.copyfileobj(f, self.wfile, 1 << 20)
 
     def log_message(self, *args):
