@@ -510,9 +510,13 @@ assert_eq "drugie menu się nie udaje: system i tak wstanie" "0 /@/boot/vmlinuz-
 assert_contains "…a polecenie o tym mówi" "does not list all snapshots" "${WY}"
 sed -i '/!= @ \]\] || exit 1/d' "${ATRAPY}/chroot"
 
+ZAKAZ="run/elogind/sleep.conf.d/zz-restart-first.conf"
+assert_eq "do restartu bez hibernacji: menu jest już z migawki i może nie wiedzieć, skąd wstać" "[Sleep] AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no" \
+    "$(grep -v '^#' "${S}/${ZAKAZ}" 2>/dev/null | paste -sd' ' -)"
 _dysk; export CHROOT_ODMAWIA=1; _snap --yes rollback "${M}"; unset CHROOT_ODMAWIA
 assert_eq "kopii nie da się przygotować: @ bez zmian, kopia usunięta" "1 vmlinuz-7.3.11 upgrade 0" "${KOD} $(_wersja "${S}.dysk/@") $(_kopie) $(_montowania)"
 _dysk; export ZAMIANA_ODMAWIA=1; _snap --yes rollback "${M}"; unset ZAMIANA_ODMAWIA
+assert_false "nieudane cofnięcie niczego nie zakazuje" test -e "${S}/${ZAKAZ}"
 assert_eq "zamiana się nie udaje: @ bez zmian, kopia usunięta" "1 vmlinuz-7.3.11 upgrade 0" "${KOD} $(_wersja "${S}.dysk/@") $(_kopie) $(_montowania)"
 _dysk; export MOUNT_ODMAWIA="proc"; _snap --yes rollback "${M}"; unset MOUNT_ODMAWIA
 assert_eq "nieudane montowanie: to samo" "1 vmlinuz-7.3.11 upgrade 0" "${KOD} $(_wersja "${S}.dysk/@") $(_kopie) $(_montowania)"
