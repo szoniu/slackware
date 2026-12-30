@@ -17,7 +17,9 @@ set -uo pipefail
 HASLO=/root/.haslo
 # Po numerze seryjnym z vm.sh: przy dwóch dyskach nazwa raz jest nasza, raz cudza
 dysk_o_numerze() { lsblk -dnro NAME,SERIAL | awk -v s="$1" '$2 == s { print "/dev/" $1; exit }'; }
-CZESC="$(dysk_o_numerze SLACKWARE-TEST)2"
+CZESC="$(dysk_o_numerze SLACKWARE-TEST)"
+# Z partycją wymiany system jest na trzeciej
+if [[ "$(blkid -s TYPE -o value "${CZESC}2" 2>/dev/null)" == sw* ]]; then CZESC+=3; else CZESC+=2; fi
 
 # cel <opcje> — zamontuj zainstalowany system w /mnt, otwierając kontener, gdy jest
 cel() {
