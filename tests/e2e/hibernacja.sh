@@ -10,6 +10,7 @@
 #   hibernacja.sh kolejnosc <dysk>       z dziennika initrd: kontener, wznowienie, porzucenie obrazu, montowanie
 #   hibernacja.sh kontrolna <dysk>       bez hibernacji: co sprawdzanie dysku mówi po odcięciu i po wyłączeniu
 #   hibernacja.sh migawka <dysk>         hibernacja, start z migawki, zmiany na dysku, zwykły start
+#   hibernacja.sh cofniecie <dysk>       slackpkg-snapshot rollback: do restartu bez hibernacji, potem działa
 #   hibernacja.sh obcy <dysk>            to samo z systemem, który pisze na dysku i gaśnie, zanim włączy wymianę
 #   hibernacja.sh bez_haka <dysk>        zepsuty most: initrd, który nie porzuca obrazu. Stara sesja MA wstać na
 #                                        zmienionym dysku; inaczej próba "obcy" niczego nie dowodzi
@@ -41,8 +42,8 @@ od_nowa() {
     cp "${VM_DIR}/$1-hib.vars.fd" "${VM_DIR}/$1.vars.fd"; cp "${VM_DIR}/$1-hib.txt" "${VM_DIR}/konf.txt"
     zimny "$1"
     # Narzędzia z tego drzewa, nie z dnia, w którym powstał wzór
-    tar -C "${HERE}/../../data/system" -cf - hibernation-setup 43_slackpkg-snapshot drop-image.sh | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - &&
-        install -m 755 "$d/hibernation-setup" /usr/local/sbin/ && install -m 755 "$d/43_slackpkg-snapshot" /etc/grub.d/ &&
+    tar -C "${HERE}/../../data/system" -cf - hibernation-setup slackpkg-snapshot 43_slackpkg-snapshot drop-image.sh | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - &&
+        install -m 755 "$d/hibernation-setup" /usr/local/sbin/ && install -m 755 "$d/43_slackpkg-snapshot" /etc/grub.d/ && install -m 755 "$d/slackpkg-snapshot" /usr/local/sbin/ &&
         mkdir -p /etc/dracut/hooks/pre-mount && install -m 755 "$d/drop-image.sh" /etc/dracut/hooks/pre-mount/11-drop-image.sh && rm -r "$d" && hibernation-setup on | tail -1; sync'
 }
 # praca — coś, co żyje tylko w pamięci: plik w /run i proces z liczbą, której nie ma na dysku
@@ -145,6 +146,18 @@ migawka() {
     ok "…a to, co zapisała migawka, jest" "200" "$(vm ssh 'ls /home | grep -c obcy')"
     caly "$1"; echo "MIGAWKA OK (praca ${n} przepadła, tak jak ma być)"
 }
+MOZE='gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate'
+cofniecie() {
+    od_nowa "$1"; local m n; vm ssh 'slackpkg-snapshot create >/dev/null; sync'; m=$(vm ssh 'slackpkg-snapshot list' | awk '/-manual/ { print $1; exit }')
+    ok "przed cofnięciem elogind hibernuje" "('yes',)" "$(vm ssh "${MOZE}")"
+    vm ssh "slackpkg-snapshot --yes rollback ${m}" | tail -2 | head -1
+    ok "po cofnięciu, a przed restartem: odmawia" "('no',)" "$(vm ssh "${MOZE}")"
+    vm ssh sync; wylacz; zimny "$1"
+    ok "po restarcie znów hibernuje" "('yes',)" "$(vm ssh "${MOZE}")"
+    n=$(praca); zahibernuj || die "nie zahibernowała"; zimny "$1"
+    ok "cofnięty system wstaje z hibernacji" "${n}" "$(zywa)"
+    caly "$1"; echo "COFNIĘCIE OK"
+}
 obcy() {
     od_nowa "$1"; przygotuj_obcy; praca >/dev/null; zahibernuj || die "nie zahibernowała"
     obcy_start "$1"; zimny "$1"
@@ -238,6 +251,6 @@ jadro() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|kolejnosc|kontrolna|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
-    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    wzor|od_nowa|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
+    *) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
