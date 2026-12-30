@@ -213,19 +213,31 @@ prad() {
     echo "PRĄD OK: w środek zapisu trafiło ${trafione} z $#"
 }
 
-mala() {
+# Wymiana 1500 MiB i samo jądro ustawione na nią, z pominięciem naszego narzędzia i elogind
+mala_wymiana() {
     od_nowa "$1"
     vm ssh 'swapoff /swap/swapfile; rm /swap/swapfile; btrfs filesystem mkswapfile --size 1500m /swap/swapfile > /dev/null && swapon /swap/swapfile'
+    vm ssh 'btrfs inspect-internal map-swapfile -r /swap/swapfile > /sys/power/resume_offset; lsblk -dnro MAJ:MIN /dev/mapper/cryptroot > /sys/power/resume'
+}
+mala() {
+    # Próba kontrolna: ta sama wymiana przy pustej pamięci wystarcza. Bez niej odmowa niżej mogłaby mieć inny powód
+    mala_wymiana "$1"; praca > /dev/null
+    zahibernuj 'echo disk > /sys/power/state' || die "jądro odmawia też przy pustej pamięci: próba nie mierzy braku miejsca"
+    mala_wymiana "$1"
     ok "narzędzie odmawia i mówi dlaczego" "hibernation-setup: the swap area has 1500 MiB, the memory 4908 MiB - it has to be at least as large - hibernation is off now" "$(vm ssh 'hibernation-setup on 2>&1 || true')"
     ok "kontrola zakłada blokadę" "Hibernation is off" "$(vm ssh 'hibernation-setup check || true' | cut -d: -f1)"
     ok "elogind jej nie proponuje" "('no',)" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')"
-    # Mimo wszystko, z pominięciem elogind i z pełną pamięcią
-    vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=3500M tmpfs /tmp/ram && head -c 3000M /dev/urandom > /tmp/ram/x; o=$(btrfs inspect-internal map-swapfile -r /swap/swapfile); echo $o > /sys/power/resume_offset; lsblk -dnro MAJ:MIN /dev/mapper/cryptroot > /sys/power/resume; cat /sys/power/resume /sys/power/resume_offset'
-    local n; n=$(praca)
-    ok "samo jądro: odmowa" "nie" "$(vm ssh 'd=$(awk "\$5 == \"/swap\" { print \$3 }" /proc/self/mountinfo); timeout 60 sh -c "echo disk > /sys/power/state" 2>/dev/null && echo tak || echo nie')"
-    ok "…a system działa dalej, z pracą" "${n}" "$(zywa)"
-    ok "…z braku miejsca" "1" "$(vm ssh 'dmesg | grep -c "Not enough free swap"')"
-    vm ssh 'dmesg | grep -iE "hibernation:|PM: .*swap|space" | tail -3 | cut -c1-110; sync'
+    local n mib; n=$(praca)
+    # 3000 MiB: jądro samo zapełnia wymianę, zanim zacznie zapis. 1800 MiB: miejsce kończy się w połowie obrazu.
+    # Dane losowe, bo zwykłe jądro pakuje i mieszczą się mimo wszystko
+    for mib in 3000 1800; do
+        vm ssh "mkdir -p /tmp/ram; mountpoint -q /tmp/ram || mount -t tmpfs -o size=3500M tmpfs /tmp/ram; rm -f /tmp/ram/x; swapoff /swap/swapfile; swapon /swap/swapfile; dmesg -C; head -c ${mib}M /dev/urandom > /tmp/ram/x"
+        ok "samo jądro, ${mib} MiB danych: odmowa" "nie" "$(vm ssh 'timeout 60 sh -c "echo disk > /sys/power/state" 2>/dev/null && echo tak || echo nie')"
+        vm ssh 'dmesg' > "${VM_DIR}/log/hib-mala-${mib}.log"
+        grep -E 'PM: (Image|Cannot|Not|Error|Wrote)|Allocated .* kbytes' "${VM_DIR}/log/hib-mala-${mib}.log" | tail -4 | cut -c1-110 || true
+        ok "…a system działa dalej, z pracą" "${n}" "$(zywa)"
+    done
+    vm ssh 'rm /tmp/ram/x; sync'
     caly "$1"; echo "MAŁA WYMIANA OK"
 }
 
