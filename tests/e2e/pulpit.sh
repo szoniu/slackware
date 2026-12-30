@@ -189,5 +189,5 @@ calosc() {
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
     sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|hibernacja|praca|calosc) "${cmd}" "$@" ;;
-    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -8,6 +8,7 @@
 #
 #   hibernacja.sh wzor <dysk>            kopia dysku dla pozostałych prób
 #   hibernacja.sh kolejnosc <dysk>       z dziennika initrd: kontener, wznowienie, porzucenie obrazu, montowanie
+#   hibernacja.sh kontrolna <dysk>       bez hibernacji: co sprawdzanie dysku mówi po odcięciu i po wyłączeniu
 #   hibernacja.sh migawka <dysk>         hibernacja, start z migawki, zmiany na dysku, zwykły start
 #   hibernacja.sh bez_haka <dysk>        zepsuty most: initrd, który nie porzuca obrazu. System plików MA się
 #                                        zepsuć; inaczej próba "migawka" niczego nie dowodzi
@@ -52,7 +53,15 @@ zahibernuj() {
     for i in $(seq 1 90); do vm stan >/dev/null || { echo "  pamięć zapisana, maszyna wyłączona po ${i} s"; return 0; }; sleep 1; done
     return 1
 }
-# dysk — z live ISO, bez montowania; ocenia program, który sprawdza system plików
+# dysk — z live ISO, bez montowania; ocenia program, który sprawdza system plików. Przedtem
+# maszyna ma się wyłączyć jak zwykle: po odcięciu prądu btrfs check zgłasza niedokończony
+# dziennik (csum missing in log) także na zdrowym dysku, bez hibernacji (próba "kontrolna")
+wylacz() {
+    local i; vm stan >/dev/null 2>&1 || return 0
+    vm ssh 'nohup sh -c "sleep 1; poweroff" > /dev/null 2>&1 < /dev/null &' 2>/dev/null || return 0
+    for i in $(seq 1 60); do vm stan >/dev/null || return 0; sleep 1; done
+    echo "  (maszyna nie wyłączyła się sama w 60 s)" >&2
+}
 dysk() {
     vm stop >/dev/null 2>&1; vm live "$1" >/dev/null 2>&1; vm wpusc >/dev/null
     sed -n 's/^HASLO_LUKS="\(.*\)" .*/\1/p' "${HERE}/instalacja.sh" | tr -d '\n' | vm ssh 'umask 077; cat > /root/.haslo'
@@ -64,7 +73,7 @@ dysk() {
         esac; [ -b /dev/mapper/proba ] && cryptsetup close proba; grep -iE "error|mismatch|failed|corrupt" /root/check.log | grep -v "no error" | head -6 >&2')
     vm stop >/dev/null; echo "${wy}"
 }
-caly() { local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-dysk.log"); [[ "${w}" == "btrfs check: 0, scrub: 0" || "${w}" == "e2fsck: 0" ]] || { cat "${VM_DIR}/log/hib-dysk.log"; die "system plików uszkodzony: ${w}"; }; echo "  OK   system plików cały: ${w}"; }
+caly() { local w; wylacz; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-dysk.log"); [[ "${w}" == "btrfs check: 0, scrub: 0" || "${w}" == "e2fsck: 0" ]] || { cat "${VM_DIR}/log/hib-dysk.log"; die "system plików uszkodzony: ${w}"; }; echo "  OK   system plików cały: ${w}"; }
 
 kolejnosc() {
     od_nowa "$1"
@@ -110,6 +119,11 @@ obcy_start() {
     vm shot "${VM_DIR}/hib-blad.png" >/dev/null; die "obcy start się nie skończył (hib-blad.png)"
 }
 
+kontrolna() {
+    od_nowa "$1"; vm ssh 'for i in $(seq 1 200); do head -c 300000 /dev/urandom > /home/obcy-$i; done; sync'
+    zimny "$1"; echo "  bez hibernacji, odcięta: $(dysk "$1" 2>&1 | paste -sd'|' - | cut -c1-250)"
+    zimny "$1"; caly "$1"; echo "KONTROLNA OK"
+}
 migawka() {
     od_nowa "$1"; vm ssh 'slackpkg-snapshot create | tail -1; sync'
     local n; n=$(praca); zahibernuj || die "nie zahibernowała"
@@ -214,6 +228,6 @@ jadro() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|kolejnosc|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
-    *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    wzor|od_nowa|kolejnosc|kontrolna|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
+    *) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
