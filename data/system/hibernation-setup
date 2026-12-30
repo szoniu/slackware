@@ -4,8 +4,9 @@
 # Hibernation writes the memory to the swap area and switches the computer off. To
 # find it again, the next start has to be told where it is, and has to look before
 # the disk is mounted. Without that the computer starts afresh and the unsaved work
-# is gone; mounted first and resumed later, the filesystem is destroyed. So the
-# desktop offers hibernation only while "check" finds everything in place.
+# is gone; mounted first and resumed later, what was written in between is lost, and
+# the filesystem may be with it. So the desktop offers hibernation only while "check"
+# finds everything in place.
 #
 # Installed by the Slackware installer, which uses it itself.
 set -uo pipefail

@@ -4,11 +4,13 @@
 #
 # Runs in the initrd after the attempt to resume and before the root is mounted. Who
 # gets here starts afresh, and the disk is about to change. An image that is still
-# there remembers the disk as it was: resumed one start later, it would write its old
-# state over the new one and destroy the filesystem. The kernel takes the mark off
-# when it reads an image. It does not read any when the start says "noresume", as the
-# snapshots in the GRUB menu do, and swapon, which would clear it as well, comes only
-# after the disks have been mounted.
+# there remembers the disk as it was: resumed one start later, it writes its old state
+# over the new one. In the test machine everything written in between was gone without a
+# word (30.12.2026); the kernel's documentation warns of a destroyed filesystem.
+#
+# The kernel takes the mark off when it reads an image. It does not read any when the
+# start says "noresume", as the snapshots in the GRUB menu do, and swapon, which would
+# clear it as well, comes only after the disks have been mounted.
 #
 # The mark is the end of the first page of the swap area: ten bytes of what was there
 # before, then "S1SUSPEND" and a zero. Putting the former back is what the kernel does.

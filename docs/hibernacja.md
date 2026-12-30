@@ -60,7 +60,7 @@ Partycji wymiany obok zaszyfrowanego systemu kreator nie oferuje, a `hibernation
 
 ## Kolejność w initrd
 
-To najgroźniejsze miejsce. Dysk zamontowany przed wznowieniem zmienia się, a obudzony system dalej pisze według swojej starej wiedzy. Zmierzone poniżej (`bez_haka`): system plików jest wtedy uszkodzony.
+To najgroźniejsze miejsce. Dysk zamontowany przed wznowieniem zmienia się, a obudzony system dalej pisze według swojej starej wiedzy. Zmierzone (`bez_haka`): stara sesja wstaje i wszystko, co zapisano na dysku pomiędzy, znika bez żadnego komunikatu. `btrfs check` nic wtedy nie zgłosił, bo na prawie pustym dysku btrfs nie zdążył użyć starych bloków. Dokumentacja jądra ostrzega przed zniszczonym systemem plików.
 
 1. dracut otwiera kontener LUKS kluczem z initrd (`initqueue`).
 2. `10-resume.sh` z modułu `resume` dracuta (hak `pre-mount`) podaje jądru urządzenie. Jeśli jest obraz, jądro **najpierw zdejmuje z niego znak**, a dopiero potem go wczytuje. Udane wznowienie nie wraca do initrd.
