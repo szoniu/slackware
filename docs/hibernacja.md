@@ -14,6 +14,8 @@ Komputer zapisuje pamięć w wymianie na dysku i wyłącza się całkiem. Nastę
 
 **Start z migawki** (GRUB, „Snapshots of the system”) porzuca zapisaną sesję: niezapisana praca z niej przepada, dysk zostaje cały.
 
+**Nieudane wznowienie** kończy się zwykłym startem. Zapisana sesja przepada, bo jądro kasuje jej znak, zanim zacznie ją wczytywać. Drugiej próby z tego samego obrazu nie ma i być nie może.
+
 **Włączenie później**, na działającym systemie z btrfs. Rozmiar to pamięć komputera zaokrąglona w górę do pełnego GiB, tutaj 16:
 
 ```bash
@@ -24,6 +26,17 @@ hibernation-setup on
 ```
 
 W `/etc/fstab` musi być linia `/swap/swapfile none swap sw 0 0`. Subwolumen `@swap` zamontowany w `/swap` powstaje przy instalacji z plikiem wymiany; w układzie bez niego trzeba go najpierw utworzyć, bo plik wymiany w `@` blokuje migawki ([`aktualizacja.md`](aktualizacja.md)). Po zrobieniu pliku od nowa zawsze jeszcze raz `hibernation-setup on`: nowy plik leży w innym miejscu dysku.
+
+System zainstalowany przed dodaniem hibernacji nie ma tego polecenia. Z katalogu repo, jako root:
+
+```bash
+install -m 755 data/system/hibernation-setup /usr/local/sbin/
+mkdir -p /etc/dracut/hooks/pre-mount
+install -m 755 data/system/drop-image.sh /etc/dracut/hooks/pre-mount/11-drop-image.sh
+install -m 755 data/system/43_slackpkg-snapshot /etc/grub.d/
+```
+
+W takim systemie migawki sprzed tej chwili startują z initrd, który nie umie porzucić zapisanej sesji. Po hibernacji nie uruchamiaj ich, a najlepiej je usuń (`slackpkg-snapshot delete`). Nowe instalacje mają ten hak od pierwszego dnia, także bez hibernacji.
 
 | Polecenie | Co robi |
 |---|---|
@@ -56,9 +69,9 @@ To najgroźniejsze miejsce. Dysk zamontowany przed wznowieniem zmienia się, a o
 
 Punkt 3 jest po to, żeby obraz nie przeżył startu, który go nie wznowił. Tak jest przy `noresume`, czyli przy każdym starcie z migawki: jądro wtedy na obraz nie patrzy. Znak zdejmuje też `swapon`, ale po zamontowaniu dysków, a przy pliku wymiany dopiero pod koniec `rc.S`. Prąd odcięty pomiędzy zostawiłby stary obraz obok zmienionego dysku.
 
-`hibernation-setup check` czyta tę kolejność z gotowego initrd, nie z założeń: `parse-resume.sh` ma przenosić wznowienie do `pre-mount` przed nasz hak, `init` ma wykonać `pre-mount` przed `mount`. Uruchamia się po każdym `geninitrd` (`/etc/geninitrd.d/post-install/20-hibernation.sh`), więc także po aktualizacji jądra i dracuta.
+`hibernation-setup check` czyta tę kolejność z gotowego initrd, nie z założeń: `parse-resume.sh` ma przenosić wznowienie do `pre-mount` przed nasz hak, biblioteka dracuta ma czytać nasz katalog po swoim, `init` ma wykonać `pre-mount` przed `mount`, a `dd`, którym hak pisze, ma być w środku. Uruchamia się po każdym `geninitrd` (`/etc/geninitrd.d/post-install/20-hibernation.sh`), więc także po aktualizacji jądra i dracuta.
 
-Nasz hak leży w `/etc/dracut/hooks`, miejscu przewidzianym na lokalne zmiany (`dracut.modules(7)`), a nie we własnym module dracuta: katalog modułów Slackware przeniósł między dracutem 112 a 113 z `/usr/lib64` do `/usr/lib`, więc moduł znikłby przy zwykłej aktualizacji.
+Nasz hak leży w `/etc/dracut/hooks`, miejscu przewidzianym na lokalne zmiany (`dracut.modules(7)`), a nie we własnym module dracuta: katalog modułów Slackware przeniósł między dracutem 112 a 113 z `/usr/lib64` do `/usr/lib`, więc moduł znikłby przy zwykłej aktualizacji. Hak jest w initrd każdego systemu, także bez hibernacji (`/etc/dracut.conf.d/zz-drop-image.conf`): migawka startuje ze swoim initrd, więc zrobiona przed włączeniem hibernacji też musi umieć porzucić obraz.
 
 ## Kiedy zostaje wyłączona
 

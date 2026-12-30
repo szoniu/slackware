@@ -218,6 +218,8 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Usterka | Skutek | Test | W void |
 |---|---|---|---|
 | Start z `noresume` (każda migawka z menu) nie patrzy na zapisany obraz, a znak obrazu zdejmuje dopiero `swapon` pod koniec `rc.S` | prąd odcięty pomiędzy: następny zwykły start wstaje ze starego obrazu i niszczy system plików | `test_hibernation`, `hibernacja.sh obcy` i `bez_haka` | niesprawdzone |
+| Hak tylko w initrd systemów z hibernacją, a migawka startuje ze swoim, starszym | migawka sprzed włączenia hibernacji zostawia stary obraz (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
+| Odmowa w fazie wymiany kończyła się przed założeniem blokady | hibernacja wybrana, nieustawiona i mimo to proponowana przez Plasmę (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
 | Własny moduł dracuta leżałby w katalogu, który Slackware przeniósł między dracutem 112 a 113 | initrd po zwykłej aktualizacji bez naszego haka | `test_hibernation`, `hibernacja.sh jadro` | nie dotyczy |
 | Narzędzie uruchomione po instalacji przyjmowało jawną partycję wymiany obok zaszyfrowanego systemu | pamięć razem z kluczem do dysku zapisana jawnie | `test_hibernation` | nie dotyczy |
 
