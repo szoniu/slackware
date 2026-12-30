@@ -69,13 +69,15 @@ _device_of() { findmnt -nro SOURCE "$@" 2>/dev/null | tail -n 1 | sed 's/\[.*//'
 # as safe as the system. A partition is not encrypted, and the saved memory holds the
 # key of the disk.
 reach_problem() {
-    local root
+    local root layers
     root=$(_device_of -M /)
     if [[ "${KIND}" == file ]]; then
         if [[ -z "${root}" || "$(_device_of -T "${SWAP}")" != "${root}" ]]; then echo "${SWAP#"${R}"} is not on the disk of the system"; fi
     elif [[ "${SWAP}" == /dev/dm-* ]]; then
         echo "${SWAP} is in a container the next start does not open - use a swap file"
-    elif [[ -z "${root}" ]] || lsblk -nso TYPE "${root}" 2>/dev/null | grep -x crypt >/dev/null; then
+    elif ! layers=$(lsblk -nso TYPE "${root}" 2>/dev/null) || [[ -z "${layers}" ]]; then
+        echo "${SWAP} is not encrypted, the system may be (lsblk does not tell) - use a swap file"
+    elif grep -qx crypt <<< "${layers}"; then
         echo "${SWAP} is not encrypted, the system is - use a swap file"
     fi
 }

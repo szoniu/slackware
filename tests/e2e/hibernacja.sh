@@ -10,8 +10,9 @@
 #   hibernacja.sh kolejnosc <dysk>       z dziennika initrd: kontener, wznowienie, porzucenie obrazu, montowanie
 #   hibernacja.sh kontrolna <dysk>       bez hibernacji: co sprawdzanie dysku mówi po odcięciu i po wyłączeniu
 #   hibernacja.sh migawka <dysk>         hibernacja, start z migawki, zmiany na dysku, zwykły start
-#   hibernacja.sh bez_haka <dysk>        zepsuty most: initrd, który nie porzuca obrazu. System plików MA się
-#                                        zepsuć; inaczej próba "migawka" niczego nie dowodzi
+#   hibernacja.sh obcy <dysk>            to samo z systemem, który pisze na dysku i gaśnie, zanim włączy wymianę
+#   hibernacja.sh bez_haka <dysk>        zepsuty most: initrd, który nie porzuca obrazu. Stara sesja MA wstać na
+#                                        zmienionym dysku; inaczej próba "obcy" niczego nie dowodzi
 #   hibernacja.sh prad <dysk> [sekundy]  prąd odcięty w trakcie zapisu pamięci
 #   hibernacja.sh mala <dysk>            wymiana mniejsza od pamięci: narzędzie, elogind i samo jądro
 #   hibernacja.sh zle_miejsce <dysk>     zły resume_offset, potem menu bez resume=
@@ -101,7 +102,13 @@ przygotuj_obcy() {
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 mount -o remount,rw /; mount -t proc proc /proc 2>/dev/null
 for i in $(seq 1 400); do head -c 300000 /dev/urandom > "/opt/obcy-$i"; done
-rm -rf /usr/doc /usr/man; sync; echo "psuj: zapisane" > /dev/kmsg; echo zapisane > /opt/obcy-koniec; sync; sleep 1
+rm -rf /usr/doc /usr/man; sync
+# Wiele zapisów z rzędu, jak w dzień pracy: btrfs pisze w nowe miejsca, a zwolnione zajmuje dopiero po chwili
+for r in $(seq 1 60); do
+    mkdir "/opt/r$r"; for i in $(seq 1 1200); do echo "$r $i $RANDOM" > "/opt/r$r/$i"; done; sync
+    rm -rf "/opt/r$(( r - 2 ))"; sync
+done
+sync; echo "psuj: zapisane" > /dev/kmsg; echo zapisane > /opt/obcy-koniec; sync; sleep 1
 echo 1 > /proc/sys/kernel/sysrq; echo o > /proc/sysrq-trigger; sleep 60
 PSUJ
     vm ssh "cat > /boot/grub/custom.cfg <<K
@@ -112,10 +119,11 @@ grep -c 'noresume init=/root/psuj.sh' /boot/grub/custom.cfg; sync" | sed 's/^/  
 obcy_start() {
     vm disk "$1" >/dev/null 2>&1; haslo
     local i; for i in $(seq 1 100); do if grep -aF 'proba' "${VM_DIR}/serial.log" >/dev/null; then break; fi; sleep 0.2; done
-    # Podmenu z migawkami jest ostatnie albo go nie ma; nasz wpis ma skrót: pierwsza litera nie działa, więc strzałki
-    vm qmp key end; sleep 0.5; if grep -aF 'Snapshots of the system' "${VM_DIR}/serial.log" >/dev/null; then vm qmp key up; sleep 0.5; fi
+    # Od końca: migawki (gdy są), "Detect and boot other operating systems", nasz wpis
+    vm qmp key end; sleep 0.5; vm qmp key up; sleep 0.5
+    if grep -aF 'Snapshots of the system' "${VM_DIR}/serial.log" >/dev/null; then vm qmp key up; sleep 0.5; fi
     vm shot "${VM_DIR}/hib-menu.png" >/dev/null; vm qmp key ret
-    for i in $(seq 1 90); do vm stan >/dev/null || { echo "  obcy start zapisał na dysku i wyłączył maszynę"; return 0; }; sleep 1; done
+    for i in $(seq 1 240); do vm stan >/dev/null || { echo "  obcy start zapisał na dysku i wyłączył maszynę"; return 0; }; sleep 1; done
     vm shot "${VM_DIR}/hib-blad.png" >/dev/null; die "obcy start się nie skończył (hib-blad.png)"
 }
 
@@ -141,7 +149,7 @@ obcy() {
     od_nowa "$1"; przygotuj_obcy; praca >/dev/null; zahibernuj || die "nie zahibernowała"
     obcy_start "$1"; zimny "$1"
     ok "po obcym zapisie: start od zera" "przepadła" "$(zywa)"
-    ok "…z tym, co tamten zapisał" "401" "$(vm ssh 'ls /opt | grep -c obcy')"
+    ok "…z tym, co tamten zapisał" "401 r59 r60" "$(vm ssh 'ls /opt | grep -c obcy; ls -d /opt/r* | sed s,/opt/,,' | paste -sd' ' -)"
     caly "$1"; echo "OBCY START OK"
 }
 bez_haka() {
@@ -151,12 +159,14 @@ bez_haka() {
     praca >/dev/null; zahibernuj 'echo disk > /sys/power/state' || die "nie zahibernowała"
     obcy_start "$1"
     vm disk "$1" >/dev/null 2>&1; haslo; sleep 25
-    vm ssh 'cat /run/z-procesu; ls /usr/doc | wc -l; dmesg | grep -iE "btrfs.*(error|transid|corrupt)" | tail -4' 2>/dev/null | cut -c1-150 || true
+    local stara; stara=$(vm ssh 'cat /run/z-procesu 2>/dev/null; ls /opt | grep -c obcy' 2>/dev/null | paste -sd' ' -) || true
     vm shot "${VM_DIR}/hib-bez-haka.png" >/dev/null || true
-    vm ssh 'for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync' 2>/dev/null || true
-    local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-bez-haka.log"); echo "  ${w}"; head -4 "${VM_DIR}/log/hib-bez-haka.log"
-    [[ "${w}" != "btrfs check: 0, scrub: 0" && "${w}" != "e2fsck: 0" ]] || die "bez haka nic się nie zepsuło: próba nie widzi tego, przed czym ma chronić"
-    echo "MOST: bez porzucenia obrazu system plików jest uszkodzony"
+    # Pierwsza liczba: proces sprzed hibernacji. Druga: pliki obcego startu, których obudzony system nie widzi
+    echo "  proces sprzed hibernacji i pliki obcego startu: ${stara:-maszyna nie odpowiada}"
+    vm ssh 'echo 3 > /proc/sys/vm/drop_caches; find / -xdev -type f -exec md5sum {} + > /dev/null 2>/root/odczyt.log; wc -l < /root/odczyt.log; for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync; dmesg | grep -iE "btrfs.*(error|transid|corrupt|csum)" | tail -4' 2>&1 | cut -c1-160 | sed 's/^/    /' || true
+    local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-bez-haka.log"); echo "  ${w}"; head -5 "${VM_DIR}/log/hib-bez-haka.log" | cut -c1-160
+    [[ "${stara}" != "przepadła"* && "${stara}" == *" 0" ]] || die "bez haka stary obraz nie wstał: próba nie widzi tego, przed czym ma chronić"
+    echo "MOST: bez porzucenia obrazu system wstaje ze starej pamięci na zmienionym dysku"
 }
 
 prad() {
@@ -229,5 +239,5 @@ jadro() {
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
     wzor|od_nowa|kolejnosc|kontrolna|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
-    *) sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

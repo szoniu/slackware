@@ -27,7 +27,7 @@ case "$*" in
     "-nro FSTYPE -T ${S}/"*) echo "${FS:-btrfs}" ;;
 esac
 ATRAPA
-_atrapa lsblk <<< 'case "$*" in "-nso TYPE /dev/mapper/"*) printf "crypt\npart\ndisk\n" ;; "-nso TYPE "*) printf "part\ndisk\n" ;; esac'
+_atrapa lsblk <<< '[[ -z "${LSBLK_PADA:-}" ]] || exit 1; case "$*" in "-nso TYPE /dev/mapper/"*) printf "crypt\npart\ndisk\n" ;; "-nso TYPE "*) printf "part\ndisk\n" ;; esac'
 _atrapa btrfs <<< '[[ "$*" == "inspect-internal map-swapfile -r ${S}/swap/swapfile" ]] && echo "${OFFSET-455476}"'
 _atrapa filefrag <<'ATRAPA'
 printf 'Filesystem type is: ef53\nFile size of %s is 5368709120 (1310720 blocks of 4096 bytes)\n' "${*: -1}"
@@ -113,6 +113,7 @@ _system zram; H on; _nie "sam zram" "no swap file or swap partition in use"
 _system obca; H on; _nie "wymiana, której nie ma w fstab, bo następny start jej nie włączy" "no swap file or swap partition in use"
 _system partycja; echo "/dev/mapper/cryptroot[/@]" > "${S}.root"; H on
 _nie "jawna partycja obok zaszyfrowanego systemu: pamięć z kluczami leżałaby otwarta" "is not encrypted, the system is"
+_system partycja; LSBLK_PADA=1 H on; _nie "nie wiadomo, czy system jest zaszyfrowany: odmowa, nie zgoda" "is not encrypted, the system"
 _system partycja; sed -i 's#^/dev/sda2 #/dev/dm-1 #' "${S}/proc/swaps"; sed -i 's#^UUID=[^ ]* none#/dev/dm-1 none#' "${S}/etc/fstab"; H on
 _nie "wymiana w osobnym kontenerze, którego initrd nie otwiera" "the next start does not open"
 _system; DYSK_PLIKU=/dev/sdb1 H on; _nie "plik na innym dysku niż system" "is not on the disk of the system"
