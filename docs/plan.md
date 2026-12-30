@@ -217,7 +217,7 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 
 | Usterka | Skutek | Test | W void |
 |---|---|---|---|
-| Start z `noresume` (każda migawka z menu) nie patrzy na zapisany obraz, a znak obrazu zdejmuje dopiero `swapon` pod koniec `rc.S` | prąd odcięty pomiędzy: następny zwykły start wstaje ze starej pamięci i kasuje wszystko, co zapisano na dysku pomiędzy | `test_hibernation`, `hibernacja.sh obcy` i `bez_haka` | niesprawdzone |
+| Start z `noresume` (każda migawka z menu) nie patrzy na zapisany obraz, a znak obrazu zdejmuje dopiero `swapon` pod koniec `rc.S` | prąd odcięty pomiędzy: następny zwykły start wstaje ze starej pamięci: na btrfs znika wszystko, co zapisano pomiędzy, na ext4 system plików jest uszkodzony | `test_hibernation`, `hibernacja.sh obcy` i `bez_haka` | niesprawdzone |
 | Hak tylko w initrd systemów z hibernacją, a migawka startuje ze swoim, starszym | migawka sprzed włączenia hibernacji zostawia stary obraz (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
 | Odmowa w fazie wymiany kończyła się przed założeniem blokady | hibernacja wybrana, nieustawiona i mimo to proponowana przez Plasmę (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
 | Po `slackpkg-snapshot rollback`, a przed restartem menu jest już z migawki, a Plasma dalej proponuje hibernację | komputer zapisuje pamięć i startuje od zera (znalezione w przeglądzie) | `test_snapshots`, `hibernacja.sh cofniecie` | nie dotyczy |

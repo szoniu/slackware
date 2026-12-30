@@ -7,6 +7,7 @@
 # na ekranie "pulpit.sh praca".
 #
 #   hibernacja.sh wzor <dysk>            kopia dysku dla pozostałych prób
+#   hibernacja.sh wraca <dysk>           dobra droga: zapis, zimny start, ta sama sesja, dysk cały
 #   hibernacja.sh kolejnosc <dysk>       z dziennika initrd: kontener, wznowienie, porzucenie obrazu, montowanie
 #   hibernacja.sh kontrolna <dysk>       bez hibernacji: co sprawdzanie dysku mówi po odcięciu i po wyłączeniu
 #   hibernacja.sh migawka <dysk>         hibernacja, start z migawki, zmiany na dysku, zwykły start
@@ -74,11 +75,16 @@ dysk() {
         case $(blkid -s TYPE -o value $p) in
             btrfs) btrfs check --readonly $p > /root/check.log 2>&1; k=$?; mkdir -p /m; mount -o ro $p /m 2>>/root/check.log && btrfs scrub start -Br /m >> /root/check.log 2>&1; s=$?; umount /m; echo "btrfs check: $k, scrub: $s" ;;
             ext4)  e2fsck -fn $p > /root/check.log 2>&1; echo "e2fsck: $?" ;;
+            xfs)   xfs_repair -n $p > /root/check.log 2>&1; echo "xfs_repair: $?" ;;
         esac; [ -b /dev/mapper/proba ] && cryptsetup close proba; grep -iE "error|mismatch|failed|corrupt" /root/check.log | grep -v "no error" | head -6 >&2')
     vm stop >/dev/null; echo "${wy}"
 }
-caly() { local w; wylacz; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-dysk.log"); [[ "${w}" == "btrfs check: 0, scrub: 0" || "${w}" == "e2fsck: 0" ]] || { cat "${VM_DIR}/log/hib-dysk.log"; die "system plików uszkodzony: ${w}"; }; echo "  OK   system plików cały: ${w}"; }
+caly() { local w; wylacz; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-dysk.log"); [[ "${w}" == "btrfs check: 0, scrub: 0" || "${w}" == "e2fsck: 0" || "${w}" == "xfs_repair: 0" ]] || { cat "${VM_DIR}/log/hib-dysk.log"; die "system plików uszkodzony: ${w}"; }; echo "  OK   system plików cały: ${w}"; }
 
+wraca() {
+    od_nowa "$1"; local n; n=$(praca); zahibernuj || die "nie zahibernowała"; zimny "$1"
+    ok "sesja wraca" "${n}" "$(zywa)"; caly "$1"; echo "WRACA OK"
+}
 kolejnosc() {
     od_nowa "$1"
     # rd.debug: powłoka initrd zapisuje każde swoje polecenie. Samo jądro milczy, gdy obrazu nie ma
@@ -294,6 +300,6 @@ jadro() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|dysk|caly) "${cmd}" "$@" ;;
-    *) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    wzor|od_nowa|wraca|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|dysk|caly) "${cmd}" "$@" ;;
+    *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -60,7 +60,7 @@ Partycji wymiany obok zaszyfrowanego systemu kreator nie oferuje, a `hibernation
 
 ## Kolejność w initrd
 
-To najgroźniejsze miejsce. Dysk zamontowany przed wznowieniem zmienia się, a obudzony system dalej pisze według swojej starej wiedzy. Zmierzone (`bez_haka`): stara sesja wstaje i wszystko, co zapisano na dysku pomiędzy, znika bez żadnego komunikatu. `btrfs check` nic wtedy nie zgłosił, bo na prawie pustym dysku btrfs nie zdążył użyć starych bloków. Dokumentacja jądra ostrzega przed zniszczonym systemem plików.
+To najgroźniejsze miejsce. Dysk zamontowany przed wznowieniem zmienia się, a obudzony system dalej pisze według swojej starej wiedzy. Zmierzone (`bez_haka`): stara sesja wstaje bez żadnego komunikatu. Na ext4 system plików jest potem uszkodzony. Na btrfs znika wszystko, co zapisano pomiędzy, a `btrfs check` nic nie zgłasza; na prawie pustym dysku mógł po prostu jeszcze nie użyć starych bloków.
 
 1. dracut otwiera kontener LUKS kluczem z initrd (`initqueue`).
 2. `10-resume.sh` z modułu `resume` dracuta (hak `pre-mount`) podaje jądru urządzenie. Jeśli jest obraz, jądro **najpierw zdejmuje z niego znak**, a dopiero potem go wczytuje. Udane wznowienie nie wraca do initrd.
@@ -109,18 +109,20 @@ Commit przy każdej próbie jest tym, na którym szła. Tabela podaje ostatni pr
 
 | Próba zła | Wynik | Commit |
 |---|---|---|
-| Kolejność w prawdziwym initrd (`rd.debug`) | kontener, wznowienie, porzucenie obrazu, montowanie | 5c8b685 |
-| Start z migawki po hibernacji, zapis na dysku, zwykły start | sesja porzucona, zmiany są, dysk cały | 9d42a1d |
-| Start, który pisze na dysku i gaśnie przed włączeniem wymiany | zwykły start od zera, zmiany są, dysk cały | 2a3b2cf (LUKS, btrfs), d3f0b1d (partycja) |
-| To samo z initrd bez naszego haka | **stara sesja wstaje, zmiany znikają bez komunikatu**, `btrfs check` nic nie zgłasza | 2a3b2cf |
+| Kolejność w prawdziwym initrd (`rd.debug`) | kontener, wznowienie, porzucenie obrazu, montowanie | 9eb1529 |
+| Start z migawki po hibernacji, zapis na dysku, zwykły start | sesja porzucona, zmiany są, dysk cały | 9eb1529 |
+| Start, który pisze na dysku i gaśnie przed włączeniem wymiany | zwykły start od zera, zmiany są, dysk cały | 9eb1529 (LUKS, btrfs), d3f0b1d (partycja) |
+| To samo z initrd bez naszego haka, btrfs | **stara sesja wstaje, zmiany znikają bez komunikatu**, `btrfs check` nic nie zgłasza | 24a38fa |
+| To samo z initrd bez naszego haka, ext4 | **stara sesja wstaje, system plików uszkodzony** (`e2fsck` 4) | 24a38fa |
 | Zły `resume_offset` w menu | elogind i jądro odmawiają, praca zostaje | 2a3b2cf |
 | Menu bez `resume=`, blokada zdjęta ręcznie | start od zera, dysk cały; po przywróceniu `resume=` stary obraz nie wraca | 2a3b2cf |
-| Wymiana mniejsza od pamięci | @@ | @@ |
-| Prąd odcięty w trakcie zapisu pamięci | @@ | @@ |
+| Wymiana 1500 MiB przy 5 GB pamięci | narzędzie i elogind odmawiają | 4352694 |
+| Ta sama wymiana, samo jądro z pominięciem blokady | przy pustej pamięci zapisuje. Przy 3000 MiB danych nie ma gdzie zacząć, przy 1800 MiB przerywa na 60% zapisu z braku miejsca (`-28`); w obu razach system działa dalej z pracą, dysk cały | 4352694 |
+| Prąd odcięty w trakcie zapisu pamięci: przy 47% i 76% obrazu (LUKS, btrfs), 35% i 80% (partycja, ext4) | start od zera, dysk cały, wymiana działa. Po zapisaniu całości sesja wraca mimo odcięcia | 98cf658 |
 | Nowe jądro bez restartu, hibernacja, start | przed poprawką **sesja przepadała**, dysk cały; teraz elogind odmawia do restartu, a potem działa | da7299d, 3e60945 |
 | Zmiana bez restartu, każda osobno | nowy initrd i nowy GRUB: sesja wraca; nowe jądro: przepada | 113be5e |
-| Cofnięcie do migawki, przed restartem i po nim | @@ | @@ |
+| Cofnięcie do migawki, przed restartem i po nim | do restartu elogind odmawia, potem hibernacja działa | 9eb1529 |
 
-**Próba kontrolna.** Po samym odcięciu prądu, bez hibernacji, `btrfs check` zgłasza `csum missing in log`. To niedokończony dziennik, a nie uszkodzenie: znika po zwykłym starcie. Dlatego dysk jest sprawdzany po zwykłym wyłączeniu.
+**Próba kontrolna.** Po samym odcięciu prądu, bez hibernacji, `btrfs check` zgłasza `csum missing in log`. To niedokończony dziennik, a nie uszkodzenie: znika po zwykłym starcie. Dlatego dysk jest sprawdzany po zwykłym wyłączeniu. Na ext4 `e2fsck` nie zgłasza po samym odcięciu nic, więc uszkodzenie bez haka pochodzi ze starej sesji.
 
 **Czego maszyna nie sprawdzi:** uśpienia i hibernacji na prawdziwym laptopie, zamknięcia klapy, pustej baterii, prawdziwej karty graficznej po wznowieniu. Z wirtualną kartą 3D jądro odmawia hibernacji od razu, więc próby idą na zwykłym VGA.
