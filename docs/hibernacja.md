@@ -100,12 +100,12 @@ Commit przy każdej próbie jest tym, na którym szła. Tabela podaje ostatni pr
 
 | Układ | Zapis, zimny start, sesja wraca | Commit |
 |---|---|---|
-| LUKS, btrfs, plik na `@swap` | @@ | @@ |
-| bez LUKS, btrfs, plik na `@swap` | @@ | @@ |
-| LUKS, ext4, plik w `/var` | tak | d3f0b1d |
+| LUKS, btrfs, plik na `@swap` | tak, także po aktualizacji jądra i restarcie | 3e60945 |
+| bez LUKS, btrfs, plik na `@swap` | tak | da7299d |
+| LUKS, ext4, plik w `/var` | tak | da7299d |
 | bez LUKS, xfs, plik w `/var` | tak | d3f0b1d |
 | bez LUKS, ext4, partycja wymiany | tak | d3f0b1d |
-| pełny zestaw, Plasma, edytor z niezapisanym tekstem | @@ | @@ |
+| pełny zestaw z kreatora, Plasma, LUKS, btrfs: edytor z niezapisanym tekstem, hibernacja przez Plasmę | tak: ten sam proces i okno, tekst zapisany do pliku dopiero po wznowieniu; ekran po starcie jest zablokowany | 3e60945 |
 
 | Próba zła | Wynik | Commit |
 |---|---|---|
@@ -117,7 +117,8 @@ Commit przy każdej próbie jest tym, na którym szła. Tabela podaje ostatni pr
 | Menu bez `resume=`, blokada zdjęta ręcznie | start od zera, dysk cały; po przywróceniu `resume=` stary obraz nie wraca | 2a3b2cf |
 | Wymiana mniejsza od pamięci | @@ | @@ |
 | Prąd odcięty w trakcie zapisu pamięci | @@ | @@ |
-| Nowe jądro bez restartu, hibernacja, start | @@ | @@ |
+| Nowe jądro bez restartu, hibernacja, start | przed poprawką **sesja przepadała**, dysk cały; teraz elogind odmawia do restartu, a potem działa | da7299d, 3e60945 |
+| Zmiana bez restartu, każda osobno | nowy initrd i nowy GRUB: sesja wraca; nowe jądro: przepada | 113be5e |
 | Cofnięcie do migawki, przed restartem i po nim | @@ | @@ |
 
 **Próba kontrolna.** Po samym odcięciu prądu, bez hibernacji, `btrfs check` zgłasza `csum missing in log`. To niedokończony dziennik, a nie uszkodzenie: znika po zwykłym starcie. Dlatego dysk jest sprawdzany po zwykłym wyłączeniu.
