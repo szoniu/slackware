@@ -26,7 +26,9 @@ fi
 ok "ESP" "vfat" "$(findmnt -no FSTYPE /boot/efi)"
 ok "/dev/shm" "tmpfs" "$(findmnt -no FSTYPE /dev/shm)"
 ok "devpts" "devpts" "$(findmnt -no FSTYPE /dev/pts)"
-if [[ "${SWAP_TYPE:-zram}" == file ]]; then
+if [[ "${SWAP_TYPE:-zram}" == file && "${FILESYSTEM:-btrfs}" != btrfs ]]; then
+    ok "plik wymiany, także po restarcie" "/var/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
+elif [[ "${SWAP_TYPE:-zram}" == file ]]; then
     ok "plik wymiany poza @, także po restarcie" "/swap/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
     ok "/swap na @swap" "[/@swap]" "$(zrodlo /swap)"
 elif [[ "${SWAP_TYPE:-zram}" == partition ]]; then

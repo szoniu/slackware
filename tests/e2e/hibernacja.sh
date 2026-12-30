@@ -20,6 +20,7 @@
 #   hibernacja.sh jadro <dysk>           nowe jądro bez restartu i hibernacja; dysk z "aktualizacja.sh stary"
 #                                        i HIBERNATION=yes
 #   hibernacja.sh dysk <dysk>            sam odczyt: btrfs check albo e2fsck z live ISO
+#   hibernacja.sh caly <dysk>            to samo po zwykłym wyłączeniu działającej maszyny; pada, gdy coś jest nie tak
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
@@ -262,6 +263,6 @@ jadro() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
-    *) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    wzor|od_nowa|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk|caly) "${cmd}" "$@" ;;
+    *) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
