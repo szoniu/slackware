@@ -50,7 +50,7 @@ Zapory instalator nie zakłada, a `sshd` jest wyłączony. Odpowiadają (`ntpd` 
 
 ## Znane ograniczenia
 
-- **Hibernacja jest wyłączona** (`/etc/elogind/sleep.conf.d/10-no-hibernation.conf`), uśpienie do pamięci zostaje. Instalator nie ustawia `resume=`, więc komputer po hibernacji startowałby od zera, bez niezapisanej pracy, a Plasma potrafi ją wybrać sama przy pustej baterii. Zmierzone 29.12.2026 na systemie bez tej blokady: maszyna zapisała pamięć, wyłączyła się po 7 s i wstała od zera (`pulpit.sh hibernacja`, zwykły VGA; z wirtualną kartą 3D jądro odmawia hibernacji od razu). Włączenie jej na dobre to osobne zadanie, #13.
+- **Hibernacja działa tylko, gdy ją wybrano** przy instalacji albo włączono potem (`hibernation-setup on`), bo potrzebuje wymiany na dysku wielkości pamięci. W pozostałych przypadkach Plasma jej nie proponuje (`/etc/elogind/sleep.conf.d/10-no-hibernation.conf`): komputer wstałby od zera, bez niezapisanej pracy. Uśpienie do pamięci działa zawsze. Budowa i próby: [`hibernacja.md`](hibernacja.md).
 - Monitor podłączony po pierwszym logowaniu dostaje domyślny obraz Breeze, a nie kolor. Plasma nie ma na to ustawienia systemowego bez podmiany całego motywu.
 - Mapa konsoli bez dokładnego odpowiednika (na przykład `cz-lat2`, `fr-afnor`) dostaje najbliższy układ, a podsumowanie instalacji to mówi.
 - Mapa bez żadnego odpowiednika (na przykład `neo`, `dvorak-de`) zostawia układ US, też ze wzmianką.

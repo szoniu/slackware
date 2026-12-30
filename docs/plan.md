@@ -213,6 +213,14 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Kontrola menu po aktualizacji patrzyła tylko na ostatni plik z linii `initrd` | brakujący mikrokod zatrzymuje GRUB-a, a kontrola mówi „w porządku” | `test_snapshots` | nie dotyczy |
 | `blockdev` i `fsfreeze` nie były wśród wymaganych narzędzi live ISO | bez nich `--resume` niczego nie widzi, a xfs po odciętym prądzie ginie z oczu | `test_livetools` | niesprawdzone |
 
+### Znalezione przy hibernacji (#13)
+
+| Usterka | Skutek | Test | W void |
+|---|---|---|---|
+| Start z `noresume` (każda migawka z menu) nie patrzy na zapisany obraz, a znak obrazu zdejmuje dopiero `swapon` pod koniec `rc.S` | prąd odcięty pomiędzy: następny zwykły start wstaje ze starego obrazu i niszczy system plików | `test_hibernation`, `hibernacja.sh obcy` i `bez_haka` | niesprawdzone |
+| Własny moduł dracuta leżałby w katalogu, który Slackware przeniósł między dracutem 112 a 113 | initrd po zwykłej aktualizacji bez naszego haka | `test_hibernation`, `hibernacja.sh jadro` | nie dotyczy |
+| Narzędzie uruchomione po instalacji przyjmowało jawną partycję wymiany obok zaszyfrowanego systemu | pamięć razem z kluczem do dysku zapisana jawnie | `test_hibernation` | nie dotyczy |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).

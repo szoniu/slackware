@@ -61,6 +61,7 @@ Instalator ma zapisany odcisk klucza Slackware. Sprawdza nim listę pakietów i 
 - Okna z prośbą o uprawnienia przyjmują Twoje hasło, tak jak `sudo`.
 - Co z tego ustawia instalator, co słucha w sieci i co zrobić, gdy ekran logowania jest czarny: [`docs/pulpit.md`](docs/pulpit.md).
 - Czas: zegar sprzętowy jest w UTC, a `ntpd` bierze czas z `pool.ntp.org` przy każdym starcie. Instalator zapisuje czas do zegara sprzętowego, gdy zgadza się z zegarem serwera pakietów; inaczej mówi o tym w podsumowaniu (typowo po Windows) i poprawi to `ntpd`, gdy komputer ma sieć. Bez `ntpd`: `chmod -x /etc/rc.d/rc.ntpd`.
+- Hibernacja (zapis sesji na dysk i pełne wyłączenie) jest do wyboru w kreatorze przy pliku albo partycji wymiany, domyślnie „nie”. Zajmuje na dysku tyle, ile komputer ma pamięci. Włączenie później, `hibernation-setup on`, i czego nie robić z zahibernowanym komputerem: [`docs/hibernacja.md`](docs/hibernacja.md).
 - Drukowanie jest wyłączone, tak jak w dystrybucji: `chmod +x /etc/rc.d/rc.cups`, od razu `/etc/rc.d/rc.cups start`.
 - Serwer SSH jest zainstalowany, ale wyłączony. Włącza go `chmod +x /etc/rc.d/rc.sshd`, od razu `/etc/rc.d/rc.sshd start`.
 - Aktualizacje na btrfs z migawkami: `slackpkg-snapshot`. Najpierw robi migawkę systemu razem z jądrem i dodaje ją do menu GRUB-a, potem uruchamia `slackpkg`.

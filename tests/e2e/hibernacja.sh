@@ -25,6 +25,7 @@ inst() { bash "${HERE}/instalacja.sh" "$@"; }
 akt()  { bash "${HERE}/aktualizacja.sh" "$@"; }
 die()  { echo "hibernacja.sh: $*" >&2; exit 1; }
 ok()   { if [[ "$2" == "$3" ]]; then echo "  OK   $1: $3"; else echo "  ŹLE  $1: oczekiwano '$2', jest '$3'"; exit 1; fi; }
+haslo() { if grep -q '^LUKS_ENABLED=yes' "${VM_DIR}/konf.txt"; then inst otworz >/dev/null; fi; }
 zimny() { vm stop >/dev/null 2>&1; inst start_z_dysku "$1" 2>/dev/null | tail -1; }
 
 wzor() {
@@ -51,9 +52,6 @@ zahibernuj() {
     for i in $(seq 1 90); do vm stan >/dev/null || { echo "  pamięć zapisana, maszyna wyłączona po ${i} s"; return 0; }; sleep 1; done
     return 1
 }
-# Sygnatura strony, od której zaczyna się plik wymiany, czytana w działającym systemie
-ZNAK='o=$(sed -n "s/.*resume_offset=\([0-9]*\).*/\1/p" /proc/cmdline); dd if=/dev/mapper/cryptroot bs=1 skip=$(( o * 4096 + 4086 )) count=10 iflag=direct 2>/dev/null | tr -d "\0"; dd if=/swap/swapfile bs=1 skip=4086 count=10 2>/dev/null | tr -d "\0"'
-
 # dysk — z live ISO, bez montowania; ocenia program, który sprawdza system plików
 dysk() {
     vm stop >/dev/null 2>&1; vm live "$1" >/dev/null 2>&1; vm wpusc >/dev/null
@@ -103,7 +101,7 @@ K
 grep -c 'noresume init=/root/psuj.sh' /boot/grub/custom.cfg; sync" | sed 's/^/  wpisów obcego startu: /'
 }
 obcy_start() {
-    vm disk "$1" >/dev/null 2>&1; inst otworz >/dev/null
+    vm disk "$1" >/dev/null 2>&1; haslo
     local i; for i in $(seq 1 100); do if grep -aF 'proba' "${VM_DIR}/serial.log" >/dev/null; then break; fi; sleep 0.2; done
     # Podmenu z migawkami jest ostatnie albo go nie ma; nasz wpis ma skrót: pierwsza litera nie działa, więc strzałki
     vm qmp key end; sleep 0.5; if grep -aF 'Snapshots of the system' "${VM_DIR}/serial.log" >/dev/null; then vm qmp key up; sleep 0.5; fi
@@ -138,7 +136,7 @@ bez_haka() {
     vm ssh "sed -i '/^install_items/d' /etc/dracut.conf.d/zz-hibernation.conf; geninitrd 2>&1 | grep 'Hibernation is off'; sync"
     praca >/dev/null; zahibernuj 'echo disk > /sys/power/state' || die "nie zahibernowała"
     obcy_start "$1"
-    vm disk "$1" >/dev/null 2>&1; inst otworz >/dev/null; sleep 25
+    vm disk "$1" >/dev/null 2>&1; haslo; sleep 25
     vm ssh 'cat /run/z-procesu; ls /usr/doc | wc -l; dmesg | grep -iE "btrfs.*(error|transid|corrupt)" | tail -4' 2>/dev/null | cut -c1-150 || true
     vm shot "${VM_DIR}/hib-bez-haka.png" >/dev/null || true
     vm ssh 'for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync' 2>/dev/null || true
@@ -158,7 +156,7 @@ prad() {
         if ! vm stan >/dev/null; then wynik="zapis skończony przed odcięciem"; else vm odetnij >/dev/null; wynik="prąd odcięty"; fi
         zimny "${dysk}"
         echo "  po ${t} s: ${wynik}; praca: $(zywa); $(vm ssh 'dmesg | grep -E "hibernation: (hibernation exit|Read)|dropped now" | tail -1 | cut -c1-90')"
-        ok "wymiana działa dalej" "1" "$(vm ssh 'grep -c /swap/swapfile /proc/swaps')"
+        ok "wymiana działa dalej" "1" "$(vm ssh 'grep -cE " (file|partition)|[[:space:]](file|partition)[[:space:]]" /proc/swaps')"
         caly "${dysk}"
     done
     echo "PRĄD OK"

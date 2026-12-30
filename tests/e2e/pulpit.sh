@@ -11,6 +11,8 @@
 #   pulpit.sh blokada [zrzut.png]     blokada, złe hasło, dobre hasło
 #   pulpit.sh wylacz [zrzut.png]      wyłączenie z menu programów
 #   pulpit.sh hibernacja <dysk>       czy system hibernuje, a jeśli tak, to czy z tego wstaje
+#   pulpit.sh praca <dysk> <katalog zrzutów>     to samo tak, jak widzi człowiek: edytor z niezapisanym tekstem,
+#                                     hibernacja przez Plasmę, po włączeniu tekst dalej jest; VM_GPU=fhd
 #   pulpit.sh calosc <dysk> <katalog zrzutów>    zimny start i wszystko po kolei
 #
 # Miejsca kliknięć są z ekranu 1920x1080 i Plasmy 6.7. Po większej zmianie wyglądu
@@ -139,6 +141,36 @@ hibernacja() {
     if vm ssh 'test -e /run/niezapisana-praca'; then echo "HIBERNACJA DZIAŁA"; else die "po hibernacji system wstał od zera: niezapisana praca przepadła"; fi
 }
 
+# praca <dysk> <katalog zrzutów> — tekst trafia do pliku dopiero po wznowieniu, klawiszami w tym samym oknie
+praca() {
+    local dysk="$1" z="$2" i pid tekst="to jest niezapisany tekst" pm="gdbus call --session --dest org.freedesktop.PowerManagement --object-path /org/freedesktop/PowerManagement --method org.freedesktop.PowerManagement"
+    mkdir -p "${z}"; vm stop >/dev/null; inst start_z_dysku "${dysk}" | tail -1
+    sddm; zaloguj "${z}/1-pulpit.png"
+    vm ssh 'rm -f /home/jan/notatka.txt; install -o jan -g jan -m 644 /dev/null /home/jan/notatka.txt'
+    ok "Plasma proponuje hibernację" "(true,)" "$(w_sesji ${pm}.CanHibernate)"
+    vm qmp key alt-f2; sleep 3; vm qmp type "kwrite /home/jan/notatka.txt\\n"; czekaj_az 40 "edytor" dziala kwrite; sleep 6
+    vm qmp type "${tekst}"; sleep 2; vm shot "${z}/2-przed.png" >/dev/null
+    pid=$(vm ssh 'pgrep -x kwrite')
+    ok "tekstu nie ma w pliku" "0" "$(vm ssh 'stat -c %s /home/jan/notatka.txt')"
+    vm ssh "sync; nohup sh -c 'sleep 1; /root/w-sesji.sh ${pm}.Hibernate' > /root/hibernacja.log 2>&1 < /dev/null &"
+    for i in $(seq 1 120); do vm stan >/dev/null || break; sleep 1; done
+    if vm stan >/dev/null; then vm shot "${VM_DIR}/pulpit-blad.png" >/dev/null; vm ssh 'cat /root/hibernacja.log; dmesg | tail -5'; die "maszyna nie zahibernowała w 120 s"; fi
+    echo "  zapisała pamięć i wyłączyła się po ${i} s"
+    inst start_z_dysku "${dysk}" | tail -1; sleep 5; vm shot "${z}/3-po-wlaczeniu.png" >/dev/null
+    ok "ten sam proces edytora" "${pid}" "$(vm ssh 'pgrep -x kwrite')"
+    if [[ "$(zablokowany)" == "(true,)" ]]; then
+        echo "  po wznowieniu ekran jest zablokowany, tak jak po uśpieniu"
+        vm qmp key shift; sleep 3; vm qmp type "${HASLO}\\n"; sleep 5
+        ok "hasło odblokowuje" "(false,)" "$(zablokowany)"
+    fi
+    vm shot "${z}/4-po.png" >/dev/null
+    ok "w pliku dalej go nie ma" "0" "$(vm ssh 'stat -c %s /home/jan/notatka.txt')"
+    vm qmp key ctrl-s; sleep 3
+    ok "tekst zapisany dopiero teraz, z okna sprzed hibernacji" "${tekst}" "$(vm ssh 'cat /home/jan/notatka.txt')"
+    ok "dźwięk i sieć działają dalej" "SESJA OK" "$(sesja | tail -1)"
+    echo "PRACA PRZETRWAŁA"
+}
+
 calosc() {
     local dysk="$1" z="$2"
     mkdir -p "${z}"
@@ -156,6 +188,6 @@ calosc() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|hibernacja|calosc) "${cmd}" "$@" ;;
-    *) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    sddm|zaloguj|sesja|siec|uprawnienia|blokada|wylacz|hibernacja|praca|calosc) "${cmd}" "$@" ;;
+    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

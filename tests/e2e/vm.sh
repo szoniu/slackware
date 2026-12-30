@@ -20,6 +20,8 @@
 #
 # VM_GPU=3d daje maszynie kartę virtio z akceleracją (tylko w kontenerze, przez
 # /dev/dri gospodarza). Domyślna std to zwykły VGA bez 3D. Instalator nie zna żadnej z nich.
+# fhd to ten sam zwykły VGA z ekranem 1920x1080, na którym pulpit.sh trafia w to, co klika:
+# do hibernacji, której jądro z kartą 3D odmawia.
 #
 # VM_RTC='+1 hour' przesuwa zegar sprzętowy maszyny, jak po Windows, który trzyma w
 # nim czas lokalny. Bez tego jest dokładny i w UTC, więc błędów zegara nie widać.
@@ -194,10 +196,11 @@ start() {   # live|disk <dysk> [GB]
     # shellcheck disable=SC2054
     case "${VM_GPU}" in
         std) q+=(-vga std -display none) ;;
+        fhd) q+=(-vga none -device VGA,xres=1920,yres=1080 -display none) ;;
         3d)  [[ ${DOCKER} -eq 1 && -c /dev/dri/renderD128 ]] || die "VM_GPU=3d: potrzebny kontener i /dev/dri/renderD128"
              q+=(-device virtio-vga-gl,xres=1920,yres=1080 -display egl-headless,rendernode=/dev/dri/renderD128)
              dri=(--device /dev/dri/renderD128 --group-add "$(stat -c %g /dev/dri/renderD128)" -e HOME=/tmp) ;;
-        *)   die "VM_GPU: std albo 3d" ;;
+        *)   die "VM_GPU: std, fhd albo 3d" ;;
     esac
     if [[ "${mode}" == "live" && -n "${sb}" ]]; then
         # shellcheck disable=SC2054
