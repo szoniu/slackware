@@ -22,10 +22,12 @@ esac
 ATRAPA
 _atrapa findmnt <<'ATRAPA'
 case "$*" in
-    "-nro SOURCE -T ${S}/"*) echo "/dev/mapper/cryptroot[/@swap]" ;;
+    "-nro SOURCE -T ${S}/"*) echo "${DYSK_PLIKU:-/dev/mapper/cryptroot}[/@swap]" ;;
+    "-nro SOURCE -M /") cat "${S}.root" ;;
     "-nro FSTYPE -T ${S}/"*) echo "${FS:-btrfs}" ;;
 esac
 ATRAPA
+_atrapa lsblk <<< 'case "$*" in "-nso TYPE /dev/mapper/"*) printf "crypt\npart\ndisk\n" ;; "-nso TYPE "*) printf "part\ndisk\n" ;; esac'
 _atrapa btrfs <<< '[[ "$*" == "inspect-internal map-swapfile -r ${S}/swap/swapfile" ]] && echo "${OFFSET-455476}"'
 _atrapa filefrag <<'ATRAPA'
 printf 'Filesystem type is: ef53\nFile size of %s is 5368709120 (1310720 blocks of 4096 bytes)\n' "${*: -1}"
@@ -52,17 +54,18 @@ ATRAPA
 # _initrd — taki, jaki robi dracut 113 z naszym modułem
 _initrd() {
     local h="${S}.initrd/var/lib/dracut/hooks"
-    rm -rf "${S:?}.initrd"; mkdir -p "${h}"/{cmdline,pre-mount,mount} "${S}.initrd/usr/lib/dracut"
+    rm -rf "${S:?}.initrd"; mkdir -p "${h}"/{cmdline,pre-mount,mount} "${S}.initrd/lib/dracut" "${S}.initrd/etc/dracut/hooks/pre-mount"
     printf 'if ! getarg noresume; then\n        wait_for_dev /dev/resume\n        mv /lib/dracut/resume.sh /var/lib/dracut/hooks/pre-mount/10-resume.sh\nfi\n' > "${h}/cmdline/10-parse-resume.sh"
-    echo x > "${S}.initrd/usr/lib/dracut/resume.sh"; echo x > "${h}/mount/99-mount-root.sh"
-    cp "${DATA_DIR}/system/dracut-hibernation/drop-image.sh" "${h}/pre-mount/11-drop-image.sh"
+    echo x > "${S}.initrd/lib/dracut/resume.sh"; echo x > "${h}/mount/99-mount-root.sh"
+    cp "${DATA_DIR}/system/drop-image.sh" "${S}.initrd/etc/dracut/hooks/pre-mount/11-drop-image.sh"
+    printf 'list_hooks() {\n    for hook in "/var/lib/dracut/hooks/$dir/"$pattern; do\n    for hook in "/etc/dracut/hooks/$dir/"$pattern; do\n}\n' > "${S}.initrd/lib/dracut-lib.sh"
     printf '# pre-mount happens before list_hooks "mount"\nsource_hook cmdline\nsource_hook pre-mount\nwhile :; do\n    for f in $(list_hooks "mount"); do\n        . "$f"\n    done\ndone\nsource_hook pre-pivot\n' > "${S}.initrd/init"
 }
 # _system [rodzaj wymiany] — zainstalowany system z 5 GiB pamięci; każde wywołanie to nowy katalog
 _system() {
     S=$(mktemp -d "${T}/sys.XXXXXX"); export S SYS_ROOT="${S}" HIBERNATION_ROOT="${S}" PROC_SWAPS="${S}/proc/swaps"
-    mkdir -p "${S}"/{proc,swap,var,boot/grub,etc/{default/grub.d,elogind/sleep.conf.d},usr/local/sbin,usr/lib/dracut/modules.d/99slackware-hibernation}
-    cp "${DATA_DIR}"/system/dracut-hibernation/*.sh "${S}/usr/lib/dracut/modules.d/99slackware-hibernation/"
+    mkdir -p "${S}"/{proc,swap,var,boot/grub,etc/{default/grub.d,elogind/sleep.conf.d},usr/local/sbin,etc/dracut/hooks/pre-mount}
+    cp "${DATA_DIR}/system/drop-image.sh" "${S}/etc/dracut/hooks/pre-mount/11-drop-image.sh"
     install -m 755 "${DATA_DIR}/system/hibernation-setup" "${S}/usr/local/sbin/"
     echo 'GENERATOR=dracut' > "${S}/etc/default/geninitrd"; echo i > "${S}/boot/initrd-generic.img"
     echo 'GRUB_CMDLINE_LINUX="rd.luks.uuid=1 rd.luks.key=/boot/luks-keyfile:/"' > "${S}/etc/default/grub.d/slackware-installer.cfg"
@@ -77,6 +80,7 @@ _system() {
         zram) echo "/dev/zram0 partition 9000000 0 100" >> "${S}/proc/swaps" ;;
         obca) echo "/dev/sdb7 partition 9000000 0 -2" >> "${S}/proc/swaps" ;;
     esac
+    echo "/dev/mapper/cryptroot[/@]" > "${S}.root"; if [[ "${1:-}" == partycja ]]; then echo /dev/sda3 > "${S}.root"; fi
     : > "${S}.log"; : > "${SKIPPED_LOG}"; _initrd
 }
 H() { WY=$(bash "${S}/usr/local/sbin/hibernation-setup" "$@" 2>&1) && KOD=0 || KOD=$?; }
@@ -93,7 +97,9 @@ assert_eq "parametry otwierające kontener zostają przed nimi" "rd.luks.uuid=1 
     "$( for f in "${S}"/etc/default/grub.d/*.cfg; do . "${f}"; done; echo "${GRUB_CMDLINE_LINUX}" )"
 assert_eq "…a bez nich nie ma spacji na początku" "resume=UUID=${UUID_BTRFS} resume_offset=455476" \
     "$( unset GRUB_CMDLINE_LINUX; . "${S}/etc/default/grub.d/zz-hibernation.cfg"; echo "${GRUB_CMDLINE_LINUX}" )"
-assert_eq "initrd dostaje oba moduły dracuta" ' add_dracutmodules+=" resume slackware-hibernation "' " $(grep -v '^#' "${S}/etc/dracut.conf.d/zz-hibernation.conf")"
+assert_eq "initrd dostaje moduł resume dracuta i nasz hak, a ustawienia innych plików zostają" \
+    " crypt  resume | /etc/crypttab  /etc/dracut/hooks/pre-mount/11-drop-image.sh dd " \
+    "$( add_dracutmodules=" crypt " install_items=" /etc/crypttab "; . "${S}/etc/dracut.conf.d/zz-hibernation.conf"; echo "${add_dracutmodules}|${install_items}" )"
 assert_eq "najpierw initrd, potem menu; każdy następny initrd sprawdza to samo" "geninitrd hak menu" "$(paste -sd' ' "${S}.log")"
 _system; FS=ext4 H on
 assert_contains "plik na ext4: początek pierwszego kawałka" "resume_offset=34816" "${WY}"
@@ -105,11 +111,16 @@ echo "=== Kiedy zostaje wyłączona ==="
 _nie() { assert_contains "$1" "$2" "${WY}"; assert_eq "…i niczego nie zmienia" "1 " "${KOD} $(_zmiany)"; }
 _system zram; H on; _nie "sam zram" "no swap file or swap partition in use"
 _system obca; H on; _nie "wymiana, której nie ma w fstab, bo następny start jej nie włączy" "no swap file or swap partition in use"
+_system partycja; echo "/dev/mapper/cryptroot[/@]" > "${S}.root"; H on
+_nie "jawna partycja obok zaszyfrowanego systemu: pamięć z kluczami leżałaby otwarta" "is not encrypted, the system is"
+_system partycja; sed -i 's#^/dev/sda2 #/dev/dm-1 #' "${S}/proc/swaps"; sed -i 's#^UUID=[^ ]* none#/dev/dm-1 none#' "${S}/etc/fstab"; H on
+_nie "wymiana w osobnym kontenerze, którego initrd nie otwiera" "the next start does not open"
+_system; DYSK_PLIKU=/dev/sdb1 H on; _nie "plik na innym dysku niż system" "is not on the disk of the system"
 KIB=4194300 _system; H on; _nie "wymiana mniejsza od pamięci" "has 4095 MiB, the memory 4908 MiB"
 for o in "" 0 "ERROR: x" "12 34"; do _system; OFFSET="${o}" H on; _nie "numer strony '${o}'" "cannot be determined"; done
 _system; UUID_ROOTA="" H on; _nie "system plików bez UUID" "cannot be determined"
 _system; echo GENERATOR=mkinitrd > "${S}/etc/default/geninitrd"; H on; _nie "initrd nie z dracuta" "not made by dracut"
-_system; rm -r "${S}/usr/lib/dracut"; H on; _nie "brak modułu dracuta" "is missing"
+_system; rm -r "${S}/etc/dracut"; H on; _nie "brak haka dla initrd" "is missing"
 _system; ZLE_MENU=1 H on
 assert_eq "menu się nie zapisało: blokada zostaje" "1 ${BLOKADA}" "${KOD} $(_odmowa)"
 _system; H on --no-build
@@ -132,7 +143,8 @@ _zepsuj "noresume w menu" "says noresume" "sed -i 's/ resume=/ noresume&/' ${M}"
 _zepsuj "wymiana wyłączona" "no swap file" "sed -i 1q proc/swaps"
 _zepsuj "więcej pamięci niż przy instalacji" "at least as large" "echo 'MemTotal: 16000000 kB' > proc/meminfo"
 _zepsuj "initrd bez modułu resume" "does not look for a saved session" "rm ${HAKI}/cmdline/10-parse-resume.sh"
-_zepsuj "initrd, który nie porzuca starego obrazu" "would keep a saved session" "rm ${HAKI}/pre-mount/11-drop-image.sh"
+_zepsuj "initrd, który nie porzuca starego obrazu" "would keep a saved session" "rm ${I}/etc/dracut/hooks/pre-mount/11-drop-image.sh"
+_zepsuj "initrd, który nie zagląda do /etc/dracut/hooks" "would keep a saved session" "sed -i '/etc.dracut.hooks/d' ${I}/lib/dracut-lib.sh"
 _zepsuj "initrd nie do odczytania" "cannot be read" "rm -r ${I}"
 _system; H on; printf 'x' > "${S}/boot/initrd-7.img"; sed -i 's#initrd-generic#initrd-7#;s#/@/boot/intel-ucode.img ##' "${S}/${M}"; H check
 assert_eq "initrd pod nazwą z wersją" "0" "${KOD}"
@@ -147,11 +159,10 @@ _zepsuj "nieznany init" "mounts the disk before" "echo 'exec /cos-innego' > ${I}
 _zepsuj "wznowienie dopiero po porzuceniu obrazu" "does not resume before" "sed -i 's#/10-resume.sh#/20-resume.sh#' ${HAKI}/cmdline/10-parse-resume.sh"
 _zepsuj "wznowienie przeniesione za montowanie" "does not resume before" "sed -i 's#hooks/pre-mount#hooks/pre-pivot#' ${HAKI}/cmdline/10-parse-resume.sh"
 _zepsuj "wznowienie tylko w komentarzu" "does not resume before" "sed -i 's/mv /# mv /' ${HAKI}/cmdline/10-parse-resume.sh"
-assert_eq "nasz hak: pre-mount, zaraz za 10-resume.sh dracuta" "pre-mount 11" "$(sed -n 's/^ *inst_hook \([a-z-]*\) \([0-9]*\) .*drop-image.*/\1 \2/p' "${DATA_DIR}/system/dracut-hibernation/module-setup.sh")"
 
 echo "=== Obraz, z którego nie wstano, nie zostaje ==="
 # Prawdziwy skrypt na pliku zamiast urządzenia; [ -b ] to jedyna zmiana
-sed 's/\[ -b /[ -e /' "${DATA_DIR}/system/dracut-hibernation/drop-image.sh" > "${T}/drop.sh"
+sed 's/\[ -b /[ -e /' "${DATA_DIR}/system/drop-image.sh" > "${T}/drop.sh"
 _dysk() { head -c 40960 /dev/urandom > "${T}/dysk"; printf "$1" | dd of="${T}/dysk" bs=1 seek=$(( ${2} * 4096 + 4076 )) conv=notrunc 2>/dev/null; cp "${T}/dysk" "${T}/przed"; }
 # _start <powłoka> <parametry jądra>
 _start() { "$1" -c 'getarg() { for a in '"$2"'; do case "$a" in "$1"*) echo "${a#"$1"}"; return 0 ;; esac; done; return 1; }
@@ -186,13 +197,13 @@ for a in "" "on teraz" "--no-build" "check --no-build" "rm"; do _system; H ${a};
 echo "=== Fazy instalatora ==="
 HIBERNATION=yes SWAP_TYPE=file FILESYSTEM=btrfs BTRFS_SUBVOLUMES="@:/:@swap:/swap"
 _faza() { hibernation_configure >/dev/null 2>&1; "${S}/usr/local/sbin/hibernation-setup" "$@" >/dev/null 2>&1 || true; }
-_system; rm -r "${S}/usr/lib/dracut" "${S}/usr/local/sbin/hibernation-setup"; echo GENERATOR=mkinitrd > "${S}/etc/default/geninitrd"
+_system; rm -r "${S}/etc/dracut" "${S}/usr/local/sbin/hibernation-setup"; echo GENERATOR=mkinitrd > "${S}/etc/default/geninitrd"
 hibernation_configure >/dev/null 2>&1
 assert_eq "faza wymiany: ustawione przed initrd i GRUB-em" "etc/default/grub.d/zz-hibernation.cfg etc/dracut.conf.d/zz-hibernation.conf etc/geninitrd.d/post-install/20-hibernation.sh" "$(_zmiany)"
 assert_eq "…bez uwag i bez budowania" "" "$(cat "${SKIPPED_LOG}" "${S}.log")"
 grub-mkconfig -o "${S}/boot/grub/grub.cfg"; hibernation_finish >/dev/null 2>&1
 assert_eq "faza końcowa: gotowe, pulpit może ją proponować" "" "$(cat "${SKIPPED_LOG}")$(_odmowa)"
-rm "${S}.initrd/var/lib/dracut/hooks/pre-mount/11-drop-image.sh"; rc=0; ( hibernation_finish ) >/dev/null 2>&1 || rc=$?
+rm "${S}.initrd/etc/dracut/hooks/pre-mount/11-drop-image.sh"; rc=0; ( hibernation_finish ) >/dev/null 2>&1 || rc=$?
 assert_eq "faza końcowa: czegoś brakuje, instalacja idzie dalej z blokadą" "0 ${BLOKADA}" "${rc} $(_odmowa)"
 assert_contains "…i śladem w podsumowaniu" "would keep a saved session" "$(cut -f2 "${SKIPPED_LOG}")"
 _system zram; rc=0; ( hibernation_configure ) >/dev/null 2>&1 || rc=$?

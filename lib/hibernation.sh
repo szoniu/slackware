@@ -39,11 +39,10 @@ hibernation_problem() {
 # The programs go to every system: whoever makes a swap file later sets it up with one
 # command. Never a reason to stop: without hibernation the computer still works.
 hibernation_configure() {
-    local file out
+    local out
     install_system_file hibernation-setup /usr/local/sbin/hibernation-setup
-    for file in module-setup.sh drop-image.sh; do
-        install_system_file "dracut-hibernation/${file}" "/usr/lib/dracut/modules.d/99slackware-hibernation/${file}"
-    done
+    # Lies there without effect until the settings of dracut name it
+    install_system_file drop-image.sh /etc/dracut/hooks/pre-mount/11-drop-image.sh
     [[ "${HIBERNATION:-no}" == "yes" ]] || return 0
 
     # geninitrd.sh sets the same generator, but only in the next phase

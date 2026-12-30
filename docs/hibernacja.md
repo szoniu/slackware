@@ -1,0 +1,82 @@
+# Hibernacja
+
+Komputer zapisuje pamięć w wymianie na dysku i wyłącza się całkiem. Następny start odtwarza sesję: otwarte programy, niezapisany tekst, wszystko. Zadanie #13.
+
+**Domyślnie wyłączona.** Kreator pyta o nią przy pliku albo partycji wymiany, a pierwsza odpowiedź to „nie”. Uśpienie do pamięci działa niezależnie od tego wyboru.
+
+## Dla użytkownika
+
+**Przy instalacji:** na ekranie wymiany wybierz plik (`file`), a przy pytaniu o hibernację „Yes”. Kreator zaproponuje rozmiar równy pamięci komputera i mniejszego nie przyjmie. Tyle miejsca na dysku zajmuje sam plik, także gdy nic w nim nie ma.
+
+**Na co dzień:** „Zahibernuj” w menu Plasmy albo `loginctl hibernate`. Po włączeniu komputera GRUB pyta o hasło do dysku jak zawsze, a potem wraca sesja.
+
+**Czego nie robić z zahibernowanym komputerem:** nie montuj jego dysku z innego systemu ani z live ISO. Zapisana pamięć wie, jak dysk wyglądał w chwili hibernacji, i po wznowieniu zapisałaby na nim stary stan. Dotyczy to także montowania „tylko do odczytu”, bo btrfs i ext4 odtwarzają przy nim dziennik, czyli zapisują. Najpierw włącz komputer zwyczajnie i wyłącz go.
+
+**Start z migawki** (GRUB, „Snapshots of the system”) porzuca zapisaną sesję: niezapisana praca z niej przepada, dysk zostaje cały.
+
+**Włączenie później**, na działającym systemie z btrfs. Rozmiar to pamięć komputera zaokrąglona w górę do pełnego GiB, tutaj 16:
+
+```bash
+swapoff -a; rm -f /swap/swapfile
+btrfs filesystem mkswapfile --size 16g /swap/swapfile
+swapon /swap/swapfile
+hibernation-setup on
+```
+
+W `/etc/fstab` musi być linia `/swap/swapfile none swap sw 0 0`. Subwolumen `@swap` zamontowany w `/swap` powstaje przy instalacji z plikiem wymiany; w układzie bez niego trzeba go najpierw utworzyć, bo plik wymiany w `@` blokuje migawki ([`aktualizacja.md`](aktualizacja.md)). Po zrobieniu pliku od nowa zawsze jeszcze raz `hibernation-setup on`: nowy plik leży w innym miejscu dysku.
+
+| Polecenie | Co robi |
+|---|---|
+| `hibernation-setup on` | zapisuje miejsce wymiany w parametrach jądra, buduje initrd i menu GRUB-a, sprawdza wynik |
+| `hibernation-setup check` | czy komputer by się obudził; gdy nie, pulpit przestaje proponować hibernację, a powód jest w komunikacie |
+| `hibernation-setup off` | wycofuje wszystko |
+
+## Skąd wznowienie bierze obraz pamięci
+
+Jądro zapisuje pamięć w obszarze wymiany i zostawia na jego pierwszej stronie znak `S1SUSPEND`. Przy następnym starcie trzeba mu powiedzieć, gdzie ta strona jest.
+
+| Układ | Parametry jądra |
+|---|---|
+| Plik wymiany na btrfs (`@swap`), z LUKS albo bez | `resume=UUID=<system plików>` i `resume_offset=<numer strony>` z `btrfs inspect-internal map-swapfile -r` |
+| Plik wymiany na ext4 albo xfs, z LUKS albo bez | tak samo, numer z `filefrag -b4096 -v` |
+| Partycja wymiany, tylko bez LUKS | `resume=UUID=<partycja wymiany>` |
+
+Plik nie ma nazwy, dopóki dysk nie jest zamontowany, a zamontować go wolno dopiero po wznowieniu. Stąd urządzenie i numer strony zamiast ścieżki.
+
+Partycji wymiany obok zaszyfrowanego systemu kreator nie oferuje, a `hibernation-setup` jej odmawia: w zapisanej pamięci jest klucz do dysku. Zahibernowany komputer z LUKS jest tak samo zamknięty jak wyłączony. Uśpiony nie: klucz jest wtedy w pamięci.
+
+## Kolejność w initrd
+
+To najgroźniejsze miejsce. Dysk zamontowany przed wznowieniem zmienia się, a obudzony system dalej pisze według swojej starej wiedzy. Zmierzone poniżej (`bez_haka`): system plików jest wtedy uszkodzony.
+
+1. dracut otwiera kontener LUKS kluczem z initrd (`initqueue`).
+2. `10-resume.sh` z modułu `resume` dracuta (hak `pre-mount`) podaje jądru urządzenie. Jeśli jest obraz, jądro **najpierw zdejmuje z niego znak**, a dopiero potem go wczytuje. Udane wznowienie nie wraca do initrd.
+3. `11-drop-image.sh` (nasz, też `pre-mount`) sprawdza, czy znak nadal jest, i jeśli tak, zdejmuje go. Kto doszedł do tego miejsca, startuje od zera.
+4. Dopiero teraz hak `mount` montuje system.
+
+Punkt 3 jest po to, żeby obraz nie przeżył startu, który go nie wznowił. Tak jest przy `noresume`, czyli przy każdym starcie z migawki: jądro wtedy na obraz nie patrzy. Znak zdejmuje też `swapon`, ale po zamontowaniu dysków, a przy pliku wymiany dopiero pod koniec `rc.S`. Prąd odcięty pomiędzy zostawiłby stary obraz obok zmienionego dysku.
+
+`hibernation-setup check` czyta tę kolejność z gotowego initrd, nie z założeń: `parse-resume.sh` ma przenosić wznowienie do `pre-mount` przed nasz hak, `init` ma wykonać `pre-mount` przed `mount`. Uruchamia się po każdym `geninitrd` (`/etc/geninitrd.d/post-install/20-hibernation.sh`), więc także po aktualizacji jądra i dracuta.
+
+Nasz hak leży w `/etc/dracut/hooks`, miejscu przewidzianym na lokalne zmiany (`dracut.modules(7)`), a nie we własnym module dracuta: katalog modułów Slackware przeniósł między dracutem 112 a 113 z `/usr/lib64` do `/usr/lib`, więc moduł znikłby przy zwykłej aktualizacji.
+
+## Kiedy zostaje wyłączona
+
+Bez `resume=` komputer zapisuje pamięć, wyłącza się i startuje od zera, a niezapisana praca przepada (zmierzone 29.12.2026). Plasma pokazuje „Zahibernuj” przy każdej wymianie na dysku i potrafi wybrać ją sama przy pustej baterii. Dlatego dopóki kontrola nie potwierdzi całości, elogind ma zakaz: `/etc/elogind/sleep.conf.d/10-no-hibernation.conf`, z powodem w komentarzu.
+
+| Sytuacja | Co się dzieje |
+|---|---|
+| Kreator: zram albo bez wymiany | hibernacja „nie”, blokada w systemie |
+| Wymiana mniejsza od pamięci | kreator i `validate_config` odmawiają, `hibernation-setup` też (próg własny) |
+| Jawna partycja wymiany obok LUKS, wymiana w osobnym kontenerze, plik na innym dysku | `hibernation-setup` odmawia |
+| initrd bez modułu `resume`, bez naszego haka albo ze złą kolejnością | blokada wraca, powód w komunikacie i w podsumowaniu instalacji |
+| Menu GRUB-a wskazuje inne miejsce niż plik wymiany | tak samo |
+| System uruchomiony z migawki | `noresume` w parametrach, elogind odmawia |
+
+**Dlaczego wymiana nie mniejsza od pamięci.** Jądro przed zapisem zwalnia, co może, i pakuje resztę, więc zwykle wystarcza znacznie mniej. Ile dokładnie, wychodzi dopiero przy pełnej pamięci, czyli wtedy, gdy jest najwięcej do stracenia. Wymiana jak pamięć mieści obraz zawsze, chyba że sama jest już w dużej części zajęta; wtedy odmawia elogind i system działa dalej.
+
+## Próby
+
+W maszynie wirtualnej, zwykły VGA, 5 GB pamięci, zimny start po każdym kroku. Skrypty: `tests/e2e/hibernacja.sh` i `tests/e2e/pulpit.sh`. Po każdej próbie złej system plików sprawdzany z live ISO, bez montowania (`btrfs check` i `scrub` albo `e2fsck`).
+
+WYNIKI

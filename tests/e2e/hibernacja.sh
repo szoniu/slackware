@@ -1,0 +1,221 @@
+#!/usr/bin/env bash
+# tests/e2e/hibernacja.sh — co się dzieje, gdy z hibernacją coś pójdzie źle
+#
+# Przedtem: instalacja.sh calosc <dysk> SWAP_TYPE=file SWAP_SIZE_MIB=5120 HIBERNATION=yes ...
+# i "hibernacja.sh wzor <dysk>": pozostałe próby zaczynają od tej kopii. Zwykły VGA: z VM_GPU=3d
+# jądro odmawia hibernacji. Dobrą drogę sprawdza "pulpit.sh hibernacja", a z programem i tekstem
+# na ekranie "pulpit.sh praca".
+#
+#   hibernacja.sh wzor <dysk>            kopia dysku dla pozostałych prób
+#   hibernacja.sh kolejnosc <dysk>       z dziennika initrd: kontener, wznowienie, porzucenie obrazu, montowanie
+#   hibernacja.sh migawka <dysk>         hibernacja, start z migawki, zmiany na dysku, zwykły start
+#   hibernacja.sh bez_haka <dysk>        zepsuty most: initrd, który nie porzuca obrazu. System plików MA się
+#                                        zepsuć; inaczej próba "migawka" niczego nie dowodzi
+#   hibernacja.sh prad <dysk> [sekundy]  prąd odcięty w trakcie zapisu pamięci
+#   hibernacja.sh mala <dysk>            wymiana mniejsza od pamięci: narzędzie, elogind i samo jądro
+#   hibernacja.sh zle_miejsce <dysk>     zły resume_offset, potem menu bez resume=
+#   hibernacja.sh jadro <dysk>           nowe jądro bez restartu i hibernacja; dysk z "aktualizacja.sh stary"
+#                                        i HIBERNATION=yes
+#   hibernacja.sh dysk <dysk>            sam odczyt: btrfs check albo e2fsck z live ISO
+set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
+vm()   { bash "${HERE}/vm.sh" "$@"; }
+inst() { bash "${HERE}/instalacja.sh" "$@"; }
+akt()  { bash "${HERE}/aktualizacja.sh" "$@"; }
+die()  { echo "hibernacja.sh: $*" >&2; exit 1; }
+ok()   { if [[ "$2" == "$3" ]]; then echo "  OK   $1: $3"; else echo "  ŹLE  $1: oczekiwano '$2', jest '$3'"; exit 1; fi; }
+zimny() { vm stop >/dev/null 2>&1; inst start_z_dysku "$1" 2>/dev/null | tail -1; }
+
+wzor() {
+    zimny "$1"; vm ssh 'hibernation-setup check; sync' ; vm stop >/dev/null
+    cp --reflink=auto "${VM_DIR}/$1.qcow2" "${VM_DIR}/$1-hib.qcow2"
+    cp "${VM_DIR}/$1.vars.fd" "${VM_DIR}/$1-hib.vars.fd"; cp "${VM_DIR}/konf.txt" "${VM_DIR}/$1-hib.txt"
+}
+od_nowa() {
+    vm stop >/dev/null 2>&1
+    cp --reflink=auto "${VM_DIR}/$1-hib.qcow2" "${VM_DIR}/$1.qcow2"
+    cp "${VM_DIR}/$1-hib.vars.fd" "${VM_DIR}/$1.vars.fd"; cp "${VM_DIR}/$1-hib.txt" "${VM_DIR}/konf.txt"
+    zimny "$1"
+    # Narzędzia z tego drzewa, nie z dnia, w którym powstał wzór
+    tar -C "${HERE}/../../data/system" -cf - hibernation-setup 43_slackpkg-snapshot drop-image.sh | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - &&
+        install -m 755 "$d/hibernation-setup" /usr/local/sbin/ && install -m 755 "$d/43_slackpkg-snapshot" /etc/grub.d/ &&
+        mkdir -p /etc/dracut/hooks/pre-mount && install -m 755 "$d/drop-image.sh" /etc/dracut/hooks/pre-mount/11-drop-image.sh && rm -r "$d" && hibernation-setup on | tail -1; sync'
+}
+# praca — coś, co żyje tylko w pamięci: plik w /run i proces z liczbą, której nie ma na dysku
+praca() { vm ssh 'n=$RANDOM$RANDOM; echo $n > /run/niezapisana-praca; setsid sh -c "x=$n; while :; do echo \$x > /run/z-procesu; sleep 1; done" > /dev/null 2>&1 < /dev/null & sleep 2; cat /run/niezapisana-praca'; }
+zywa()  { vm ssh 'rm -f /run/z-procesu; sleep 2; cat /run/z-procesu 2>/dev/null || echo przepadła'; }
+# zahibernuj [polecenie] — i poczekaj, aż maszyna się wyłączy
+zahibernuj() {
+    local i; vm ssh "sync; nohup sh -c 'sleep 1; ${1:-loginctl hibernate}' > /root/hibernacja.log 2>&1 < /dev/null &"
+    for i in $(seq 1 90); do vm stan >/dev/null || { echo "  pamięć zapisana, maszyna wyłączona po ${i} s"; return 0; }; sleep 1; done
+    return 1
+}
+# Sygnatura strony, od której zaczyna się plik wymiany, czytana w działającym systemie
+ZNAK='o=$(sed -n "s/.*resume_offset=\([0-9]*\).*/\1/p" /proc/cmdline); dd if=/dev/mapper/cryptroot bs=1 skip=$(( o * 4096 + 4086 )) count=10 iflag=direct 2>/dev/null | tr -d "\0"; dd if=/swap/swapfile bs=1 skip=4086 count=10 2>/dev/null | tr -d "\0"'
+
+# dysk — z live ISO, bez montowania; ocenia program, który sprawdza system plików
+dysk() {
+    vm stop >/dev/null 2>&1; vm live "$1" >/dev/null 2>&1; vm wpusc >/dev/null
+    sed -n 's/^HASLO_LUKS="\(.*\)" .*/\1/p' "${HERE}/instalacja.sh" | tr -d '\n' | vm ssh 'umask 077; cat > /root/.haslo'
+    local wy; wy=$(vm ssh 'p=/dev/sda2; for k in /dev/sda?; do t=$(blkid -s TYPE -o value $k); case $t in crypto_LUKS|btrfs|ext4|xfs) p=$k ;; esac; done
+        if [ "$(blkid -s TYPE -o value $p)" = crypto_LUKS ]; then cryptsetup open --key-file /root/.haslo $p proba || exit 9; p=/dev/mapper/proba; fi
+        case $(blkid -s TYPE -o value $p) in
+            btrfs) btrfs check --readonly $p > /root/check.log 2>&1; k=$?; mkdir -p /m; mount -o ro $p /m 2>>/root/check.log && btrfs scrub start -Br /m >> /root/check.log 2>&1; s=$?; umount /m; echo "btrfs check: $k, scrub: $s" ;;
+            ext4)  e2fsck -fn $p > /root/check.log 2>&1; echo "e2fsck: $?" ;;
+        esac; [ -b /dev/mapper/proba ] && cryptsetup close proba; grep -iE "error|mismatch|failed|corrupt" /root/check.log | grep -v "no error" | head -6 >&2')
+    vm stop >/dev/null; echo "${wy}"
+}
+caly() { local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-dysk.log"); [[ "${w}" == "btrfs check: 0, scrub: 0" || "${w}" == "e2fsck: 0" ]] || { cat "${VM_DIR}/log/hib-dysk.log"; die "system plików uszkodzony: ${w}"; }; echo "  OK   system plików cały: ${w}"; }
+
+kolejnosc() {
+    od_nowa "$1"
+    # rd.debug: powłoka initrd zapisuje każde swoje polecenie. Samo jądro milczy, gdy obrazu nie ma
+    vm ssh 'echo "GRUB_CMDLINE_LINUX=\"\${GRUB_CMDLINE_LINUX} rd.debug\"" > /etc/default/grub.d/zzz-proba.cfg; grub-mkconfig -o /boot/grub/grub.cfg 2>/dev/null; sync'
+    zimny "$1"
+    vm ssh 'cat /run/initramfs/init.log' > "${VM_DIR}/log/hib-kolejnosc.log"
+    # Pierwsze wystąpienie każdego zdarzenia, w kolejności z dziennika
+    local wynik; wynik=$(awk '
+        !k && /[:+] cryptsetup .*(luksOpen|open)/   { k = 1; print "kontener" }
+        !w && /resume\.sh.*: readlink -fn/          { w = 1; print "wznowienie" }
+        !p && /_drop_image\): dd /                  { p = 1; print "porzucenie" }
+        !m && /[:+] mount -t (btrfs|ext4|xfs) /     { m = 1; print "montowanie" }' "${VM_DIR}/log/hib-kolejnosc.log" | paste -sd' ' -)
+    ok "initrd, z dziennika" "$(if grep -q '^LUKS_ENABLED=yes' "${VM_DIR}/konf.txt"; then echo 'kontener '; fi)wznowienie porzucenie montowanie" "${wynik}"
+}
+
+# obcy_start <dysk> — start, który nie wznawia, ale zapisuje na dysku; jak migawka albo system ratunkowy
+WPIS='menuentry "proba" {
+$(sed -n "/^menuentry /,/^}/p" /boot/grub/grub.cfg | awk "/^}/ { exit } NR > 1" | sed -E "s#^([[:space:]]*linux.*)#\1 noresume init=/root/psuj.sh#")
+}'
+przygotuj_obcy() {
+    vm ssh "cat > /root/psuj.sh; chmod 755 /root/psuj.sh" <<'PSUJ'
+#!/bin/bash
+# Zamiast init: zapisuje, kasuje i startuje maszynę od nowa, zanim cokolwiek włączy wymianę
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+mount -o remount,rw /; mount -t proc proc /proc 2>/dev/null
+for i in $(seq 1 400); do head -c 300000 /dev/urandom > "/opt/obcy-$i"; done
+rm -rf /usr/doc /usr/man; sync; echo "psuj: zapisane" > /dev/kmsg; echo zapisane > /opt/obcy-koniec; sync; sleep 1
+echo 1 > /proc/sys/kernel/sysrq; echo o > /proc/sysrq-trigger; sleep 60
+PSUJ
+    vm ssh "cat > /boot/grub/custom.cfg <<K
+${WPIS}
+K
+grep -c 'noresume init=/root/psuj.sh' /boot/grub/custom.cfg; sync" | sed 's/^/  wpisów obcego startu: /'
+}
+obcy_start() {
+    vm disk "$1" >/dev/null 2>&1; inst otworz >/dev/null
+    local i; for i in $(seq 1 100); do if grep -aF 'proba' "${VM_DIR}/serial.log" >/dev/null; then break; fi; sleep 0.2; done
+    # Podmenu z migawkami jest ostatnie albo go nie ma; nasz wpis ma skrót: pierwsza litera nie działa, więc strzałki
+    vm qmp key end; sleep 0.5; if grep -aF 'Snapshots of the system' "${VM_DIR}/serial.log" >/dev/null; then vm qmp key up; sleep 0.5; fi
+    vm shot "${VM_DIR}/hib-menu.png" >/dev/null; vm qmp key ret
+    for i in $(seq 1 90); do vm stan >/dev/null || { echo "  obcy start zapisał na dysku i wyłączył maszynę"; return 0; }; sleep 1; done
+    vm shot "${VM_DIR}/hib-blad.png" >/dev/null; die "obcy start się nie skończył (hib-blad.png)"
+}
+
+migawka() {
+    od_nowa "$1"; vm ssh 'slackpkg-snapshot create | tail -1; sync'
+    local n; n=$(praca); zahibernuj || die "nie zahibernowała"
+    akt z_migawki "$1"
+    ok "działa system z migawki" "/@snapshots" "$(vm ssh 'findmnt -nro FSROOT / | cut -d/ -f1-2')"
+    ok "initrd porzucił zapisaną sesję" "1" "$(vm ssh 'dmesg | grep -c "was not resumed and is dropped"')"
+    ok "z migawki elogind nie hibernuje" "no" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate' | sed "s/('\(.*\)',)/\1/; s/^na$/no/")"
+    vm ssh 'for i in $(seq 1 200); do head -c 300000 /dev/urandom > /home/obcy-$i; done; sync'
+    zimny "$1"
+    ok "zwykły start: od zera, nie ze starego obrazu" "przepadła" "$(zywa)"
+    ok "…a to, co zapisała migawka, jest" "200" "$(vm ssh 'ls /home | grep -c obcy')"
+    caly "$1"; echo "MIGAWKA OK (praca ${n} przepadła, tak jak ma być)"
+}
+obcy() {
+    od_nowa "$1"; przygotuj_obcy; praca >/dev/null; zahibernuj || die "nie zahibernowała"
+    obcy_start "$1"; zimny "$1"
+    ok "po obcym zapisie: start od zera" "przepadła" "$(zywa)"
+    ok "…z tym, co tamten zapisał" "401" "$(vm ssh 'ls /opt | grep -c obcy')"
+    caly "$1"; echo "OBCY START OK"
+}
+bez_haka() {
+    od_nowa "$1"; przygotuj_obcy
+    # Sam moduł resume dracuta, jak w poradnikach. Blokadę zakłada wtedy nasza kontrola, więc hibernuje jądro wprost
+    vm ssh "sed -i '/^install_items/d' /etc/dracut.conf.d/zz-hibernation.conf; geninitrd 2>&1 | grep 'Hibernation is off'; sync"
+    praca >/dev/null; zahibernuj 'echo disk > /sys/power/state' || die "nie zahibernowała"
+    obcy_start "$1"
+    vm disk "$1" >/dev/null 2>&1; inst otworz >/dev/null; sleep 25
+    vm ssh 'cat /run/z-procesu; ls /usr/doc | wc -l; dmesg | grep -iE "btrfs.*(error|transid|corrupt)" | tail -4' 2>/dev/null | cut -c1-150 || true
+    vm shot "${VM_DIR}/hib-bez-haka.png" >/dev/null || true
+    vm ssh 'for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync' 2>/dev/null || true
+    local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-bez-haka.log"); echo "  ${w}"; head -4 "${VM_DIR}/log/hib-bez-haka.log"
+    [[ "${w}" != "btrfs check: 0, scrub: 0" && "${w}" != "e2fsck: 0" ]] || die "bez haka nic się nie zepsuło: próba nie widzi tego, przed czym ma chronić"
+    echo "MOST: bez porzucenia obrazu system plików jest uszkodzony"
+}
+
+prad() {
+    local dysk="$1" t wynik; shift; [[ $# -gt 0 ]] || set -- 1.5 2.5 4
+    for t in "$@"; do
+        od_nowa "${dysk}"
+        # Losowe dane: nie dają się spakować, więc zapis trwa dłużej
+        vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=2500M tmpfs /tmp/ram && head -c 2200M /dev/urandom > /tmp/ram/x'
+        praca >/dev/null; vm ssh 'sync; nohup sh -c "loginctl hibernate" > /dev/null 2>&1 < /dev/null &'
+        sleep "${t}"
+        if ! vm stan >/dev/null; then wynik="zapis skończony przed odcięciem"; else vm odetnij >/dev/null; wynik="prąd odcięty"; fi
+        zimny "${dysk}"
+        echo "  po ${t} s: ${wynik}; praca: $(zywa); $(vm ssh 'dmesg | grep -E "hibernation: (hibernation exit|Read)|dropped now" | tail -1 | cut -c1-90')"
+        ok "wymiana działa dalej" "1" "$(vm ssh 'grep -c /swap/swapfile /proc/swaps')"
+        caly "${dysk}"
+    done
+    echo "PRĄD OK"
+}
+
+mala() {
+    od_nowa "$1"
+    vm ssh 'swapoff /swap/swapfile; rm /swap/swapfile; btrfs filesystem mkswapfile --size 1500m /swap/swapfile > /dev/null && swapon /swap/swapfile'
+    ok "narzędzie odmawia i mówi dlaczego" "hibernation-setup: the swap area has 1499 MiB, the memory 4908 MiB - it has to be at least as large - nothing was changed" "$(vm ssh 'hibernation-setup on 2>&1 || true')"
+    ok "kontrola zakłada blokadę" "Hibernation is off" "$(vm ssh 'hibernation-setup check || true' | cut -d: -f1)"
+    ok "elogind jej nie proponuje" "('na',)" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')"
+    # Mimo wszystko, z pominięciem elogind i z pełną pamięcią
+    vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=3500M tmpfs /tmp/ram && head -c 3000M /dev/urandom > /tmp/ram/x; echo 0:0 > /sys/power/resume 2>/dev/null; o=$(btrfs inspect-internal map-swapfile -r /swap/swapfile); echo $o > /sys/power/resume_offset; cat /sys/power/resume_offset'
+    local n; n=$(praca)
+    ok "samo jądro: odmowa z braku miejsca" "nie" "$(vm ssh 'd=$(awk "\$5 == \"/swap\" { print \$3 }" /proc/self/mountinfo); timeout 60 sh -c "echo disk > /sys/power/state" 2>/dev/null && echo tak || echo nie')"
+    ok "…a system działa dalej, z pracą" "${n}" "$(zywa)"
+    vm ssh 'dmesg | grep -iE "hibernation:|PM: .*swap|space" | tail -3 | cut -c1-110; sync'
+    caly "$1"; echo "MAŁA WYMIANA OK"
+}
+
+zle_miejsce() {
+    od_nowa "$1"
+    vm ssh 'sed -i -E "s/resume_offset=([0-9]+)/resume_offset=1\1/g" /boot/grub/grub.cfg; sync'; zimny "$1"
+    ok "zły resume_offset: elogind nie hibernuje" "nie" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate' | grep yes >/dev/null && echo tak || echo nie)"
+    local n; n=$(praca)
+    if zahibernuj 'echo disk > /sys/power/state'; then echo "  samo jądro zapisało pamięć mimo złego numeru"; zimny "$1"; echo "  po starcie praca: $(zywa) (było ${n})"
+    else echo "  samo jądro też odmawia, praca: $(zywa) (było ${n})"; fi
+    caly "$1"
+    od_nowa "$1"; vm ssh 'sed -i -E "s/ resume(_offset)?=[^ ]*//g" /boot/grub/grub.cfg; hibernation-setup check || true; rm /etc/elogind/sleep.conf.d/10-no-hibernation.conf; sync'; zimny "$1"
+    praca >/dev/null
+    if zahibernuj; then zimny "$1"; ok "menu bez resume=, blokada zdjęta ręcznie: start od zera" "przepadła" "$(zywa)"; fi
+    caly "$1"
+    # Obraz bez resume= porzuca dopiero swapon; następny start już z resume= nie może z niego wstać
+    zimny "$1"; vm ssh 'hibernation-setup on | tail -1; sync'; zimny "$1"
+    ok "po przywróceniu resume=: od zera, bez starego obrazu" "przepadła" "$(zywa)"
+    caly "$1"; echo "ZŁE MIEJSCE OK"
+}
+
+jadro() {
+    akt od_nowa "$1"
+    tar -C "${HERE}/../../data/system" -cf - hibernation-setup drop-image.sh | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - && install -m 755 "$d/hibernation-setup" /usr/local/sbin/ &&
+        mkdir -p /etc/dracut/hooks/pre-mount && install -m 755 "$d/drop-image.sh" /etc/dracut/hooks/pre-mount/11-drop-image.sh; hibernation-setup on | tail -1; sync'
+    zimny "$1"; akt przygotuj >/dev/null; akt aktualizuj 6
+    local stare n; stare=$(vm ssh 'uname -r'); echo "  działa ${stare}, na dysku $(vm ssh 'readlink /boot/vmlinuz-generic')"
+    echo "  $(vm ssh 'hibernation-setup check || true')"
+    n=$(praca)
+    if zahibernuj; then
+        zimny "$1"; echo "  po starcie: jądro $(vm ssh 'uname -r'), praca: $(zywa) (było ${n})"
+        vm ssh 'dmesg | grep -iE "hibernation:|PM: " | tail -5 | cut -c1-120'
+    else echo "  hibernacja odmówiona: $(vm ssh 'cat /root/hibernacja.log'); praca: $(zywa)"; fi
+    vm ssh 'for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync; dmesg | grep -icE "btrfs.*(error|corrupt)"' || true
+    zimny "$1"; echo "  następny start: jądro $(vm ssh 'uname -r')"
+    caly "$1"; echo "JĄDRO: koniec próby"
+}
+
+cmd="${1:-}"; [[ $# -eq 0 ]] || shift
+case "${cmd}" in
+    wzor|od_nowa|kolejnosc|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk) "${cmd}" "$@" ;;
+    *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+esac

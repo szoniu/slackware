@@ -13,7 +13,9 @@ set -uo pipefail
 R="${HIBERNATION_ROOT:-}"        # only for tests
 GRUB_CONF="${R}/etc/default/grub.d/zz-hibernation.cfg"
 DRACUT_CONF="${R}/etc/dracut.conf.d/zz-hibernation.conf"
-MODULE="${R}/usr/lib/dracut/modules.d/99slackware-hibernation"
+# Local hooks of dracut (dracut.modules(7)). Not a module of our own: the directory of
+# the modules has moved between dracut 112 and 113, and ours would have been left behind
+DROP="/etc/dracut/hooks/pre-mount/11-drop-image.sh"
 HOOK="${R}/etc/geninitrd.d/post-install/20-hibernation.sh"
 REFUSAL="${R}/etc/elogind/sleep.conf.d/10-no-hibernation.conf"
 GRUB_CFG="${R}/boot/grub/grub.cfg"
@@ -60,6 +62,24 @@ find_swap() {
 swap_mib()   { awk -v path="${SWAP#"${R}"}" 'NR > 1 && $1 == path { print int($3 / 1024); exit }' "${SWAPS}" 2>/dev/null; }
 memory_mib() { awk '$1 == "MemTotal:" { print int($2 / 1024); exit }' "${MEMINFO}" 2>/dev/null; }
 
+_device_of() { findmnt -nro SOURCE "$@" 2>/dev/null | tail -n 1 | sed 's/\[.*//'; }
+
+# reach_problem - would the next start get at the swap area, and does it keep a secret?
+# The initrd opens one container, the one with the system. A file next to the system is
+# as safe as the system. A partition is not encrypted, and the saved memory holds the
+# key of the disk.
+reach_problem() {
+    local root
+    root=$(_device_of -M /)
+    if [[ "${KIND}" == file ]]; then
+        if [[ -z "${root}" || "$(_device_of -T "${SWAP}")" != "${root}" ]]; then echo "${SWAP#"${R}"} is not on the disk of the system"; fi
+    elif [[ "${SWAP}" == /dev/dm-* ]]; then
+        echo "${SWAP} is in a container the next start does not open - use a swap file"
+    elif [[ -z "${root}" ]] || lsblk -nso TYPE "${root}" 2>/dev/null | grep -x crypt >/dev/null; then
+        echo "${SWAP} is not encrypted, the system is - use a swap file"
+    fi
+}
+
 # find_place - sets PLACE, the kernel parameters that lead to SWAP. A file has no name
 # before the disk is mounted, so it is named by its filesystem and the number of the
 # page it begins with.
@@ -67,7 +87,7 @@ find_place() {
     local device="${SWAP}" uuid offset="" fstype
     PLACE=""
     if [[ "${KIND}" == file ]]; then
-        device=$(findmnt -nro SOURCE -T "${SWAP}" 2>/dev/null | tail -n 1 | sed 's/\[.*//')
+        device=$(_device_of -T "${SWAP}")
         fstype=$(findmnt -nro FSTYPE -T "${SWAP}" 2>/dev/null | tail -n 1)
         if [[ "${fstype}" == btrfs ]]; then
             offset=$(btrfs inspect-internal map-swapfile -r "${SWAP}" 2>/dev/null)
@@ -92,6 +112,8 @@ swap_problem() {
         PROBLEM="there is no swap file or swap partition in use (swap in memory cannot hold the memory)"
         return
     fi
+    PROBLEM=$(reach_problem)
+    if [[ -n "${PROBLEM}" ]]; then return; fi
     swap=$(swap_mib)
     memory=$(memory_mib)
     if [[ ! "${swap}" =~ ^[0-9]+$ || ! "${memory}" =~ ^[0-9]+$ ]]; then
@@ -135,15 +157,20 @@ menu_problem() {
 # The order is what protects the filesystem, and it belongs to dracut: read from the
 # initrd itself and not taken for granted, since each version of dracut may change it.
 initrd_problem() {
-    local image name list init hook parse drop resume
+    local image name list init hook parse drop library resume
     name=$(first_entry | awk '$1 == "initrd" { for (i = 2; i <= NF; i++) if ($i ~ /\/initrd-/) name = $i } END { sub(/.*\//, "", name); print name }')
     image="${R}/boot/${name}"
     if [[ -z "${name}" || ! -s "${image}" ]] || ! list=$(lsinitrd "${image}" 2>/dev/null); then echo "the initrd cannot be read"; return; fi
 
     parse=$(grep -oE '[^ ]*dracut/hooks/cmdline/[0-9]+-parse-resume\.sh' <<< "${list}" | head -n 1)
-    drop=$(grep -oE '[^ ]*dracut/hooks/pre-mount/[0-9]+-drop-image\.sh' <<< "${list}" | head -n 1)
+    drop=$(grep -oE "[^ ]*${DROP#/}" <<< "${list}" | head -n 1)
     if [[ -z "${parse}" ]] || ! grep -qE '[^ ]*lib/dracut/resume\.sh' <<< "${list}"; then echo "the initrd does not look for a saved session"; return; fi
-    if [[ -z "${drop}" ]]; then echo "the initrd would keep a saved session that was not resumed"; return; fi
+    # The file alone does nothing: the library of the initrd has to look into its directory
+    library=$(grep -oE '[^ ]*lib/dracut-lib\.sh' <<< "${list}" | head -n 1)
+    if [[ -z "${drop}" || -z "${library}" ]] || ! lsinitrd -f "${library}" "${image}" 2>/dev/null | grep -F '/etc/dracut/hooks/' >/dev/null; then
+        echo "the initrd would keep a saved session that was not resumed"
+        return
+    fi
 
     # parse-resume.sh moves the attempt to its place when there is a resume=
     resume=$(lsinitrd -f "${parse}" "${image}" 2>/dev/null | sed -n 's#^[^\#]*resume\.sh .*/hooks/pre-mount/\([0-9][0-9]*\)-resume\.sh.*#\1#p' | head -n 1)
@@ -187,7 +214,7 @@ check() {
 }
 
 on() {
-    [[ -f "${MODULE}/module-setup.sh" && -f "${MODULE}/drop-image.sh" ]] || die "${MODULE} is missing - nothing was changed"
+    [[ -f "${R}${DROP}" ]] || die "${DROP} is missing - nothing was changed"
     grep -q '^GENERATOR=dracut' "${R}/etc/default/geninitrd" 2>/dev/null || \
         die "the initrd is not made by dracut (GENERATOR in /etc/default/geninitrd) - nothing was changed"
     swap_problem
@@ -198,7 +225,8 @@ on() {
     mkdir -p "${GRUB_CONF%/*}" "${DRACUT_CONF%/*}" "${HOOK%/*}" && \
     printf '%s\n' "# Written by hibernation-setup: where the memory is after hibernation" \
         "GRUB_CMDLINE_LINUX=\"\${GRUB_CMDLINE_LINUX:+\${GRUB_CMDLINE_LINUX} }${PLACE}\"" > "${GRUB_CONF}" && \
-    printf '%s\n' "# Written by hibernation-setup" 'add_dracutmodules+=" resume slackware-hibernation "' > "${DRACUT_CONF}" && \
+    printf '%s\n' "# Written by hibernation-setup" 'add_dracutmodules+=" resume "' \
+        "install_items+=\" ${DROP} dd \"" > "${DRACUT_CONF}" && \
     printf '%s\n' "#!/bin/sh" "# Written by hibernation-setup: would the new initrd still wake the computer up?" \
         "/usr/local/sbin/hibernation-setup check" "exit 0" > "${HOOK}" && chmod 755 "${HOOK}" || die "the settings cannot be written"
     say "Hibernation: ${SWAP#"${R}"}, ${PLACE}"

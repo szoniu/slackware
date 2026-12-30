@@ -1,5 +1,6 @@
 #!/bin/sh
-# drop-image.sh - an image of the memory that was not resumed must not stay
+# /etc/dracut/hooks/pre-mount/11-drop-image.sh - an image of the memory that was not
+# resumed must not stay
 #
 # Runs in the initrd after the attempt to resume and before the root is mounted. Who
 # gets here starts afresh, and the disk is about to change. An image that is still
