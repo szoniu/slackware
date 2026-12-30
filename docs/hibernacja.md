@@ -92,4 +92,30 @@ Bez `resume=` komputer zapisuje pamięć, wyłącza się i startuje od zera, a n
 
 W maszynie wirtualnej, zwykły VGA, 5 GB pamięci, zimny start po każdym kroku. Skrypty: `tests/e2e/hibernacja.sh` i `tests/e2e/pulpit.sh`. Po każdej próbie złej system plików sprawdzany z live ISO, bez montowania (`btrfs check` i `scrub` albo `e2fsck`).
 
-WYNIKI
+Commit przy każdej próbie jest tym, na którym szła. Tabela podaje ostatni przebieg.
+
+| Układ | Zapis, zimny start, sesja wraca | Commit |
+|---|---|---|
+| LUKS, btrfs, plik na `@swap` | @@ | @@ |
+| bez LUKS, btrfs, plik na `@swap` | @@ | @@ |
+| LUKS, ext4, plik w `/var` | tak | d3f0b1d |
+| bez LUKS, xfs, plik w `/var` | tak | d3f0b1d |
+| bez LUKS, ext4, partycja wymiany | tak | d3f0b1d |
+| pełny zestaw, Plasma, edytor z niezapisanym tekstem | @@ | @@ |
+
+| Próba zła | Wynik | Commit |
+|---|---|---|
+| Kolejność w prawdziwym initrd (`rd.debug`) | kontener, wznowienie, porzucenie obrazu, montowanie | 5c8b685 |
+| Start z migawki po hibernacji, zapis na dysku, zwykły start | sesja porzucona, zmiany są, dysk cały | 9d42a1d |
+| Start, który pisze na dysku i gaśnie przed włączeniem wymiany | zwykły start od zera, zmiany są, dysk cały | 2a3b2cf (LUKS, btrfs), d3f0b1d (partycja) |
+| To samo z initrd bez naszego haka | **stara sesja wstaje, zmiany znikają bez komunikatu**, `btrfs check` nic nie zgłasza | 2a3b2cf |
+| Zły `resume_offset` w menu | elogind i jądro odmawiają, praca zostaje | 2a3b2cf |
+| Menu bez `resume=`, blokada zdjęta ręcznie | start od zera, dysk cały; po przywróceniu `resume=` stary obraz nie wraca | 2a3b2cf |
+| Wymiana mniejsza od pamięci | @@ | @@ |
+| Prąd odcięty w trakcie zapisu pamięci | @@ | @@ |
+| Nowe jądro bez restartu, hibernacja, start | @@ | @@ |
+| Cofnięcie do migawki, przed restartem i po nim | @@ | @@ |
+
+**Próba kontrolna.** Po samym odcięciu prądu, bez hibernacji, `btrfs check` zgłasza `csum missing in log`. To niedokończony dziennik, a nie uszkodzenie: znika po zwykłym starcie. Dlatego dysk jest sprawdzany po zwykłym wyłączeniu.
+
+**Czego maszyna nie sprawdzi:** uśpienia i hibernacji na prawdziwym laptopie, zamknięcia klapy, pustej baterii, prawdziwej karty graficznej po wznowieniu. Z wirtualną kartą 3D jądro odmawia hibernacji od razu, więc próby idą na zwykłym VGA.
