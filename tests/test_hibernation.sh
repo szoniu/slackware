@@ -71,6 +71,7 @@ _system() {
     install -m 755 "${DATA_DIR}/system/hibernation-setup" "${S}/usr/local/sbin/"
     echo 'GENERATOR=dracut' > "${S}/etc/default/geninitrd"; echo i > "${S}/boot/initrd-generic.img"
     echo k > "${S}/boot/vmlinuz-7.3.11"; ln -s vmlinuz-7.3.11 "${S}/boot/vmlinuz-generic"
+    echo "${OD_STARTU:--100}.27 1.0" > "${S}/proc/uptime"    # ujemny: maszyna wstała po założeniu tych plików
     echo 'GRUB_CMDLINE_LINUX="rd.luks.uuid=1 rd.luks.key=/boot/luks-keyfile:/"' > "${S}/etc/default/grub.d/slackware-installer.cfg"
     printf 'MemTotal:        5026036 kB\nMemFree:         1 kB\n' > "${S}/proc/meminfo"
     printf 'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n' > "${S}/proc/swaps"
@@ -175,6 +176,8 @@ assert_eq "stały zakaz z połowy aktualizacji znika, bo po restarcie wszystko j
 H check; assert_eq "to samo jądro: zakazu już nie ma" "0 |" "${KOD} $(_odmowa)|$(_do_restartu)"
 _system; H on; sed -i 's#/vmlinuz-generic#/vmlinuz-7.3.11#' "${S}/${M}"; DZIALA=7.2.11 H check
 assert_eq "wpis menu z wersją zamiast dowiązania: to samo" "1 ${BLOKADA}" "${KOD} $(_do_restartu)"
+OD_STARTU=3600 _system; H on
+assert_eq "jądro przebudowane pod tym samym numerem, zainstalowane po starcie: też do restartu" "1 Hibernation is off until the restart: Linux 7.3.11 is running, and its kernel was replaced since the start ${BLOKADA}" "${KOD} $(tail -1 <<< "${WY}") $(_do_restartu)"
 _system; H on; rm "${S}/boot/vmlinuz-7.3.11"; H check
 assert_contains "jądra z menu nie ma: odmowa" "names a kernel that is not there" "${WY}"
 _system; DZIALA=6.12.8 H on --no-build; grub-mkconfig -o "${S}/${M}"; DZIALA=6.12.8 H check --installer
