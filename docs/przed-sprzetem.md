@@ -92,7 +92,26 @@ Wszystkie 29.12.2026 (ostatni po północy) na `void-oneau`, w kontenerze Docker
 | …prąd odcięty po każdej fazie | fbb2bd6 | **usterka:** w gotowym systemie została kopia `/etc/shadow` z hashami (`shadow.cioXXXXXX`), poza tym zgodny |
 | To samo po poprawce (30.12.2026) | dd7e85c | zielony, 16 odcięć, pliki i właściciele jak we wzorcu |
 
-Od końcowej rundy (fbb2bd6) kod instalatora zmienił się w jednym miejscu: faza kont usuwa resztki po przerwanym `useradd` i `chpasswd` (dd7e85c). Pełnego zestawu po tej zmianie nie powtarzano. Odcięcia w środku faz i zaraz po zapisaniu punktu są z commitów c520a2d i f368ddf.
+### Runda po przeglądach całej zmiany
+
+Przegląd całej różnicy i drugie spojrzenie znalazły jeszcze kilka usterek (na końcu tabeli „Znalezione w etapie 7” w [`plan.md`](plan.md)), więc próby poszły od nowa. **Wszystkie 30.12.2026 na jednym commicie, 6cf0453**; później zmieniła się tylko dokumentacja.
+
+| Próba | Wynik |
+|---|---|
+| Pełny zestaw, LUKS, migawki, zimny start | zielony |
+| Każdy plik względem wzorca z 6261428 | te same poza `etc/default/zram` (wzorzec miał wymianę w pliku); identyczne z przebiegiem fbb2bd6 |
+| Pulpit: logowanie, dźwięk, sieć, polkit, blokada, wyłączenie z menu | zielony |
+| Prąd odcięty po każdej z 16 faz | zielony, pliki i właściciele jak we wzorcu |
+| Prąd odcięty zaraz po zapisaniu każdego z 16 punktów | zielony, tak samo |
+| Aktualizacja 7.2.11 -> 7.3.11, start z migawki, cofnięcie, ponowna aktualizacja | zielony |
+| Prąd odcięty w trakcie aktualizacji; uszkodzony initrd; uszkodzony GRUB | zielone, trzy próby |
+| Firmware bez wpisów startowych i takie, które je gubi | zielony: nowy GRUB trafia do `EFI/BOOT`, maszyna z niego wstaje |
+| xfs, krótka lista | zielony |
+| Dwa dyski, odcięty prąd, zamienione nazwy | zielony, obcy dysk bez zmian |
+| Live ISO Fedory 45, krótka lista | zielony, te same pliki i właściciele co z Voida |
+| `--resume` na pustym dysku, live ISO Voida i Fedory | bez fałszywego „nie dało się obejrzeć” (Void na f07cbea) |
+
+Z wcześniejszych commitów, nie powtórzone na 6cf0453: odcięcia w środku faz (c520a2d), kreator klawiszami z prawdziwego serwera (c6ab5cc), mango i niri z aktualizacją i cofnięciem (b6974b7), ext4 z pełnym zestawem (893fc2d), Wi-Fi (d0acb61, ad0a3a1), brak sieci, pełny dysk, mało pamięci i Secure Boot (f33be97), podmienione pakiety i stara lista (c520a2d).
 
 ## Czego maszyna wirtualna nie sprawdzi
 

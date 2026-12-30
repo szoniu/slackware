@@ -336,7 +336,7 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 
 ## Handoff
 
-- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze. Etap 7 (#8) 29.12.2026: wszystkie próby i czego nie obejmują w [`przed-sprzetem.md`](przed-sprzetem.md).
+- **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze. Etap 7 (#8) 29-30.12.2026: wszystkie próby i czego nie obejmują w [`przed-sprzetem.md`](przed-sprzetem.md).
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues).
 - **Wi-Fi:** hasło i zajęta karta na live ISO Voida poprawione w PR 9; prawdziwe połączenie WPA2 i WPA2+WPA3 sprawdzone w etapie 7 na live ISO Fedory z wirtualnym nadajnikiem (`wifi.sh`). Z live ISO bez NetworkManagera i z prawdziwą kartą dalej nie.
 - **Następna sesja zaczyna od:** decyzji Macieja o bramce przed sprzętem (#8). Po zgodzie: wybór komputera, dane z listy w [`przed-sprzetem.md`](przed-sprzetem.md) i próba GRUB-a z pendrive'a, zanim cokolwiek ruszy jego dysk.
