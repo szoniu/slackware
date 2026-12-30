@@ -47,6 +47,8 @@ Po cofnięciu, a przed restartem, drugie `rollback` bez nazwy odmawia: odwróci�
 - **Sukces musi być wykazany.** `slackpkg` kończy się z 0 także wtedy, gdy serwer milczy, podpis listy jest zły, działa drugi `slackpkg` albo wciśnięto Ctrl+C, a `installpkg` ukrywa błędy `tar` przy pełnym dysku. Polecenie szuka więc zdania, które `slackpkg` wypisuje po udanym kroku, po aktualizacji pyta jeszcze raz, czy coś zostało, i sprawdza, czy pliki nowych pakietów są na dysku, a programy i biblioteki nie są puste.
 - **Miejsce na dysku** sprawdza przed migawką: trzy razy tyle, ile zajmują pobierane pakiety, plus 1 GiB (szacunek własny). Migawka trzyma stare pliki, więc aktualizacja niczego nie zwalnia.
 
+- **Po aktualizacji jądra i po cofnięciu nie ma hibernacji do restartu.** Nowe jądro odrzuca pamięć zapisaną przez stare i sesja przepada ([`hibernacja.md`](hibernacja.md)). Uśpienie działa.
+
 ## Wymiana GRUB-a
 
 `UPGRADE.TXT` każe po zmianie wersji GRUB-a uruchomić `grub-install`. Robi to `/boot/grub/grub-install-slackware.sh`: uruchamia go sam pakiet `grub` (`GRUB_INSTALL_SCRIPT`), a `slackpkg-snapshot` porównuje potem moduły i w razie różnicy uruchamia go jeszcze raz.

@@ -221,6 +221,7 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Hak tylko w initrd systemów z hibernacją, a migawka startuje ze swoim, starszym | migawka sprzed włączenia hibernacji zostawia stary obraz (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
 | Odmowa w fazie wymiany kończyła się przed założeniem blokady | hibernacja wybrana, nieustawiona i mimo to proponowana przez Plasmę (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
 | Po `slackpkg-snapshot rollback`, a przed restartem menu jest już z migawki, a Plasma dalej proponuje hibernację | komputer zapisuje pamięć i startuje od zera (znalezione w przeglądzie) | `test_snapshots`, `hibernacja.sh cofniecie` | nie dotyczy |
+| Po aktualizacji jądra, a przed restartem następny start odrzuca zapisaną pamięć | niezapisana praca przepada, a Plasma może zahibernować sama (zmierzone; pytanie postawił przegląd) | `test_hibernation`, `hibernacja.sh jadro` i `zmiany` | niesprawdzone |
 | Własny moduł dracuta leżałby w katalogu, który Slackware przeniósł między dracutem 112 a 113 | initrd po zwykłej aktualizacji bez naszego haka | `test_hibernation`, `hibernacja.sh jadro` | nie dotyczy |
 | Narzędzie uruchomione po instalacji przyjmowało jawną partycję wymiany obok zaszyfrowanego systemu | pamięć razem z kluczem do dysku zapisana jawnie | `test_hibernation` | nie dotyczy |
 

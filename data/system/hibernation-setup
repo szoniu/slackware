@@ -22,6 +22,8 @@ DROP_CONF="${R}/etc/dracut.conf.d/zz-drop-image.conf"
 DROP="/etc/dracut/hooks/pre-mount/11-drop-image.sh"
 HOOK="${R}/etc/geninitrd.d/post-install/20-hibernation.sh"
 REFUSAL="${R}/etc/elogind/sleep.conf.d/10-no-hibernation.conf"
+# Gone with the restart, and that is when it is no longer true
+OTHER_KERNEL="${R}/run/elogind/sleep.conf.d/zz-other-kernel.conf"
 GRUB_CFG="${R}/boot/grub/grub.cfg"
 SWAPS="${R}/proc/swaps"
 MEMINFO="${R}/proc/meminfo"
@@ -198,28 +200,50 @@ initrd_problem() {
 
 # --- Commands ---
 
-# refuse <reason> - the desktop does not offer hibernation, nor chooses it by itself when
-# the battery runs out
+# _ban <file> <line of comment>... - the desktop does not offer hibernation, nor chooses
+# it by itself when the battery runs out
+_ban() {
+    local file="$1"; shift
+    mkdir -p "${file%/*}" && { printf '# %s\n' "$@"; printf '%s\n' "[Sleep]" AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no; } > "${file}.new" && \
+        mv -f "${file}.new" "${file}" || die "${file} cannot be written"
+}
 refuse() {
-    mkdir -p "${REFUSAL%/*}" && printf '%s\n' "# Written by hibernation-setup: a hibernated system would start afresh, with the" \
-        "# unsaved work gone: $1." "# To set hibernation up: hibernation-setup on" \
-        "[Sleep]" AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no > "${REFUSAL}.new" && \
-        mv -f "${REFUSAL}.new" "${REFUSAL}" || die "${REFUSAL} cannot be written"
+    _ban "${REFUSAL}" "Written by hibernation-setup: a hibernated system would start afresh, with the" \
+        "unsaved work gone: $1." "To set hibernation up: hibernation-setup on"
 }
 
+# next_kernel - version of the kernel the first entry of the menu starts, or nothing
+next_kernel() {
+    local file
+    file=$(first_entry | awk '$1 == "linux" { sub(/.*\//, "", $2); print $2; exit }')
+    file=$(readlink -f "${R}/boot/${file:-none}")
+    if [[ -s "${file}" ]]; then printf '%s' "${file##*/vmlinuz-}"; fi
+}
+
+# check [--installer] - what runs under the installer is the kernel of the live medium
 check() {
-    local problem
+    local problem next
     if [[ ! -e "${GRUB_CONF}" ]]; then say "Hibernation is not set up (hibernation-setup on)"; return 1; fi
     swap_problem
     problem="${PROBLEM}"
     if [[ -z "${problem}" ]]; then problem=$(menu_problem); fi
     if [[ -z "${problem}" ]]; then problem=$(initrd_problem); fi
+    next=$(next_kernel)
+    if [[ -z "${problem}" && -z "${next}" ]]; then problem="the GRUB menu names a kernel that is not there"; fi
     if [[ -n "${problem}" ]]; then
         refuse "${problem}"
         say "Hibernation is off: ${problem}"
         return 1
     fi
-    rm -f "${REFUSAL}"
+    # After an upgrade the next start brings another kernel, and that one refuses the
+    # memory of this one ("Image mismatch", 7.2.11 and 7.3.11, 30.12.2026)
+    if [[ "${1:-}" != --installer && "${next}" != "$(uname -r)" ]]; then
+        _ban "${OTHER_KERNEL}" "Written by hibernation-setup: another kernel would start and lose the session"
+        rm -f "${REFUSAL}"
+        say "Hibernation is off until the restart: Linux $(uname -r) is running, the next start brings ${next}"
+        return 1
+    fi
+    rm -f "${REFUSAL}" "${OTHER_KERNEL}"
     say "Hibernation is on: ${SWAP#"${R}"}, ${PLACE}"
 }
 
@@ -266,7 +290,7 @@ build() {
 
 main() {
     case "$*" in
-        on|off|"on --no-build"|"off --no-build"|check) ;;
+        on|off|"on --no-build"|"off --no-build"|check|"check --installer") ;;
         --help|-h) usage; exit 0 ;;
         *) usage >&2; exit 2 ;;
     esac

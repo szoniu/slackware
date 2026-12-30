@@ -85,6 +85,10 @@ Bez `resume=` komputer zapisuje pamięć, wyłącza się i startuje od zera, a n
 | initrd bez modułu `resume`, bez naszego haka albo ze złą kolejnością | blokada wraca, powód w komunikacie i w podsumowaniu instalacji |
 | Menu GRUB-a wskazuje inne miejsce niż plik wymiany | tak samo |
 | System uruchomiony z migawki | `noresume` w parametrach, elogind odmawia |
+| Aktualizacja wymieniła jądro, a komputer nie był restartowany | zakaz w `/run`, znika przy restarcie; zakłada go kontrola po zbudowaniu initrd, także przy zwykłym `slackpkg` |
+| Cofnięcie do migawki, a komputer nie był restartowany | tak samo, zakaz zakłada `slackpkg-snapshot rollback` |
+
+**Dlaczego nowe jądro przeszkadza.** Zmierzone na 7.2.11 i 7.3.11: następny start wczytuje obraz, zgłasza `Image mismatch: architecture specific data` i startuje od zera. Dysk jest cały, ale sesja przepada.
 
 **Dlaczego wymiana nie mniejsza od pamięci.** Jądro przed zapisem zwalnia, co może, i pakuje resztę, więc zwykle wystarcza znacznie mniej. Ile dokładnie, wychodzi dopiero przy pełnej pamięci, czyli wtedy, gdy jest najwięcej do stracenia. Wymiana jak pamięć mieści obraz zawsze, chyba że sama jest już w dużej części zajęta; wtedy odmawia elogind i system działa dalej.
 

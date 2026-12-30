@@ -35,6 +35,7 @@ printf ' ext:     logical_offset:        physical_offset: length:   expected: fl
 printf '   0:        0..   32767:      34816..     67583:  32768:\n   1:    32768..   65535:     100352..    133119:  32768:      67584:\n'
 ATRAPA
 _atrapa geninitrd <<< 'echo geninitrd >> "${S}.log"; if [[ -x "${S}/etc/geninitrd.d/post-install/20-hibernation.sh" ]]; then echo hak >> "${S}.log"; fi'
+_atrapa uname <<< 'if [[ "$*" == -r ]]; then echo "${DZIALA:-7.3.11}"; else exec /usr/bin/uname "$@"; fi'
 # Od początku: prawdziwy swapon nie może dostać /swap/swapfile z tej maszyny
 _atrapa swapon <<< '[[ -n "${WLACZA:-}" && "$*" == /swap/swapfile ]] && cat "${S}/proc/pelne" > "${S}/proc/swaps"'
 # Menu z prawdziwego ustawienia, tak jak grub-mkconfig: pliki .cfg czyta powłoka
@@ -69,6 +70,7 @@ _system() {
     cp "${DATA_DIR}/system/drop-image.sh" "${S}/etc/dracut/hooks/pre-mount/11-drop-image.sh"
     install -m 755 "${DATA_DIR}/system/hibernation-setup" "${S}/usr/local/sbin/"
     echo 'GENERATOR=dracut' > "${S}/etc/default/geninitrd"; echo i > "${S}/boot/initrd-generic.img"
+    echo k > "${S}/boot/vmlinuz-7.3.11"; ln -s vmlinuz-7.3.11 "${S}/boot/vmlinuz-generic"
     echo 'GRUB_CMDLINE_LINUX="rd.luks.uuid=1 rd.luks.key=/boot/luks-keyfile:/"' > "${S}/etc/default/grub.d/slackware-installer.cfg"
     printf 'MemTotal:        5026036 kB\nMemFree:         1 kB\n' > "${S}/proc/meminfo"
     printf 'Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n' > "${S}/proc/swaps"
@@ -161,6 +163,23 @@ _system; H check
 assert_contains "bez ustawienia: mówi, jak włączyć" "hibernation-setup on" "${WY}"
 assert_eq "…i niczego nie zmienia" "1 " "${KOD} $(_odmowa)"
 
+echo "=== Nowe jądro, a restartu jeszcze nie było ==="
+# Zmierzone 30.12.2026: jądro 7.3.11 odrzuca pamięć zapisaną przez 7.2.11, praca przepada
+DO_RESTARTU="run/elogind/sleep.conf.d/zz-other-kernel.conf"
+_do_restartu() { grep -v '^#' "${S}/${DO_RESTARTU}" 2>/dev/null | paste -sd' ' -; }
+_system; H on; DZIALA=7.2.11 H check
+assert_eq "mówi, które działa, a które wstanie" "1 Hibernation is off until the restart: Linux 7.2.11 is running, the next start brings 7.3.11" "${KOD} ${WY}"
+assert_eq "zakaz tylko w /run, więc restart go zdejmie" "|${BLOKADA}" "$(_odmowa)|$(_do_restartu)"
+sed -i 's/ resume=.*//' "${S}/${M}"; DZIALA=7.2.11 H check; grub-mkconfig -o "${S}/${M}"; DZIALA=7.2.11 H check
+assert_eq "stały zakaz z połowy aktualizacji znika, bo po restarcie wszystko już gra" "|${BLOKADA}" "$(_odmowa)|$(_do_restartu)"
+H check; assert_eq "to samo jądro: zakazu już nie ma" "0 |" "${KOD} $(_odmowa)|$(_do_restartu)"
+_system; H on; sed -i 's#/vmlinuz-generic#/vmlinuz-7.3.11#' "${S}/${M}"; DZIALA=7.2.11 H check
+assert_eq "wpis menu z wersją zamiast dowiązania: to samo" "1 ${BLOKADA}" "${KOD} $(_do_restartu)"
+_system; H on; rm "${S}/boot/vmlinuz-7.3.11"; H check
+assert_contains "jądra z menu nie ma: odmowa" "names a kernel that is not there" "${WY}"
+_system; DZIALA=6.12.8 H on --no-build; grub-mkconfig -o "${S}/${M}"; DZIALA=6.12.8 H check --installer
+assert_eq "instalator działa na jądrze live ISO i to nic nie znaczy" "0 |" "${KOD} $(_odmowa)|$(_do_restartu)"
+
 echo "=== Kolejność w initrd: wznowienie przed zamontowaniem dysku ==="
 _zepsuj "init montuje, zanim sprawdzi obraz" "mounts the disk before" "sed -i '/^source_hook pre-mount/d' ${I}/init; echo 'source_hook pre-mount' >> ${I}/init"
 _zepsuj "init bez haka pre-mount" "mounts the disk before" "sed -i '/^source_hook pre-mount/d' ${I}/init"
@@ -226,7 +245,7 @@ _system; rm -r "${S}/etc/dracut" "${S}/usr/local/sbin/hibernation-setup"; echo G
 hibernation_configure >/dev/null 2>&1
 assert_eq "faza wymiany: ustawione przed initrd i GRUB-em" "etc/default/grub.d/zz-hibernation.cfg etc/dracut.conf.d/zz-hibernation.conf etc/geninitrd.d/post-install/20-hibernation.sh" "$(_zmiany)"
 assert_eq "…bez uwag i bez budowania" "" "$(cat "${SKIPPED_LOG}" "${S}.log")"
-grub-mkconfig -o "${S}/boot/grub/grub.cfg"; hibernation_finish >/dev/null 2>&1
+grub-mkconfig -o "${S}/boot/grub/grub.cfg"; export DZIALA=6.12.8; hibernation_finish >/dev/null 2>&1; unset DZIALA
 assert_eq "faza końcowa: gotowe, pulpit może ją proponować" "" "$(cat "${SKIPPED_LOG}")$(_odmowa)"
 rm "${S}.initrd/etc/dracut/hooks/pre-mount/11-drop-image.sh"; rc=0; ( hibernation_finish ) >/dev/null 2>&1 || rc=$?
 assert_eq "faza końcowa: czegoś brakuje, instalacja idzie dalej z blokadą" "0 ${BLOKADA}" "${rc} $(_odmowa)"

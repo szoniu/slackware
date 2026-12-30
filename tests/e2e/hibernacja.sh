@@ -17,8 +17,9 @@
 #   hibernacja.sh prad <dysk> [sekundy]  prąd odcięty w trakcie zapisu pamięci
 #   hibernacja.sh mala <dysk>            wymiana mniejsza od pamięci: narzędzie, elogind i samo jądro
 #   hibernacja.sh zle_miejsce <dysk>     zły resume_offset, potem menu bez resume=
-#   hibernacja.sh jadro <dysk>           nowe jądro bez restartu i hibernacja; dysk z "aktualizacja.sh stary"
-#                                        i HIBERNATION=yes
+#   hibernacja.sh zmiany <dysk>          co wolno zmienić między ostatnim startem a hibernacją: initrd, GRUB, jądro
+#   hibernacja.sh jadro <dysk>           aktualizacja z nowym jądrem: do restartu bez hibernacji, potem działa.
+#                                        Obie: dysk z "aktualizacja.sh stary" i HIBERNATION=yes
 #   hibernacja.sh dysk <dysk>            sam odczyt: btrfs check albo e2fsck z live ISO
 #   hibernacja.sh caly <dysk>            to samo po zwykłym wyłączeniu działającej maszyny; pada, gdy coś jest nie tak
 set -euo pipefail
@@ -244,25 +245,41 @@ zle_miejsce() {
     caly "$1"; echo "ZŁE MIEJSCE OK"
 }
 
-jadro() {
-    akt od_nowa "$1"
+# _wgraj_narzedzia — do systemu ze starszego drzewa; aktualizacja.sh wgrywa resztę
+_wgraj_narzedzia() {
+    akt od_nowa "$1" | tail -1
     tar -C "${HERE}/../../data/system" -cf - hibernation-setup drop-image.sh | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - && install -m 755 "$d/hibernation-setup" /usr/local/sbin/ &&
         mkdir -p /etc/dracut/hooks/pre-mount && install -m 755 "$d/drop-image.sh" /etc/dracut/hooks/pre-mount/11-drop-image.sh; hibernation-setup on | tail -1; sync'
-    zimny "$1"; akt przygotuj >/dev/null; akt aktualizuj 6
-    local stare n; stare=$(vm ssh 'uname -r'); echo "  działa ${stare}, na dysku $(vm ssh 'readlink /boot/vmlinuz-generic')"
-    echo "  $(vm ssh 'hibernation-setup check || true')"
-    n=$(praca)
-    if zahibernuj; then
-        zimny "$1"; echo "  po starcie: jądro $(vm ssh 'uname -r'), praca: $(zywa) (było ${n})"
-        vm ssh 'dmesg | grep -iE "hibernation:|PM: " | tail -5 | cut -c1-120'
-    else echo "  hibernacja odmówiona: $(vm ssh 'cat /root/hibernacja.log'); praca: $(zywa)"; fi
-    vm ssh 'for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync; dmesg | grep -icE "btrfs.*(error|corrupt)"' || true
-    zimny "$1"; echo "  następny start: jądro $(vm ssh 'uname -r')"
-    caly "$1"; echo "JĄDRO: koniec próby"
+    zimny "$1"; akt przygotuj >/dev/null
+}
+# po_zmianie <dysk> <opis> <polecenie> — zmiana bez restartu, hibernacja z pominięciem elogind i start
+po_zmianie() {
+    local n; _wgraj_narzedzia "$1" >/dev/null; vm ssh "$3" 2>&1 | tail -2 | cut -c1-150 | sed 's/^/    /'
+    n=$(praca); zahibernuj 'echo disk > /sys/power/state' || die "nie zahibernowała"; zimny "$1" >/dev/null
+    echo "  $2: $([[ "$(zywa)" == "${n}" ]] && echo 'sesja wraca' || echo 'SESJA PRZEPADA'), jądro $(vm ssh 'uname -r')"
+    vm ssh 'dmesg | grep -iE "mismatch|inconsistent|Failed to load|resume failed" | tail -3 | cut -c1-120' | sed 's/^/    /'
+}
+zmiany() {
+    po_zmianie "$1" "bez zmian" 'true'
+    po_zmianie "$1" "nowy initrd" 'geninitrd >/dev/null 2>&1; ls -l /boot/initrd-7*; sync'
+    po_zmianie "$1" "nowy GRUB" 'cd /tmp && slackpkg update >/dev/null 2>&1; slackpkg -batch=on -default_answer=y upgrade grub 2>&1 | grep -i upgraded; /boot/grub/grub-install-slackware.sh 2>&1 | tail -1; sync'
+    po_zmianie "$1" "nowe jądro" 'slackpkg update >/dev/null 2>&1; slackpkg -batch=on -default_answer=y upgrade kernel-generic 2>&1 | grep -i upgraded; ls /boot/vmlinuz-7*; sync'
+}
+
+jadro() {
+    _wgraj_narzedzia "$1"; akt aktualizuj 6
+    echo "  działa $(vm ssh 'uname -r'), na dysku $(vm ssh 'readlink /boot/vmlinuz-generic')"
+    ok "do restartu elogind odmawia" "('no',)" "$(vm ssh "${MOZE}")"
+    ok "…i wiadomo dlaczego" "tak" "$(vm ssh 'hibernation-setup check || true' | grep -E 'restart' >/dev/null && echo tak || echo nie)"
+    vm ssh sync; wylacz; zimny "$1"
+    ok "po restarcie hibernuje" "('yes',)" "$(vm ssh "${MOZE}")"
+    local n; n=$(praca); zahibernuj || die "nie zahibernowała"; zimny "$1"
+    ok "nowe jądro wstaje z hibernacji" "${n}" "$(zywa)"
+    caly "$1"; echo "JĄDRO OK: $(vm ssh 'uname -r' 2>/dev/null || true)"
 }
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|jadro|dysk|caly) "${cmd}" "$@" ;;
-    *) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    wzor|od_nowa|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|dysk|caly) "${cmd}" "$@" ;;
+    *) sed -n '2,24p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

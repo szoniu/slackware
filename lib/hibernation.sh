@@ -80,7 +80,7 @@ hibernation_finish() {
     if [[ "${SWAP_TYPE:-}" == "file" && -f "${SYS_ROOT:-}${swap_file}" ]] && ! swap_is_active "${swap_file}"; then
         swapon "${swap_file}" >> "${LOG_FILE}" 2>&1 || true
     fi
-    if ! out=$(_hibernation_tool check); then
+    if ! out=$(_hibernation_tool check --installer); then
         record_problem "The desktop does not offer hibernation. ${out}"
         return 0
     fi
