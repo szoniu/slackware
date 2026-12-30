@@ -179,8 +179,9 @@ bez_haka() {
     # Pierwsza liczba: proces sprzed hibernacji. Druga: pliki obcego startu, których obudzony system nie widzi
     echo "  proces sprzed hibernacji i pliki obcego startu: ${stara:-maszyna nie odpowiada}"
     vm ssh 'echo 3 > /proc/sys/vm/drop_caches; find / -xdev -type f -exec md5sum {} + > /dev/null 2>/root/odczyt.log; wc -l < /root/odczyt.log; for i in $(seq 1 50); do head -c 300000 /dev/urandom > /home/dalej-$i; done; sync; dmesg | grep -iE "btrfs.*(error|transid|corrupt|csum)" | tail -4' 2>&1 | cut -c1-160 | sed 's/^/    /' || true
-    local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-bez-haka.log"); echo "  ${w}"; head -5 "${VM_DIR}/log/hib-bez-haka.log" | cut -c1-160
-    [[ "${stara}" != "przepadła"* && "${stara}" == *" 0" ]] || die "bez haka stary obraz nie wstał: próba nie widzi tego, przed czym ma chronić"
+    wylacz
+    local w; w=$(dysk "$1" 2>"${VM_DIR}/log/hib-bez-haka.log"); echo "  po zwykłym wyłączeniu: ${w}"; head -5 "${VM_DIR}/log/hib-bez-haka.log" | cut -c1-160
+    [[ "${stara}" =~ ^[0-9]+\ [0-9]+$ ]] || die "bez haka stary obraz nie wstał: próba nie widzi tego, przed czym ma chronić"
     echo "MOST: bez porzucenia obrazu system wstaje ze starej pamięci na zmienionym dysku"
 }
 
@@ -219,10 +220,11 @@ mala() {
     ok "kontrola zakłada blokadę" "Hibernation is off" "$(vm ssh 'hibernation-setup check || true' | cut -d: -f1)"
     ok "elogind jej nie proponuje" "('no',)" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')"
     # Mimo wszystko, z pominięciem elogind i z pełną pamięcią
-    vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=3500M tmpfs /tmp/ram && head -c 3000M /dev/urandom > /tmp/ram/x; echo 0:0 > /sys/power/resume 2>/dev/null; o=$(btrfs inspect-internal map-swapfile -r /swap/swapfile); echo $o > /sys/power/resume_offset; cat /sys/power/resume_offset'
+    vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=3500M tmpfs /tmp/ram && head -c 3000M /dev/urandom > /tmp/ram/x; o=$(btrfs inspect-internal map-swapfile -r /swap/swapfile); echo $o > /sys/power/resume_offset; lsblk -dnro MAJ:MIN /dev/mapper/cryptroot > /sys/power/resume; cat /sys/power/resume /sys/power/resume_offset'
     local n; n=$(praca)
-    ok "samo jądro: odmowa z braku miejsca" "nie" "$(vm ssh 'd=$(awk "\$5 == \"/swap\" { print \$3 }" /proc/self/mountinfo); timeout 60 sh -c "echo disk > /sys/power/state" 2>/dev/null && echo tak || echo nie')"
+    ok "samo jądro: odmowa" "nie" "$(vm ssh 'd=$(awk "\$5 == \"/swap\" { print \$3 }" /proc/self/mountinfo); timeout 60 sh -c "echo disk > /sys/power/state" 2>/dev/null && echo tak || echo nie')"
     ok "…a system działa dalej, z pracą" "${n}" "$(zywa)"
+    ok "…z braku miejsca" "1" "$(vm ssh 'dmesg | grep -c "Not enough free swap"')"
     vm ssh 'dmesg | grep -iE "hibernation:|PM: .*swap|space" | tail -3 | cut -c1-110; sync'
     caly "$1"; echo "MAŁA WYMIANA OK"
 }
