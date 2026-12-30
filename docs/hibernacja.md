@@ -94,28 +94,28 @@ Bez `resume=` komputer zapisuje pamięć, wyłącza się i startuje od zera, a n
 
 ## Próby
 
-W maszynie wirtualnej, zwykły VGA, 5 GB pamięci, zimny start po każdym kroku. Skrypty: `tests/e2e/hibernacja.sh` i `tests/e2e/pulpit.sh`. Po każdej próbie złej system plików sprawdzany z live ISO, bez montowania (`btrfs check` i `scrub` albo `e2fsck`).
+W maszynie wirtualnej, zwykły VGA, 5 GB pamięci, zimny start po każdym kroku. Skrypty: `tests/e2e/hibernacja.sh` i `tests/e2e/pulpit.sh`. Po każdej próbie złej system plików sprawdzany z live ISO, bez montowania (`btrfs check` i `scrub`, `e2fsck` albo `xfs_repair -n`).
 
 Commit przy każdej próbie jest tym, na którym szła. Tabela podaje ostatni przebieg.
 
 | Układ | Zapis, zimny start, sesja wraca | Commit |
 |---|---|---|
-| LUKS, btrfs, plik na `@swap` | tak, także po aktualizacji jądra i restarcie | 3e60945 |
-| bez LUKS, btrfs, plik na `@swap` | tak | da7299d |
-| LUKS, ext4, plik w `/var` | tak | da7299d |
-| bez LUKS, xfs, plik w `/var` | tak | d3f0b1d |
-| bez LUKS, ext4, partycja wymiany | tak | d3f0b1d |
+| LUKS, btrfs, plik na `@swap` | tak, także po aktualizacji jądra i restarcie (3e60945) | fb1ceab |
+| bez LUKS, btrfs, plik na `@swap` | tak | fb1ceab |
+| LUKS, ext4, plik w `/var` | tak | fb1ceab |
+| bez LUKS, xfs, plik w `/var` | tak | fb1ceab |
+| bez LUKS, ext4, partycja wymiany | tak | fb1ceab |
 | pełny zestaw z kreatora, Plasma, LUKS, btrfs: edytor z niezapisanym tekstem, hibernacja przez Plasmę | tak: ten sam proces i okno, tekst zapisany do pliku dopiero po wznowieniu; ekran po starcie jest zablokowany | 3e60945 |
 
 | Próba zła | Wynik | Commit |
 |---|---|---|
 | Kolejność w prawdziwym initrd (`rd.debug`) | kontener, wznowienie, porzucenie obrazu, montowanie | 9eb1529 |
 | Start z migawki po hibernacji, zapis na dysku, zwykły start | sesja porzucona, zmiany są, dysk cały | 9eb1529 |
-| Start, który pisze na dysku i gaśnie przed włączeniem wymiany | zwykły start od zera, zmiany są, dysk cały | 9eb1529 (LUKS, btrfs), d3f0b1d (partycja) |
+| Start, który pisze na dysku i gaśnie przed włączeniem wymiany | zwykły start od zera, zmiany są, dysk cały | 9eb1529 (LUKS, btrfs), fb1ceab (partycja, ext4) |
 | To samo z initrd bez naszego haka, btrfs | **stara sesja wstaje, zmiany znikają bez komunikatu**, `btrfs check` nic nie zgłasza | 24a38fa |
 | To samo z initrd bez naszego haka, ext4 | **stara sesja wstaje, system plików uszkodzony** (`e2fsck` 4) | 24a38fa |
-| Zły `resume_offset` w menu | elogind i jądro odmawiają, praca zostaje | 2a3b2cf |
-| Menu bez `resume=`, blokada zdjęta ręcznie | start od zera, dysk cały; po przywróceniu `resume=` stary obraz nie wraca | 2a3b2cf |
+| Zły `resume_offset` w menu | elogind i jądro odmawiają, praca zostaje | fb1ceab |
+| Menu bez `resume=`, blokada zdjęta ręcznie | start od zera, dysk cały; po przywróceniu `resume=` stary obraz nie wraca | fb1ceab |
 | Wymiana 1500 MiB przy 5 GB pamięci | narzędzie i elogind odmawiają | 4352694 |
 | Ta sama wymiana, samo jądro z pominięciem blokady | przy pustej pamięci zapisuje. Przy 3000 MiB danych nie ma gdzie zacząć, przy 1800 MiB przerywa na 60% zapisu z braku miejsca (`-28`); w obu razach system działa dalej z pracą, dysk cały | 4352694 |
 | Prąd odcięty w trakcie zapisu pamięci: przy 47% i 76% obrazu (LUKS, btrfs), 35% i 80% (partycja, ext4) | start od zera, dysk cały, wymiana działa. Po zapisaniu całości sesja wraca mimo odcięcia | 98cf658 |
