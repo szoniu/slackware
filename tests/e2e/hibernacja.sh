@@ -155,7 +155,7 @@ obcy() {
 bez_haka() {
     od_nowa "$1"; przygotuj_obcy
     # Sam moduł resume dracuta, jak w poradnikach. Blokadę zakłada wtedy nasza kontrola, więc hibernuje jądro wprost
-    vm ssh "sed -i '/^install_items/d' /etc/dracut.conf.d/zz-hibernation.conf; geninitrd 2>&1 | grep 'Hibernation is off'; sync"
+    vm ssh "rm /etc/dracut.conf.d/zz-drop-image.conf; geninitrd 2>&1 | grep 'Hibernation is off'; sync"
     praca >/dev/null; zahibernuj 'echo disk > /sys/power/state' || die "nie zahibernowała"
     obcy_start "$1"
     vm disk "$1" >/dev/null 2>&1; haslo; sleep 25
@@ -189,7 +189,7 @@ prad() {
 mala() {
     od_nowa "$1"
     vm ssh 'swapoff /swap/swapfile; rm /swap/swapfile; btrfs filesystem mkswapfile --size 1500m /swap/swapfile > /dev/null && swapon /swap/swapfile'
-    ok "narzędzie odmawia i mówi dlaczego" "hibernation-setup: the swap area has 1499 MiB, the memory 4908 MiB - it has to be at least as large - nothing was changed" "$(vm ssh 'hibernation-setup on 2>&1 || true')"
+    ok "narzędzie odmawia i mówi dlaczego" "hibernation-setup: the swap area has 1500 MiB, the memory 4908 MiB - it has to be at least as large - hibernation is off now" "$(vm ssh 'hibernation-setup on 2>&1 || true')"
     ok "kontrola zakłada blokadę" "Hibernation is off" "$(vm ssh 'hibernation-setup check || true' | cut -d: -f1)"
     ok "elogind jej nie proponuje" "('na',)" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')"
     # Mimo wszystko, z pominięciem elogind i z pełną pamięcią
