@@ -401,6 +401,15 @@ _infer_swap_type() {
     export SWAP_TYPE
 }
 
+# _infer_hibernation — the swap phase leaves this file when it was chosen. Taken for
+# "no", a resumed run would switch it off again.
+_infer_hibernation() {
+    if [[ -z "${HIBERNATION:-}" && -f "$1/etc/default/grub.d/zz-hibernation.cfg" ]]; then
+        HIBERNATION="yes"
+        export HIBERNATION
+    fi
+}
+
 # _infer_luks_from_installed — Recover LUKS settings from /etc/crypttab.
 # A resumed run has to know the raw container partition: ROOT_PARTITION is the
 # mapper device, and the GRUB cmdline plus crypttab both need the UUID of the
@@ -453,6 +462,7 @@ _infer_all() {
     _infer_from_locale "${root}"
     _infer_from_keymap "${root}"
     _infer_swap_type "${root}"
+    _infer_hibernation "${root}"
     _infer_luks_from_installed "${root}"
     return 0
 }

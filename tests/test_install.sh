@@ -145,7 +145,7 @@ assert_eq "kod 0" "0" "${rc}"
 assert_false "bez śladu w katalogu punktów kontrolnych" test -e "${T}/w-chroocie"
 order=$(grep -o -- '--- Phase: [a-z_]*' <<< "${out}" | awk '{print $3}' | paste -sd' ' -)
 assert_eq "kolejność faz wewnętrznych" \
-    "system_config users fstab initrd bootloader swap services desktop snapshots finalize" "${order}"
+    "system_config users fstab swap initrd bootloader services desktop snapshots finalize" "${order}"
 expected=$(printf '%s\n' "${CHECKPOINTS[@]}" | sed -n '/^chroot$/,$p' | tail -n +2 | paste -sd' ' -)
 assert_eq "…zgodna z listą CHECKPOINTS" "${expected}" "${order}"
 
@@ -159,7 +159,7 @@ K="${T}/kopia"; mkdir -p "${K}"
 cp -a "${SCRIPT_DIR}"/{install.sh,lib,tui,data} "${K}/"
 {
     for f in "${PLANNED_FUNCTIONS[@]%%:*}" system_configure install_staged_wifi_profile system_create_users generate_fstab \
-             luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup \
+             luks_configure_system setup_periodic_trim swap_setup hibernation_configure hibernation_finish initrd_build verify_luks_discards bootloader_install \
              services_enable system_finalize; do
         echo "${f}() { echo ${f} >> '${T}/kroki'; }"
     done
@@ -183,7 +183,7 @@ assert_false "nic pod ścieżką odziedziczoną z live ISO" test -e "${T}/cel/od
 assert_true "punkty tam, gdzie szuka ich --resume" test -f "${T}/w-chroocie/users"
 assert_contains "drugi przebieg pomija zrobione" "Skipping users" "$(_run __chroot_phase)"
 assert_eq "w chroocie wykonuje wszystkie kroki, w kolejności faz" \
-    "0 install_staged_wifi_profile system_configure system_create_users generate_fstab luks_configure_system setup_periodic_trim initrd_build verify_luks_discards bootloader_install swap_setup services_enable desktop_install snapshots_setup system_finalize install_staged_wifi_profile" \
+    "0 install_staged_wifi_profile system_configure system_create_users generate_fstab luks_configure_system setup_periodic_trim swap_setup hibernation_configure initrd_build verify_luks_discards bootloader_install services_enable desktop_install snapshots_setup hibernation_finish system_finalize install_staged_wifi_profile" \
     "${rc} $(paste -sd' ' "${T}/kroki")"
 rm -rf "${T}/kroki" "${T}/w-chroocie"
 ( umask 077; _run __chroot_phase >/dev/null )

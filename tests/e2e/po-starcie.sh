@@ -34,6 +34,15 @@ elif [[ "${SWAP_TYPE:-zram}" == partition ]]; then
 else
     tak "wymiana w zram" grep -q zram /proc/swaps
 fi
+moze=$(gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate)
+if [[ "${HIBERNATION:-no}" == yes ]]; then
+    ok "hibernacja: kontrola gotowego systemu" "Hibernation is on" "$(hibernation-setup check | cut -d: -f1)"
+    ok "…jądro wie, skąd wstać" "$(sed -n 's/.*resume_offset=\([0-9]*\).*/\1/p' /proc/cmdline | grep . || echo 0)" "$(cat /sys/power/resume_offset)"
+    [[ "$(cat /sys/power/resume)" != 0:0 ]] || { echo "  ŹLE  /sys/power/resume puste"; zle=1; }
+    ok "…i elogind ją proponuje" "('yes',)" "${moze}"
+else
+    ok "hibernacji nikt nie wybrał: elogind jej nie proponuje" "('na',)" "${moze}"
+fi
 if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
     echo "== Szyfrowanie: ${LUKS_VARIANT}"
     dysk=$(cryptsetup status cryptroot | sed -n 's/^ *device: *//p')

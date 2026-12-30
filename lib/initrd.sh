@@ -5,6 +5,16 @@
 # update builds the next one exactly the same way.
 source "${LIB_DIR}/protection.sh"
 
+# _set_initrd_generator — geninitrd calls mkinitrd unless told otherwise
+#
+# The file has no drop-in directory; everything else in it stays.
+_set_initrd_generator() {
+    local conf="${SYS_ROOT:-}/etc/default/geninitrd"
+    [[ -f "${conf}" ]] || return 0
+    sed -i 's/^[[:space:]]*GENERATOR=.*/GENERATOR=dracut/' "${conf}"
+    if ! grep -q '^GENERATOR=dracut$' "${conf}"; then echo 'GENERATOR=dracut' >> "${conf}"; fi
+}
+
 # initrd_build — Phase
 initrd_build() {
     local root="${SYS_ROOT:-}" conf kernel version
@@ -14,9 +24,7 @@ initrd_build() {
     # Sets the same again before every initrd, should the file ever be replaced
     install_system_file keep-settings.sh /etc/geninitrd.d/pre-install/10-slackware-installer.sh
 
-    # The file has no drop-in directory; everything else in it stays
-    sed -i 's/^[[:space:]]*GENERATOR=.*/GENERATOR=dracut/' "${conf}"
-    if ! grep -q '^GENERATOR=dracut$' "${conf}"; then echo 'GENERATOR=dracut' >> "${conf}"; fi
+    _set_initrd_generator
 
     kernel=$(readlink -f "${root}/boot/vmlinuz-generic") || kernel=""
     version="${kernel##*/vmlinuz-}"

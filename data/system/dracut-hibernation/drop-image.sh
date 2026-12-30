@@ -1,0 +1,35 @@
+#!/bin/sh
+# drop-image.sh - an image of the memory that was not resumed must not stay
+#
+# Runs in the initrd after the attempt to resume and before the root is mounted. Who
+# gets here starts afresh, and the disk is about to change. An image that is still
+# there remembers the disk as it was: resumed one start later, it would write its old
+# state over the new one and destroy the filesystem. The kernel takes the mark off
+# when it reads an image. It does not read any when the start says "noresume", as the
+# snapshots in the GRUB menu do, and swapon, which would clear it as well, comes only
+# after the disks have been mounted.
+#
+# The mark is the end of the first page of the swap area: ten bytes of what was there
+# before, then "S1SUSPEND" and a zero. Putting the former back is what the kernel does.
+# Sourced by the init of dracut: no exit, no set.
+command -v getarg > /dev/null || . /lib/dracut-lib.sh
+
+_drop_image() {
+    local dev offset at
+    dev=$(getarg resume=) || return 0
+    [ -n "$dev" ] || return 0
+    dev=$(label_uuid_to_dev "$dev")
+    [ -b "$dev" ] || return 0
+    offset=$(getarg resume_offset=) || offset=0
+    case "$offset" in '' | *[!0-9]*) offset=0 ;; esac
+    at=$((offset * 4096 + 4086))
+
+    [ "$(dd if="$dev" bs=1 skip="$at" count=9 2> /dev/null)" = "S1SUSPEND" ] || return 0
+    warn "Hibernation: the saved session was not resumed and is dropped now"
+    dd if="$dev" bs=1 skip="$((at - 10))" count=10 2> /dev/null \
+        | dd of="$dev" bs=1 seek="$at" conv=notrunc,fsync 2> /dev/null
+    if [ "$(dd if="$dev" bs=1 skip="$at" count=9 2> /dev/null)" = "S1SUSPEND" ]; then
+        warn "Hibernation: it could NOT be dropped. Do not hibernate, and run mkswap on the swap area"
+    fi
+}
+_drop_image

@@ -133,10 +133,11 @@ _enter_all() {
     local s
     for s in "${SCREENS[@]}"; do "screen_${s}" >/dev/null 2>&1 || echo "ekran ${s} cofnął"; done
 }
-WATCH=(FILESYSTEM BTRFS_SUBVOLUMES ENABLE_SNAPSHOTS LUKS_ENABLED LUKS_ALLOW_DISCARDS SWAP_TYPE SWAP_SIZE_MIB
+WATCH=(FILESYSTEM BTRFS_SUBVOLUMES ENABLE_SNAPSHOTS LUKS_ENABLED LUKS_ALLOW_DISCARDS SWAP_TYPE SWAP_SIZE_MIB HIBERNATION
        HOSTNAME MIRROR_URL TIMEZONE LOCALE KEYMAP)
 _state() { local v; for v in "${WATCH[@]}"; do echo "${v}=${!v-brak}"; done; }
 
+export PROC_MEMINFO="${T}/meminfo"; echo "MemTotal: 1024000 kB" > "${PROC_MEMINFO}"    # 1000 MiB
 # Każda wartość inna niż domyślna i, gdzie się da, spoza listy na ekranie.
 cat > "${T}/wlasny.conf" <<'CONF'
 FILESYSTEM='btrfs'
@@ -146,6 +147,7 @@ LUKS_ENABLED='yes'
 LUKS_ALLOW_DISCARDS='yes'
 SWAP_TYPE='file'
 SWAP_SIZE_MIB='1234'
+HIBERNATION='yes'
 HOSTNAME='moj-host'
 MIRROR_URL='https://lustro.example/slackware'
 TIMEZONE='Asia/Tokyo'

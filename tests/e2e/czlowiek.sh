@@ -74,6 +74,7 @@ case "${cmd}" in
         ekran ext4 "Root Filesystem" "k:down ret"
         ekran bez_luks "Disk Encryption" "k:down ret"
         ekran wymiana_partycja "Swap Configuration" "k:down ret"
+        ekran hibernacja_nie "Hibernation" ret
         ekran rozmiar_partycji "Swap Partition Size" "n:3000"
         # Rozmyśla się: wstecz przez wymianę do systemu plików
         ekran host_wstecz "Hostname" esc
@@ -91,7 +92,11 @@ case "${cmd}" in
         ekran haslo2 "Confirm Passphrase" "t:${HASLO}"
         ekran trim "TRIM on the Encrypted Disk" "k:down ret"
         ekran wymiana_plik "Swap Configuration" "k:down ret"
-        ekran rozmiar_pliku "Swap File Size" "n:2048"
+        # Pierwsze na liście jest No, bo hibernacja jest tylko na życzenie
+        ekran hibernacja_tak "Hibernation" "k:down ret"
+        ekran rozmiar_za_maly "Swap File Size" "n:2048"
+        ekran za_maly "Too Small for Hibernation" ret
+        ekran rozmiar_pliku "Swap File Size" ret
         ekran host "Hostname" "n:proba"
         ekran serwer "Package Server" ret
         ekran strefa "Timezone" ret

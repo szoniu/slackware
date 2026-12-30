@@ -98,9 +98,9 @@ readonly -a CHECKPOINTS=(
     "system_config"
     "users"
     "fstab"
+    "swap"
     "initrd"
     "bootloader"
-    "swap"
     "services"
     "desktop"
     "snapshots"
@@ -145,6 +145,7 @@ readonly -a CONFIG_VARS=(
     ENABLE_SNAPSHOTS
     SWAP_TYPE
     SWAP_SIZE_MIB
+    HIBERNATION
     HOSTNAME
     MIRROR_URL
     TIMEZONE

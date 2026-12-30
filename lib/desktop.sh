@@ -13,26 +13,11 @@ source "${LIB_DIR}/protection.sh"
 readonly DESKTOP_COLOR="#4682B4"
 readonly DESKTOP_COLOR_RGB="70,130,180"    # the same, as KDE writes it
 
-# _desktop_no_hibernation — Not offered, because nothing would wake up from it
-#
-# With swap on the disk Plasma shows "Hibernate" and may choose it by itself when the
-# battery runs out. The kernel is not told where to resume from, so the computer would
-# save its memory, switch off and then start afresh, with the unsaved work gone. An
-# owner who sets that up (resume= and dracut) removes the file.
-_desktop_no_hibernation() {
-    local dir="${SYS_ROOT:-}/etc/elogind/sleep.conf.d"
-    mkdir -p "${dir}"
-    printf '%s\n' "# Written by the Slackware installer: no resume= is set up, so a hibernated" \
-        "# system would start afresh. Remove this file after setting it up." \
-        "[Sleep]" AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no > "${dir}/10-no-hibernation.conf"
-}
-
 # desktop_install — Phase
 desktop_install() {
     _desktop_keyboard
     _desktop_color
     _desktop_admin
-    _desktop_no_hibernation
     _desktop_login
 }
 

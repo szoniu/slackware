@@ -551,6 +551,8 @@ assert_eq "najnowsze na górze; bez initrd nie ma wpisu" \
     "$(sed -n "s/.*menuentry '\([^']*\)'.*/\1/p" <<< "${menu}" | paste -sd'|' -)"
 assert_eq "ostatnie rootflags wskazuje migawkę, bo liczy się ostatnie" "rootflags=subvol=@snapshots/2026-01-01_013059-upgrade" \
     "$(grep -E 'linux.*013059.*root=' <<< "${menu}" | grep -oE 'rootflags=[^ ]+' | tail -1)"
+assert_eq "każdy wpis z noresume: sesja sprzed zmian na dysku nie wstanie z migawki" "3 3" \
+    "$(grep -cE '^[[:space:]]*linux' <<< "${menu}") $(grep -cE '^[[:space:]]*linux.* noresume ' <<< "${menu}")"
 assert_contains "initrd z migawki" "initrd	/@snapshots/2026-01-01_013059-upgrade/boot/initrd-7.2.11.img" "${menu}"
 if command -v grub-script-check >/dev/null; then
     sed '$d' <<< "${menu}" > "${T}/menu.cfg"

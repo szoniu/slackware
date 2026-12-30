@@ -1,0 +1,237 @@
+#!/bin/bash
+# hibernation-setup - make the computer wake up from hibernation, or not offer it
+#
+# Hibernation writes the memory to the swap area and switches the computer off. To
+# find it again, the next start has to be told where it is, and has to look before
+# the disk is mounted. Without that the computer starts afresh and the unsaved work
+# is gone; mounted first and resumed later, the filesystem is destroyed. So the
+# desktop offers hibernation only while "check" finds everything in place.
+#
+# Installed by the Slackware installer, which uses it itself.
+set -uo pipefail
+
+R="${HIBERNATION_ROOT:-}"        # only for tests
+GRUB_CONF="${R}/etc/default/grub.d/zz-hibernation.cfg"
+DRACUT_CONF="${R}/etc/dracut.conf.d/zz-hibernation.conf"
+MODULE="${R}/usr/lib/dracut/modules.d/99slackware-hibernation"
+HOOK="${R}/etc/geninitrd.d/post-install/20-hibernation.sh"
+REFUSAL="${R}/etc/elogind/sleep.conf.d/10-no-hibernation.conf"
+GRUB_CFG="${R}/boot/grub/grub.cfg"
+SWAPS="${R}/proc/swaps"
+MEMINFO="${R}/proc/meminfo"
+
+usage() {
+    cat <<'USAGE'
+Usage: hibernation-setup COMMAND
+
+  on      set hibernation up with the swap area this system uses, a file or a
+          partition at least as large as the memory. Builds the initrd and the
+          GRUB menu again. Repeat it after making a new swap file.
+  off     take it back; the desktop does not offer hibernation any more
+  check   would this computer wake up? If not, the desktop does not offer
+          hibernation. Runs by itself after every new initrd.
+USAGE
+}
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'hibernation-setup: %s\n' "$*" >&2; exit 1; }
+
+# --- Where the memory goes ---
+
+# find_swap - sets SWAP (file or partition) and KIND: the area this system turns on at
+# every start. Out of /etc/fstab, because more may be active right now, for example the
+# swap in memory of a live medium the installer runs on.
+find_swap() {
+    local source _dir fstype _rest path
+    SWAP="" KIND=""
+    while read -r source _dir fstype _rest || [[ -n "${source}" ]]; do
+        [[ "${source}" != \#* && "${fstype}" == swap ]] || continue
+        path="${source}"
+        if [[ "${source}" == UUID=* ]]; then path=$(blkid -U "${source#UUID=}" 2>/dev/null) || path=""; fi
+        [[ -n "${path}" ]] || continue
+        if [[ "${path}" != /dev/* ]]; then path="${R}${path}"; fi
+        path=$(readlink -f "${path}" 2>/dev/null) || continue
+        KIND=$(awk -v path="${path#"${R}"}" 'NR > 1 && $1 == path { print $2; exit }' "${SWAPS}" 2>/dev/null)
+        if [[ "${KIND}" == file || "${KIND}" == partition ]]; then SWAP="${path}"; return 0; fi
+    done < "${R}/etc/fstab"
+    return 1
+}
+
+swap_mib()   { awk -v path="${SWAP#"${R}"}" 'NR > 1 && $1 == path { print int($3 / 1024); exit }' "${SWAPS}" 2>/dev/null; }
+memory_mib() { awk '$1 == "MemTotal:" { print int($2 / 1024); exit }' "${MEMINFO}" 2>/dev/null; }
+
+# find_place - sets PLACE, the kernel parameters that lead to SWAP. A file has no name
+# before the disk is mounted, so it is named by its filesystem and the number of the
+# page it begins with.
+find_place() {
+    local device="${SWAP}" uuid offset="" fstype
+    PLACE=""
+    if [[ "${KIND}" == file ]]; then
+        device=$(findmnt -nro SOURCE -T "${SWAP}" 2>/dev/null | tail -n 1 | sed 's/\[.*//')
+        fstype=$(findmnt -nro FSTYPE -T "${SWAP}" 2>/dev/null | tail -n 1)
+        if [[ "${fstype}" == btrfs ]]; then
+            offset=$(btrfs inspect-internal map-swapfile -r "${SWAP}" 2>/dev/null)
+        else
+            offset=$(filefrag -b4096 -v "${SWAP}" 2>/dev/null | awk '$1 == "0:" { sub(/\.\..*/, "", $4); print $4; exit }')
+        fi
+        # Zero is the beginning of the filesystem, no file is there
+        [[ "${offset}" =~ ^[1-9][0-9]*$ ]] || return 1
+    fi
+    uuid=$(blkid -s UUID -o value "${device}" 2>/dev/null)
+    [[ "${uuid}" =~ ^[0-9A-Fa-f-]+$ ]] || return 1
+    PLACE="resume=UUID=${uuid}${offset:+ resume_offset=${offset}}"
+}
+
+# swap_problem - what is wrong with the swap area, or nothing. Sets SWAP, KIND, PLACE.
+# As large as the memory: the kernel frees and packs what it can, but how much that is
+# shows only when the memory is full, and then it refuses. The limit is our own.
+swap_problem() {
+    local swap memory
+    PROBLEM=""
+    if ! find_swap; then
+        PROBLEM="there is no swap file or swap partition in use (swap in memory cannot hold the memory)"
+        return
+    fi
+    swap=$(swap_mib)
+    memory=$(memory_mib)
+    if [[ ! "${swap}" =~ ^[0-9]+$ || ! "${memory}" =~ ^[0-9]+$ ]]; then
+        PROBLEM="the size of the swap area or of the memory cannot be read"
+    elif [[ ${swap} -lt ${memory} ]]; then
+        PROBLEM="the swap area has ${swap} MiB, the memory ${memory} MiB - it has to be at least as large"
+    elif ! find_place; then
+        PROBLEM="the place of ${SWAP#"${R}"} on the disk cannot be determined"
+    fi
+}
+
+# --- Would the next start find it? ---
+
+# first_entry - the linux and initrd lines of the first entry of this system
+first_entry() {
+    awk -v skip="$(grep -c '^### BEGIN /etc/grub.d/10_linux ###' "${GRUB_CFG}" 2>/dev/null)" '
+        /^### BEGIN \/etc\/grub.d\/10_linux ###/ { skip = 0 }
+        skip > 0 { next }
+        /^[[:space:]]*(menuentry|submenu) / { if (seen++) exit }
+        seen && ($1 == "linux" || $1 == "initrd")' "${GRUB_CFG}" 2>/dev/null
+}
+
+# menu_problem - does the menu name the place where the memory is going to be?
+menu_problem() {
+    local line word found=""
+    line=$(first_entry | awk '$1 == "linux"')
+    if [[ -z "${line}" ]]; then echo "the GRUB menu has no entry of this system"; return; fi
+    for word in ${line}; do
+        case "${word}" in
+            resume=*|resume_offset=*) found+="${found:+ }${word}" ;;
+            noresume) echo "the GRUB menu says noresume"; return ;;
+        esac
+    done
+    if [[ "${found}" != "${PLACE}" ]]; then
+        echo "the GRUB menu says '${found:-nothing about resuming}', the swap area is at '${PLACE}'"
+    fi
+}
+
+# initrd_problem - does the initrd look for the image, and before it mounts anything?
+#
+# The order is what protects the filesystem, and it belongs to dracut: read from the
+# initrd itself and not taken for granted, since each version of dracut may change it.
+initrd_problem() {
+    local image name list init hook parse drop resume
+    name=$(first_entry | awk '$1 == "initrd" { for (i = 2; i <= NF; i++) if ($i ~ /\/initrd-/) name = $i } END { sub(/.*\//, "", name); print name }')
+    image="${R}/boot/${name}"
+    if [[ -z "${name}" || ! -s "${image}" ]] || ! list=$(lsinitrd "${image}" 2>/dev/null); then echo "the initrd cannot be read"; return; fi
+
+    parse=$(grep -oE '[^ ]*dracut/hooks/cmdline/[0-9]+-parse-resume\.sh' <<< "${list}" | head -n 1)
+    drop=$(grep -oE '[^ ]*dracut/hooks/pre-mount/[0-9]+-drop-image\.sh' <<< "${list}" | head -n 1)
+    if [[ -z "${parse}" ]] || ! grep -qE '[^ ]*lib/dracut/resume\.sh' <<< "${list}"; then echo "the initrd does not look for a saved session"; return; fi
+    if [[ -z "${drop}" ]]; then echo "the initrd would keep a saved session that was not resumed"; return; fi
+
+    # parse-resume.sh moves the attempt to its place when there is a resume=
+    resume=$(lsinitrd -f "${parse}" "${image}" 2>/dev/null | sed -n 's#^[^\#]*resume\.sh .*/hooks/pre-mount/\([0-9][0-9]*\)-resume\.sh.*#\1#p' | head -n 1)
+    drop="${drop##*/}"
+    if [[ -z "${resume}" || ! $(( 10#${resume} )) -lt $(( 10#${drop%%-*} )) ]]; then
+        echo "the initrd does not resume before it drops the saved session"
+        return
+    fi
+    # What comes first in the program that runs the hooks
+    init=$(lsinitrd -f init "${image}" 2>/dev/null)
+    if [[ -z "${init}" ]]; then init=$(lsinitrd -f usr/lib/dracut/init.sh "${image}" 2>/dev/null); fi
+    hook=$(grep -v '^[[:space:]]*#' <<< "${init}" | grep -oE 'source_hook "?pre-mount|list_hooks "?mount' | head -n 1)
+    if [[ "${hook}" != source_hook* ]]; then echo "the initrd mounts the disk before it looks for a saved session"; return; fi
+}
+
+# --- Commands ---
+
+# refuse <reason> - the desktop does not offer hibernation, nor chooses it by itself when
+# the battery runs out
+refuse() {
+    mkdir -p "${REFUSAL%/*}" && printf '%s\n' "# Written by hibernation-setup: a hibernated system would start afresh, with the" \
+        "# unsaved work gone: $1." "# To set hibernation up: hibernation-setup on" \
+        "[Sleep]" AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no > "${REFUSAL}.new" && \
+        mv -f "${REFUSAL}.new" "${REFUSAL}" || die "${REFUSAL} cannot be written"
+}
+
+check() {
+    local problem
+    if [[ ! -e "${GRUB_CONF}" ]]; then say "Hibernation is not set up (hibernation-setup on)"; return 1; fi
+    swap_problem
+    problem="${PROBLEM}"
+    if [[ -z "${problem}" ]]; then problem=$(menu_problem); fi
+    if [[ -z "${problem}" ]]; then problem=$(initrd_problem); fi
+    if [[ -n "${problem}" ]]; then
+        refuse "${problem}"
+        say "Hibernation is off: ${problem}"
+        return 1
+    fi
+    rm -f "${REFUSAL}"
+    say "Hibernation is on: ${SWAP#"${R}"}, ${PLACE}"
+}
+
+on() {
+    [[ -f "${MODULE}/module-setup.sh" && -f "${MODULE}/drop-image.sh" ]] || die "${MODULE} is missing - nothing was changed"
+    grep -q '^GENERATOR=dracut' "${R}/etc/default/geninitrd" 2>/dev/null || \
+        die "the initrd is not made by dracut (GENERATOR in /etc/default/geninitrd) - nothing was changed"
+    swap_problem
+    [[ -z "${PROBLEM}" ]] || die "${PROBLEM} - nothing was changed"
+
+    # Off until the check at the end has seen the result
+    refuse "it is not finished"
+    mkdir -p "${GRUB_CONF%/*}" "${DRACUT_CONF%/*}" "${HOOK%/*}" && \
+    printf '%s\n' "# Written by hibernation-setup: where the memory is after hibernation" \
+        "GRUB_CMDLINE_LINUX=\"\${GRUB_CMDLINE_LINUX:+\${GRUB_CMDLINE_LINUX} }${PLACE}\"" > "${GRUB_CONF}" && \
+    printf '%s\n' "# Written by hibernation-setup" 'add_dracutmodules+=" resume slackware-hibernation "' > "${DRACUT_CONF}" && \
+    printf '%s\n' "#!/bin/sh" "# Written by hibernation-setup: would the new initrd still wake the computer up?" \
+        "/usr/local/sbin/hibernation-setup check" "exit 0" > "${HOOK}" && chmod 755 "${HOOK}" || die "the settings cannot be written"
+    say "Hibernation: ${SWAP#"${R}"}, ${PLACE}"
+    # The installer builds both itself, later
+    if [[ "${1:-}" == --no-build ]]; then return 0; fi
+    build
+    check
+}
+
+off() {
+    refuse "it is not set up"
+    if [[ ! -e "${GRUB_CONF}" && ! -e "${DRACUT_CONF}" && ! -e "${HOOK}" ]]; then return 0; fi
+    rm -f "${GRUB_CONF}" "${DRACUT_CONF}" "${HOOK}"
+    if [[ "${1:-}" != --no-build ]]; then build; fi
+    say "Hibernation is off"
+}
+
+build() {
+    say "Building the initrd and the GRUB menu ..."
+    geninitrd > /dev/null 2>&1
+    # In one piece: a menu cut short does not start anything
+    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && \
+        sync -f "${GRUB_CFG}" || die "the GRUB menu could not be written, hibernation stays off"
+}
+
+main() {
+    case "$*" in
+        on|off|"on --no-build"|"off --no-build"|check) ;;
+        --help|-h) usage; exit 0 ;;
+        *) usage >&2; exit 2 ;;
+    esac
+    [[ ${EUID} -eq 0 || -n "${R}" ]] || die "run it as root"
+    "$@"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
