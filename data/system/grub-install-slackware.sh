@@ -46,14 +46,19 @@ entry_exists() {
 # that would stay so after the snapshot has been made the system again.
 loader_sum() { sha256sum < "$LOADER" | cut -d ' ' -f 1; }
 
+# Was this machine started through our entry? Then the firmware keeps it.
+started_by_entry() {
+    current=$(efibootmgr 2>/dev/null | sed -n 's/^BootCurrent: //p')
+    [ -n "$current" ] && efibootmgr -v 2>/dev/null | grep "^Boot$current" | \
+        grep -iF "\\EFI\\$ID\\grubx64.efi" >/dev/null
+}
+
 # Has the present loader started this machine? It is whole, it was there before the
 # system was started, and the firmware says that it took this entry.
 loader_is_proven() {
     [ -s "$LOADER" ] && [ -r "$RECORD" ] && read -r sum id < "$RECORD" || return 1
     [ -n "$BOOT_ID" ] && [ "$id" != "$BOOT_ID" ] && [ "$sum" = "$(loader_sum)" ] || return 1
-    current=$(efibootmgr 2>/dev/null | sed -n 's/^BootCurrent: //p')
-    [ -n "$current" ] && efibootmgr -v 2>/dev/null | grep "^Boot$current" | \
-        grep -iF "\\EFI\\$ID\\grubx64.efi" >/dev/null
+    started_by_entry
 }
 
 case "$(findmnt -nro FSROOT -M / | tail -n 1)" in
@@ -72,6 +77,7 @@ guid=$(blkid -s PARTUUID -o value "$device")
 # entry made below is there until the restart, also for a second try.
 spare="" old_id=""
 if [ -r "$SPARE_STATE" ]; then read -r spare old_id < "$SPARE_STATE"; fi
+if started_by_entry; then spare=""; fi
 if [ -s "$RECORD" ] && [ -n "$guid" ] && ! entry_exists "$guid"; then
     spare=pending
     echo "$spare $old_id" > "$SPARE_STATE" || fail "cannot write $SPARE_STATE"

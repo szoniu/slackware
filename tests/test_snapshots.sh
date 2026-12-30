@@ -631,6 +631,10 @@ assert_eq "druga próba po nieudanej: zapas dalej czeka na wymianę i ją dostaj
 export GRUB_ODMAWIA=1; WPIS=bbbb-2 _hak stary dobry; unset GRUB_ODMAWIA
 printf 'Boot0002* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' >> "${S}.efi"; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
 assert_eq "…także gdy pierwsza stanęła na grub-install, a wpis już powstał" "nowy" "$(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI")"
+# Wpis zginął raz (nowy firmware), a potem się trzyma: zapas ma zostać sprawdzony, nie nowy
+_hak stary dobry; echo dobry > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; echo "pending dawny-start" > "${S}/boot/grub/x86_64-efi/slackware-spare"
+printf 'Boot0007* Slackware\tHD(1,GPT,aaaa-1,0x800)/File(\\EFI\\Slackware\\grubx64.efi)\n' > "${S}.efi"; sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1
+assert_eq "maszyna wstała z naszego wpisu: zapasu z dawnej nieudanej próby już nie wymienia" "dobry" "$(cat "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI")"
 # Wymiana na taki sam program nie jest kopią: następna dalej ma co zachować
 WPIS=bbbb-2 _hak stary dobry; echo v1 > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI.old"; echo "done dawny-start" > "${S}/boot/grub/x86_64-efi/slackware-spare"; printf 'nic\n' > "${S}.efi"
 sh "${SYSTEM}/grub-install-slackware.sh" >/dev/null 2>&1; echo v2 > "${S}/boot/efi/EFI/BOOT/BOOTX64.EFI"; printf 'nic\n' > "${S}.efi"
