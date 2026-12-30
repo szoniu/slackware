@@ -30,6 +30,7 @@ remove_bundled_gum() {
     if [[ -n "${_GUM_DIR}" ]]; then
         rm -rf "${_GUM_DIR}"
         _GUM_DIR=""
+        unset -f gum
     fi
 }
 
@@ -40,13 +41,16 @@ _try_gum_backend() {
         return 1
     fi
 
-    # System gum, or one unpacked earlier in this run
+    # System gum, or the function below from earlier in this run
     if command -v gum &>/dev/null; then
         return 0
     fi
 
     _extract_bundled_gum || return 1
-    export PATH="${_GUM_DIR}:${PATH}"
+    # Not through PATH: anybody can read the name of the directory, and in the chroot,
+    # or once it is deleted, make one of their own under it. Root would then take
+    # every command from there first.
+    gum() { "${_GUM_DIR}/gum" "$@"; }
     return 0
 }
 
