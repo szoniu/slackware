@@ -47,6 +47,15 @@ assert_eq "katalog tylko dla właściciela" "rwx------" "$(cat "${T}/prawa")"
 GUMBIN="${T}/gumbin"; cp -R "${_GUM_DIR}" "${GUMBIN}"
 dir="${_GUM_DIR}"; remove_bundled_gum
 assert_false "sprzątanie usuwa katalog" test -e "${dir}"
+# Nazwę katalogu w /tmp widzi każdy, a po skasowaniu i w chroocie jest wolna. W PATH
+# katalog założony pod nią byłby pierwszy dla każdego polecenia roota (gentoo#27).
+( command() { [[ "$*" == "-v gum" ]] && return 1; builtin command "$@"; }
+  przed="${PATH}"; _try_gum_backend; [[ "${PATH}" == "${przed}" ]] && echo "ten sam"; gum --version | cut -c1-12
+  dir="${_GUM_DIR}"; remove_bundled_gum
+  mkdir "${dir}"; printf '#!/bin/sh\necho podłożony\n' > "${dir}/mountpoint"; chmod +x "${dir}/mountpoint"; cp "${dir}/mountpoint" "${dir}/gum"
+  mountpoint -q / || true; gum --version || true; rm -rf "${dir}" ) > "${T}/sciezka" 2>/dev/null || true
+assert_eq "PATH bez zmian, a gum działa" "ten sam|gum version " "$(head -2 "${T}/sciezka" | paste -sd'|')"
+assert_eq "katalog założony pod zwolnioną nazwą nie jest używany" "0" "$(grep -c podłożony "${T}/sciezka" || true)"
 mkdir "${T}/cudzy"
 ( GUM_CACHE_DIR="${T}/cudzy" bash "${SCRIPT_DIR}/install.sh" --help ) >/dev/null
 assert_true "katalog podany z zewnątrz nie jest kasowany" test -d "${T}/cudzy"
