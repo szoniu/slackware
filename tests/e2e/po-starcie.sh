@@ -41,7 +41,8 @@ if [[ "${HIBERNATION:-no}" == yes ]]; then
     [[ "$(cat /sys/power/resume)" != 0:0 ]] || { echo "  ŹLE  /sys/power/resume puste"; zle=1; }
     ok "…i elogind ją proponuje" "('yes',)" "${moze}"
 else
-    ok "hibernacji nikt nie wybrał: elogind jej nie proponuje" "('na',)" "${moze}"
+    # "no": zakazana, "na": nie ma gdzie zapisać
+    ok "hibernacji nikt nie wybrał: elogind jej nie proponuje" "nie" "$([[ "${moze}" == *\'no\'* || "${moze}" == *\'na\'* ]] && echo nie || echo "${moze}")"
 fi
 if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
     echo "== Szyfrowanie: ${LUKS_VARIANT}"

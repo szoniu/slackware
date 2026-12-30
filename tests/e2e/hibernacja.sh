@@ -191,7 +191,7 @@ mala() {
     vm ssh 'swapoff /swap/swapfile; rm /swap/swapfile; btrfs filesystem mkswapfile --size 1500m /swap/swapfile > /dev/null && swapon /swap/swapfile'
     ok "narzędzie odmawia i mówi dlaczego" "hibernation-setup: the swap area has 1500 MiB, the memory 4908 MiB - it has to be at least as large - hibernation is off now" "$(vm ssh 'hibernation-setup on 2>&1 || true')"
     ok "kontrola zakłada blokadę" "Hibernation is off" "$(vm ssh 'hibernation-setup check || true' | cut -d: -f1)"
-    ok "elogind jej nie proponuje" "('na',)" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')"
+    ok "elogind jej nie proponuje" "('no',)" "$(vm ssh 'gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate')"
     # Mimo wszystko, z pominięciem elogind i z pełną pamięcią
     vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=3500M tmpfs /tmp/ram && head -c 3000M /dev/urandom > /tmp/ram/x; echo 0:0 > /sys/power/resume 2>/dev/null; o=$(btrfs inspect-internal map-swapfile -r /swap/swapfile); echo $o > /sys/power/resume_offset; cat /sys/power/resume_offset'
     local n; n=$(praca)
