@@ -182,21 +182,32 @@ bez_haka() {
     echo "MOST: bez porzucenia obrazu system wstaje ze starej pamięci na zmienionym dysku"
 }
 
+# Ile miejsca zajmuje plik z dyskiem maszyny. Wymiana jest w nim pusta, więc zapis pamięci widać jako przyrost
+zajete() { echo $(( $(stat -c %b "${VM_DIR}/$1.qcow2") / 2048 )); }
 prad() {
-    local dysk="$1" t wynik; shift; [[ $# -gt 0 ]] || set -- 1.5 2.5 4
-    for t in "$@"; do
+    local dysk="$1" t wynik od calosc="" trafione=0; shift; [[ $# -gt 0 ]] || set -- 2.5 3.5 4.5
+    # Pierwszy przebieg bez odcięcia: ile zajmuje cały obraz
+    for t in caly "$@"; do
         od_nowa "${dysk}"
         # Losowe dane: nie dają się spakować, więc zapis trwa dłużej
         vm ssh 'mkdir -p /tmp/ram && mount -t tmpfs -o size=2500M tmpfs /tmp/ram && head -c 2200M /dev/urandom > /tmp/ram/x'
-        praca >/dev/null; vm ssh 'sync; nohup sh -c "loginctl hibernate" > /dev/null 2>&1 < /dev/null &'
+        praca >/dev/null; vm ssh sync; sleep 2; od=$(zajete "${dysk}")
+        if [[ "${t}" == caly ]]; then
+            zahibernuj || die "nie zahibernowała"
+            calosc=$(( $(zajete "${dysk}") - od )); echo "  cały obraz: ${calosc} MiB na dysku"; continue
+        fi
+        vm ssh 'nohup sh -c "loginctl hibernate" > /dev/null 2>&1 < /dev/null &'
         sleep "${t}"
         if ! vm stan >/dev/null; then wynik="zapis skończony przed odcięciem"; else vm odetnij >/dev/null; wynik="prąd odcięty"; fi
+        od=$(( $(zajete "${dysk}") - od ))
+        if [[ "${wynik}" == prąd* && ${od} -gt $(( calosc / 20 )) && ${od} -lt $(( calosc * 19 / 20 )) ]]; then trafione=$(( trafione + 1 )); fi
         zimny "${dysk}"
-        echo "  po ${t} s: ${wynik}; praca: $(zywa); $(vm ssh 'dmesg | grep -E "hibernation: (hibernation exit|Read)|dropped now" | tail -1 | cut -c1-90')"
+        echo "  po ${t} s: ${wynik}, na dysku ${od} z ${calosc} MiB obrazu; praca: $(zywa)"
         ok "wymiana działa dalej" "1" "$(vm ssh 'grep -cE " (file|partition)|[[:space:]](file|partition)[[:space:]]" /proc/swaps')"
         caly "${dysk}"
     done
-    echo "PRĄD OK"
+    [[ ${trafione} -gt 0 ]] || die "żadne odcięcie nie trafiło w środek zapisu: podaj inne czasy"
+    echo "PRĄD OK: w środek zapisu trafiło ${trafione} z $#"
 }
 
 mala() {
