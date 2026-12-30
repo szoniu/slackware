@@ -80,7 +80,7 @@ It needs swap as large as the memory: $(( $(hibernation_swap_mib) / 1024 )) GiB 
 # _screen_swap_size — With hibernation the proposal is the memory of this computer,
 # unless something larger is already set
 _screen_swap_size() {
-    local size="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}" title="Swap File Size" problem
+    local size="${SWAP_SIZE_MIB:-${SWAP_DEFAULT_SIZE_MIB}}" title="Swap File Size"
     if [[ "${SWAP_TYPE}" == "partition" ]]; then title="Swap Partition Size"; fi
     if [[ "${HIBERNATION}" == "yes" ]] && { [[ ! "${size}" =~ ^[1-9][0-9]{0,8}$ ]] || (( size < $(hibernation_swap_mib) )); }; then
         size=$(hibernation_swap_mib)
@@ -89,10 +89,9 @@ _screen_swap_size() {
         size=$(dialog_inputbox "${title}" "Enter the size of the swap area in MiB:" "${size}") || return 1
         SWAP_SIZE_MIB="${size}"
         if [[ "${HIBERNATION}" != "yes" ]]; then return 0; fi
-        problem=$(hibernation_problem)
-        if [[ -z "${problem}" ]]; then return 0; fi
+        if [[ -z "$(hibernation_problem)" ]]; then return 0; fi
         dialog_msgbox "Too Small for Hibernation" \
-            "Hibernation ${problem}.\n\nEnter another size, or go back and choose no hibernation." || return 1
+            "Hibernation needs at least $(memory_mib) MiB of swap, as much as this computer has memory. You entered: ${size}\n\nEnter another size, or go back and choose no hibernation." || return 1
         size=$(hibernation_swap_mib)
     done
 }

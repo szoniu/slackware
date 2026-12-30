@@ -295,7 +295,7 @@ _ekran() { ( WYBOR="$1" ODP="$2"; shift 2; printf '%s\n' "$@" > "${T}/rozmiary";
     dialog_radiolist() { echo "${WYBOR}"; }
     dialog_yesno() { printf '%s\n' "$2" > "${T}/pytanie"; case "${ODP}" in esc) return 255 ;; esc128) return 128 ;; tak) return 0 ;; nie) return 1 ;; esac; [[ "${3:-}" != defaultno ]]; }
     dialog_inputbox() { local r; echo "okno ${3}" >> "${T}/okna"; r=$(head -1 "${T}/rozmiary"); sed -i 1d "${T}/rozmiary"; if [[ "${r}" == esc ]]; then return 1; fi; echo "${r:-$3}"; }
-    dialog_msgbox() { echo "uwaga" >> "${T}/okna"; [[ -z "${ODMOWA:-}" ]]; }
+    dialog_msgbox() { echo "uwaga" >> "${T}/okna"; echo "$2" > "${T}/uwaga"; [[ -z "${ODMOWA:-}" ]]; }
     rc=0; screen_swap_config >/dev/null 2>&1 || rc=$?
     echo "${rc} ${SWAP_TYPE} ${SWAP_SIZE_MIB:-} ${HIBERNATION:-brak} | $(paste -sd, "${T}/okna")" ); }
 unset HIBERNATION SWAP_SIZE_MIB; LUKS_ENABLED=yes SWAP_TYPE=zram
@@ -304,6 +304,7 @@ assert_eq "z hibernacją: rozmiar według pamięci" "0 file 16384 yes | okno 163
 assert_contains "…a pytanie mówi, ile to miejsca" "16 GiB of the disk" "$(cat "${T}/pytanie")"
 assert_contains "…i że sesja jest zaszyfrowana" "inside the encrypted partition" "$(cat "${T}/pytanie")"
 assert_eq "za mały rozmiar: uwaga i jeszcze raz" "0 file 16384 yes | okno 16384,uwaga,okno 16384" "$(_ekran file tak 8000)"
+assert_contains "…słowami, a nie nazwą zmiennej" "at least 15703 MiB of swap, as much as this computer has memory. You entered: 8000" "$(cat "${T}/uwaga")"
 assert_eq "rozmiar, który nie jest liczbą: też" "0 file 16384 yes | okno 16384,uwaga,okno 16384" "$(_ekran file tak 16g)"
 assert_eq "Esc z gum to 128" "1 file  brak | " "$(_ekran file esc128)"
 assert_eq "Esc przy uwadze o rozmiarze cofa" "1" "$(ODMOWA=1 _ekran file tak 8000 | cut -d' ' -f1)"
