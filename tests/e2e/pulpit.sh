@@ -111,6 +111,11 @@ wylacz() {
     vm qmp key meta_l; sleep 2
     [[ $# -eq 0 ]] || vm shot "$1"
     vm qmp click 560,994; sleep 3
+    # Z hibernacją przyciski nie mieszczą się w stopce i Plasma zwija je pod „Posiedzenie”
+    if grep -q '^HIBERNATION=yes' "${VM_DIR}/konf.txt" 2>/dev/null; then
+        [[ $# -eq 0 ]] || vm shot "${1%.png}-posiedzenie.png"
+        vm qmp click 505,960; sleep 3
+    fi
     vm qmp key ret
     local i
     for i in $(seq 1 60); do

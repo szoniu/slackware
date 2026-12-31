@@ -138,7 +138,8 @@ case "${cmd}" in
     koniec)
         t0=${SECONDS}
         while [[ $(( SECONDS - t0 )) -lt ${1:-5400} ]]; do
-            t=$(tekst)
+            # Chwilowy błąd SSH to nie koniec instalacji
+            t=$(tekst) || { sleep 5; continue; }
             if [[ "${t}" == *"Installation Complete"* || "${t}" == *"Installation Incomplete"* ]]; then break; fi
             # Ostatnie pytanie przed dyskiem: live ISO bez curl, xz albo gpg
             if [[ "${t}" == *"Missing Tools"* ]]; then ekran narzedzia_przed_dyskiem "Missing Tools" ret; continue; fi
