@@ -9,7 +9,7 @@
 # Chwile, w kolejności aktualizacji. slackpkg wymienia jądro na końcu, a upgradepkg kasuje stare,
 # zanim skrypt nowego zmieni dowiązania i zbuduje initrd:
 #   pakiety       wymienione pierwsze pakiety, jądro jeszcze stare
-#   grub          nowy program GRUB-a na partycji EFI, reszta wymiany GRUB-a w toku
+#   grub          program GRUB-a na partycji EFI zapisany od nowa, reszta wymiany GRUB-a w toku
 #   polowa        wymienione 40 pakietów, jądro jeszcze stare
 #   bez_starego   starego jądra już nie ma, nowe jest
 #   przed_initrd  dowiązania wskazują nowe jądro, jego initrd jeszcze nie ma
@@ -35,7 +35,8 @@ hib()  { bash "${HERE}/hibernacja.sh" "$@"; }
 die()  { echo "przerwana.sh: $*" >&2; exit 1; }
 ok()   { if [[ "$2" == "$3" ]]; then echo "  OK   $1: $3"; else echo "  ŹLE  $1: oczekiwano '$2', jest '$3'"; exit 1; fi; }
 CHWILE="pakiety grub polowa bez_starego przed_initrd w_initrd po_initrd drugi_initrd menu koniec"
-LOADER='sha256sum < /boot/efi/EFI/Slackware/grubx64.efi | cut -d" " -f1'
+# Czas, nie treść: pakiety GRUB-a 2.16-4 i 2.16-5 mają te same moduły, więc program wychodzi ten sam
+LOADER='stat -c %Y /boot/efi/EFI/Slackware/grubx64.efi'
 MOZE='gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate'
 
 # W maszynie: kto dochodzi do chwili, pisze jej nazwę na konsolę szeregową. Haki geninitrd i grub.d czekają,
@@ -126,7 +127,7 @@ sprawdz() {
     moze=$(vm ssh "${MOZE}" | sed "s/('\(.*\)',)/\1/")
     # Próba ma widzieć tę chwilę, a nie cofnięty stan sprzed niej ani następną: co wstaje, na jakim jądrze,
     # znacznik aktualizacji, elogind o hibernacji; na dysku jądra, initrd i dowiązania
-    local jest="${pierwszy}, ${jadro}, ${stan}, ${moze}; ${dysk_ma%% | znacznik*}" ma loader stary_loader=inny
+    local jest="${pierwszy}, ${jadro}, ${stan}, ${moze}; ${dysk_ma%% | znacznik*}" ma loader="zapisany od nowa"
     case "${c}" in
         pakiety|grub|polowa)   ma="sam, ${stare}, running, yes; ${stare} | ${stare} | wpis: vmlinuz-${stare} initrd-${stare}.img" ;;
         bez_starego)           ma="z migawki, ${stare}, running, na; ${NOWE} | ${stare} | wpis: vmlinuz-${stare} initrd-${stare}.img" ;;
@@ -136,8 +137,8 @@ sprawdz() {
     esac
     if [[ -n "${BEZ_SYNC:-}" ]]; then echo "  ${jest}"; else
         ok "co wstało i co jest na dysku" "${ma}" "${jest}"
-        loader=$(vm ssh "${LOADER}"); if [[ "${loader}" == "$(cat "${VM_DIR}/${dysk}-loader.txt")" ]]; then stary_loader=stary; fi
-        ok "program GRUB-a na partycji EFI" "$(if [[ "${c}" == pakiety ]]; then echo stary; else echo inny; fi)" "${stary_loader}"
+        if [[ "$(vm ssh "${LOADER}")" == "$(cat "${VM_DIR}/${dysk}-loader.txt")" ]]; then loader="nietknięty"; fi
+        ok "program GRUB-a na partycji EFI" "$(if [[ "${c}" == pakiety ]]; then echo nietknięty; else echo "zapisany od nowa"; fi)" "${loader}"
     fi
     n=$(hib praca)
     if [[ "${moze}" == yes ]]; then
