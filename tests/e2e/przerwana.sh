@@ -108,6 +108,7 @@ _na_dysku() {
 
 sprawdz() {
     local dysk="$1" c="$2" pierwszy stare jadro moze stan n h wynik
+    [[ " ${CHWILE} " == *" ${c} "* ]] || die "nie ma takiej chwili: ${c}"
     read -r stare NOWE < "${VM_DIR}/${dysk}-jadra.txt"
     echo "== ${c}"
     vm stop >/dev/null
@@ -164,7 +165,8 @@ calosc() {
     local -a chwile=("$@"); [[ $# -gt 0 ]] || read -r -a chwile <<< "${CHWILE}"
     kopie "${dysk}"; : > "${VM_DIR}/log/${dysk}-tabela.txt"
     for c in "${chwile[@]}"; do
-        if ! ( sprawdz "${dysk}" "${c}" ); then zle=1; printf '%-13s | ŹLE\n' "${c}" >> "${VM_DIR}/log/${dysk}-tabela.txt"; fi
+        # Osobny proces: funkcja w warunku działałaby bez set -e i nieudane cofnięcie nie zatrzymałoby próby
+        if ! bash "${BASH_SOURCE[0]}" sprawdz "${dysk}" "${c}"; then zle=1; printf '%-13s | ŹLE\n' "${c}" >> "${VM_DIR}/log/${dysk}-tabela.txt"; fi
     done
     vm stop >/dev/null; echo; cat "${VM_DIR}/log/${dysk}-tabela.txt"
     [[ ${zle} -eq 0 ]] || die "są błędy"
