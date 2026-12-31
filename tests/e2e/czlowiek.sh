@@ -38,7 +38,10 @@ moze() {
 }
 poczatek() {
     printf '%s' "${HASLO}" | vm ssh 'umask 077; cat > /root/.haslo'    # dla "instalacja.sh zimny"
-    printf 'LUKS_ENABLED=yes\nSWAP_TYPE=%s\nLUKS_ALLOW_DISCARDS=yes\nPACKAGE_SET=full\nIMIE_ASCII=1\n' "$1" > "${VM_DIR}/konf.txt"
+    # Preset mówi, czy była hibernacja; kreator niżej zawsze ją wybiera
+    local hibernacja=yes
+    if [[ "${cmd}" == preset ]]; then hibernacja=$(sed -n "s/^HIBERNATION='\{0,1\}\([a-z]*\).*/\1/p" "${plik}"); fi
+    printf 'LUKS_ENABLED=yes\nSWAP_TYPE=%s\nHIBERNATION=%s\nLUKS_ALLOW_DISCARDS=yes\nPACKAGE_SET=full\nIMIE_ASCII=1\n' "$1" "${hibernacja:-no}" > "${VM_DIR}/konf.txt"
     shift
     zaloguj_konsole
     vm qmp type "clear; cd /root/slackware && $* ./install.sh ${TRYB:-}\\n"
@@ -74,6 +77,7 @@ case "${cmd}" in
         ekran ext4 "Root Filesystem" "k:down ret"
         ekran bez_luks "Disk Encryption" "k:down ret"
         ekran wymiana_partycja "Swap Configuration" "k:down ret"
+        ekran hibernacja_nie "Hibernation" ret
         ekran rozmiar_partycji "Swap Partition Size" "n:3000"
         # Rozmyśla się: wstecz przez wymianę do systemu plików
         ekran host_wstecz "Hostname" esc
@@ -91,7 +95,11 @@ case "${cmd}" in
         ekran haslo2 "Confirm Passphrase" "t:${HASLO}"
         ekran trim "TRIM on the Encrypted Disk" "k:down ret"
         ekran wymiana_plik "Swap Configuration" "k:down ret"
-        ekran rozmiar_pliku "Swap File Size" "n:2048"
+        # Pierwsze na liście jest No, bo hibernacja jest tylko na życzenie
+        ekran hibernacja_tak "Hibernation" "k:down ret"
+        ekran rozmiar_za_maly "Swap File Size" "n:2048"
+        ekran za_maly "Too Small for Hibernation" ret
+        ekran rozmiar_pliku "Swap File Size" ret
         ekran host "Hostname" "n:proba"
         ekran serwer "Package Server" ret
         ekran strefa "Timezone" ret

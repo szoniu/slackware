@@ -761,6 +761,7 @@ $(free_mib) MiB are free. If that is the reason: slackpkg-snapshot list, slackpk
     rm -f "${top:?}/@${STATE_DIR}/restoring"
     sync -f "${top}"
     printf '%s\n' "${new}" > "${REPLACED}"
+    no_hibernation || warn "do not hibernate before the restart, the unsaved work may be lost"
     # It starts already; this only brings the list of snapshots up to date
     menu_of "@" || warn "the GRUB menu does not list all snapshots (see ${LOG}) - after the restart run: update-grub"
 
@@ -770,6 +771,15 @@ $(free_mib) MiB are free. If that is the reason: slackpkg-snapshot list, slackpk
     if [[ -n "${inside}" ]]; then
         warn "subvolumes made inside the system are in no snapshot and stay in ${new}: ${inside}"
     fi
+}
+
+# no_hibernation - not until the restart, which empties /run. The menu is the one of the
+# snapshot already: made before hibernation was set up, or before the swap file was made
+# again, it does not lead to the saved memory. Plasma may hibernate by itself.
+no_hibernation() {
+    local dir="${R}/run/elogind/sleep.conf.d"
+    mkdir -p "${dir}" && printf '%s\n' "# Written by slackpkg-snapshot: restart first" "[Sleep]" \
+        AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no > "${dir}/zz-restart-first.conf"
 }
 
 # drop_incomplete - copies a rollback has not finished. Only what carries the sign:

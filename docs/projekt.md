@@ -68,7 +68,7 @@ Proces zewnętrzny, na live ISO:
 4. `pkg_download` i `pkg_verify`: pobranie, suma i osobny podpis `.asc` każdego pakietu.
 5. `pkg_install`: `pkgtools` rozpakowane do katalogu tymczasowego, potem `installpkg --root /mnt`.
 
-Proces wewnętrzny, w chroocie: `system_config`, `users`, `fstab`, `initrd`, `bootloader`, `swap`, `services`, `desktop`, `snapshots`, `finalize`.
+Proces wewnętrzny, w chroocie: `system_config`, `users`, `fstab`, `swap`, `initrd`, `bootloader`, `services`, `desktop`, `snapshots`, `finalize`. Wymiana jest przed initrd i GRUB-em, bo przy hibernacji oba muszą znać jej miejsce na dysku ([`hibernacja.md`](hibernacja.md)).
 
 ### Pakiety
 

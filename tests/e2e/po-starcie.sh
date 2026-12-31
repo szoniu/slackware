@@ -26,13 +26,25 @@ fi
 ok "ESP" "vfat" "$(findmnt -no FSTYPE /boot/efi)"
 ok "/dev/shm" "tmpfs" "$(findmnt -no FSTYPE /dev/shm)"
 ok "devpts" "devpts" "$(findmnt -no FSTYPE /dev/pts)"
-if [[ "${SWAP_TYPE:-zram}" == file ]]; then
+if [[ "${SWAP_TYPE:-zram}" == file && "${FILESYSTEM:-btrfs}" != btrfs ]]; then
+    ok "plik wymiany, także po restarcie" "/var/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
+elif [[ "${SWAP_TYPE:-zram}" == file ]]; then
     ok "plik wymiany poza @, także po restarcie" "/swap/swapfile" "$(awk 'NR > 1 { print $1 }' /proc/swaps | paste -sd' ' -)"
     ok "/swap na @swap" "[/@swap]" "$(zrodlo /swap)"
 elif [[ "${SWAP_TYPE:-zram}" == partition ]]; then
     ok "partycja wymiany" "partition" "$(awk 'NR > 1 { print $2 }' /proc/swaps | paste -sd' ' -)"
 else
     tak "wymiana w zram" grep -q zram /proc/swaps
+fi
+moze=$(gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.login1.Manager.CanHibernate)
+if [[ "${HIBERNATION:-no}" == yes ]]; then
+    ok "hibernacja: kontrola gotowego systemu" "Hibernation is on" "$(hibernation-setup check | cut -d: -f1)"
+    ok "…jądro wie, skąd wstać" "$(sed -n 's/.*resume_offset=\([0-9]*\).*/\1/p' /proc/cmdline | grep . || echo 0)" "$(cat /sys/power/resume_offset)"
+    [[ "$(cat /sys/power/resume)" != 0:0 ]] || { echo "  ŹLE  /sys/power/resume puste"; zle=1; }
+    ok "…i elogind ją proponuje" "('yes',)" "${moze}"
+else
+    # "no": zakazana, "na": nie ma gdzie zapisać
+    ok "hibernacji nikt nie wybrał: elogind jej nie proponuje" "nie" "$([[ "${moze}" == *\'no\'* || "${moze}" == *\'na\'* ]] && echo nie || echo "${moze}")"
 fi
 if [[ "${LUKS_ENABLED:-no}" == "yes" ]]; then
     echo "== Szyfrowanie: ${LUKS_VARIANT}"

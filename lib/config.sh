@@ -304,7 +304,7 @@ validate_config() {
         errors+=("PACKAGE_SET='${PACKAGE_SET}' - must be full or minimal (minimal is for tests)")
     fi
 
-    for var in ENABLE_SNAPSHOTS LUKS_ENABLED LUKS_ALLOW_DISCARDS; do
+    for var in ENABLE_SNAPSHOTS LUKS_ENABLED LUKS_ALLOW_DISCARDS HIBERNATION; do
         if [[ "${!var:-no}" != "no" && "${!var:-no}" != "yes" ]]; then
             errors+=("${var}='${!var}' - must be yes or no")
         fi
@@ -417,6 +417,12 @@ validate_config() {
     if [[ -n "${size_phase}" && ! "${SWAP_SIZE_MIB:-}" =~ ^[1-9][0-9]{0,8}$ ]] && \
        _validate_phase_pending "${mode}" "${size_phase}"; then
         errors+=("SWAP_TYPE=${SWAP_TYPE} requires SWAP_SIZE_MIB, a number of MiB (got '${SWAP_SIZE_MIB:-}')")
+    fi
+
+    # --- Hibernation ---
+    if [[ "${HIBERNATION:-no}" == "yes" ]]; then
+        problem=$(hibernation_problem)
+        if [[ -n "${problem}" ]]; then errors+=("HIBERNATION=yes ${problem}"); fi
     fi
 
     # --- Block device checks (skip in DRY_RUN) ---

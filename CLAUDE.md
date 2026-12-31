@@ -5,6 +5,7 @@ Interaktywny instalator Slackware64 `-current` w terminalu (Bash). Klon repo na 
 - Decyzje, fakty ze źródłami, ryzyka: `docs/projekt.md`.
 - Szyfrowanie: co zmierzono, GRUB, klawiatura, klucz, ratunek: `docs/luks.md`.
 - Aktualizacja i cofanie na zainstalowanym systemie: `docs/aktualizacja.md`.
+- Hibernacja: skąd jądro bierze obraz pamięci, kolejność w initrd, próby: `docs/hibernacja.md`.
 - Pulpit, logowanie, podział pracy z wizardem z dotfiles: `docs/pulpit.md`.
 - Etapy, lista usterek z testami, maszyna testowa, handoff: `docs/plan.md`. **Zacznij od sekcji „Handoff”.**
 - Zadania: [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues), kod na GitHubie.
@@ -33,6 +34,7 @@ Kopia `void` z commita **b56e23d** (`main`, 28.12.2026). Pierwszy commit w histo
 | `lib/system.sh`, `swap.sh`, `luks.sh`, `bootloader.sh` | nazwa, język, konta, fstab, wymiana, crypttab, GRUB i wpis EFI |
 | `lib/desktop.sh` | poziom 4, SDDM, klawiatura graficzna, kolor, polkit; pakiety daje dystrybucja |
 | `lib/snapshots.sh`, `data/system/` | to, co zostaje w systemie: `slackpkg-snapshot`, migawki w menu, wymiana GRUB-a, pilnowanie ustawień |
+| `lib/hibernation.sh` | rozmiar wymiany według pamięci, wywołanie `data/system/hibernation-setup` (miejsce obrazu, kontrola gotowego systemu, blokada) |
 | `lib/dialog.sh`, `tui/` | okna (`gum` z repo, zapasowo `dialog` i `whiptail`), ekrany kreatora |
 | `tests/` | testy jednostkowe; `tests/e2e/` maszyna wirtualna |
 
@@ -68,7 +70,9 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Pod systemd usługi live ISO dostają kopię każdego montowania i trzymają dysk. Cel jest prywatny (`_keep_mounts_here`), zanim cokolwiek pod nim stanie.
 - Skrypty pakietów działają na live ISO: `installpkg` idzie w `unshare -m` z kontami Slackware w `/etc/passwd` i `/etc/group`, a `tar` z `--numeric-owner --absolute-names`. Bez tego pliki dostają cudze grupy albo giną po cichu. Na końcu `_pkg_lost_files` porównuje bazę z dyskiem.
 - initrd nie dostaje opcji montowania z live ISO (`zz-cmdline.conf`): podaje je tylko GRUB.
-- Hibernacja jest wyłączona, bo bez `resume=` gubi niezapisaną pracę (zmierzone, #13).
+- Hibernację pulpit proponuje tylko, gdy `hibernation-setup check` widzi komplet w gotowym `grub.cfg` i initrd. Inaczej zostaje blokada w `sleep.conf.d`, bo bez `resume=` niezapisana praca przepada (zmierzone, #13). Kreator domyślnie proponuje „nie”.
+- **Nic nie może zamontować dysku przed próbą wznowienia, a start, który nie wznowił, porzuca obraz, zanim zamontuje dysk** (`drop-image.sh`, hak `pre-mount` 11). Wpisy migawek mają `noresume`. Inne jądro odrzuca zapisaną pamięć i sesja przepada (zmierzone), więc po jego wymianie i po `rollback` hibernacji nie ma do restartu (zakaz w `/run`). Bez tego następny start wstaje ze starej pamięci: na btrfs po cichu znika wszystko, co zapisano pomiędzy, a ext4 jest uszkodzony (zmierzone, `hibernacja.sh bez_haka`).
+- Własne haki initrd leżą w `/etc/dracut/hooks`, nie w module: katalog modułów przeniósł się między dracutem 112 a 113. Faza `swap` jest przed `initrd` i `bootloader`, bo oba muszą znać miejsce wymiany.
 - `gum` z pytaniem uruchamia tylko `_gum_ask`: na ten czas wyłącza zamianę Entera na nową linię (`icrnl`), bo wczesny Enter byłby „w dół”, i zawsze ją przywraca, bo `read` w drogach zapasowych by się nie skończył. Terminal sprząta tylko proces, który go zmienił.
 - Okno, które niczego nie rozstrzyga, idzie przez `notify`: Esc nie przerywa, a tryb bez obsługi nie czeka.
 - Ustawienia pulpitu są domyślne dla systemu (`/etc/xdg`, skrypt `updates` Plasmy), nigdy w katalogu domowym ani w plikach pakietów. Brak czegoś, na czym rysuje się logowanie, zostawia poziom 3, nie czarny ekran.
@@ -146,6 +150,14 @@ VM_LIVE=fedora instalacja.sh calosc proba           # live ISO z systemd, dnf i 
 ```
 
 `dwa-dyski.sh` i `fazy.sh` nie ufają bazie pakietów: liczą sumę dysku i każdego pliku. Zrzuty obejrzyj: to, że SDDM wybiera X11 zamiast Waylanda, było widać tylko na nich.
+
+Hibernacja, zwykły VGA (z kartą 3D jądro odmawia), dysk z `SWAP_TYPE=file SWAP_SIZE_MIB=5120 HIBERNATION=yes`:
+
+```bash
+pulpit.sh hibernacja hib                            # zapis, zimny start, sesja wraca
+VM_GPU=fhd pulpit.sh praca pelny ~/zrzuty           # pełny zestaw: edytor z niezapisanym tekstem, Plasma
+hibernacja.sh wzor hib && hibernacja.sh migawka hib # także kolejnosc, obcy, bez_haka, prad, mala, zle_miejsce, jadro
+```
 
 mango i niri z zewnętrznego wizarda, na systemie z tego instalatora (katalog z wizardem podajesz sam):
 

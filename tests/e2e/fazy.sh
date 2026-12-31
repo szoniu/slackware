@@ -25,7 +25,7 @@ mkdir -p "${VM_DIR}/log"
 declare -A CZAS=( [preflight]=0.5 [disks]=1.5 [pkg_index]=0.3 [pkg_download]=2 [pkg_verify]=0.5 [pkg_install]=40
     [system_config]=0.5 [users]=0.2 [fstab]=0.2 [initrd]=6 [bootloader]=2 [swap]=0.3 [services]=0.05 [desktop]=0.05 [snapshots]=0.05 [finalize]=0.05 )
 for _kv in ${CZAS_FAZY:-}; do CZAS["${_kv%%=*}"]="${_kv#*=}"; done
-FAZY="${FAZY:-preflight disks pkg_index pkg_download pkg_verify pkg_install system_config users fstab initrd bootloader swap services desktop snapshots finalize}"
+FAZY="${FAZY:-preflight disks pkg_index pkg_download pkg_verify pkg_install system_config users fstab swap initrd bootloader services desktop snapshots finalize}"
 
 # gotowe_live — live ISO po starcie albo po odcięciu: klucz, instalator, hasło, konfiguracja
 gotowe_live() {
@@ -39,7 +39,7 @@ przygotuj() {
     ( umask 077; sed -n 's/^HASLO_LUKS="\(.*\)" .*/\1/p' "${HERE}/instalacja.sh" | tr -d '\n' > "${VM_DIR}/haslo.tmp"
       bash "${HERE}/konf.sh" "$@" > "${VM_DIR}/konf.tmp" )
     [[ -s "${VM_DIR}/haslo.tmp" ]] || die "nie znam hasła z instalacja.sh"
-    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|PACKAGE_SET|FILESYSTEM)' > "${VM_DIR}/konf.txt" || true
+    printf '%s\n' "$@" | grep -E '^(LUKS_|SWAP_TYPE|HIBERNATION|PACKAGE_SET|FILESYSTEM)' > "${VM_DIR}/konf.txt" || true
     vm stop >/dev/null; rm -f "${VM_DIR}/${dysk}.qcow2" "${VM_DIR}/${dysk}.vars.fd"
     vm live "${dysk}"; gotowe_live
 }

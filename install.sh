@@ -52,6 +52,7 @@ source "${LIB_DIR}/system.sh"
 source "${LIB_DIR}/services.sh"
 source "${LIB_DIR}/clock.sh"
 source "${LIB_DIR}/swap.sh"
+source "${LIB_DIR}/hibernation.sh"
 source "${LIB_DIR}/luks.sh"
 source "${LIB_DIR}/desktop.sh"
 source "${LIB_DIR}/snapshots.sh"
@@ -378,7 +379,8 @@ in_chroot() {
 # _do_chroot_phases — Actual chroot work, in this order on purpose:
 #   users first — a failure further on must not leave a system nobody can log
 #     into, and desktop files copied later need an existing home directory;
-#   initrd after fstab and crypttab, which end up inside it.
+#   initrd after fstab and crypttab, which end up inside it;
+#   swap before initrd and GRUB: after hibernation both have to know its place.
 _do_chroot_phases() {
     export _IN_CHROOT=1
     einfo "=== Chroot installation phases ==="
@@ -389,13 +391,13 @@ _do_chroot_phases() {
     run_inner_phase "system_config" system_configure
     run_inner_phase "users"         system_create_users
     run_inner_phase "fstab"         generate_fstab luks_configure_system setup_periodic_trim
+    run_inner_phase "swap"          swap_setup hibernation_configure
     run_inner_phase "initrd"        initrd_build verify_luks_discards
     run_inner_phase "bootloader"    bootloader_install
-    run_inner_phase "swap"          swap_setup
     run_inner_phase "services"      services_enable
     run_inner_phase "desktop"       desktop_install
     run_inner_phase "snapshots"     snapshots_setup
-    run_inner_phase "finalize"      system_finalize
+    run_inner_phase "finalize"      hibernation_finish system_finalize
 
     einfo "=== All chroot phases complete ==="
 }

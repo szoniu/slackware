@@ -85,6 +85,13 @@ assert_eq "slackware_mirror podnosi do https i zdejmuje ukośnik" "https://examp
 _bad "plik wymiany bez rozmiaru" "SWAP_SIZE_MIB" SWAP_TYPE=file
 _bad "partycja wymiany z rozmiarem 0" "SWAP_SIZE_MIB" SWAP_TYPE=partition SWAP_SIZE_MIB=0
 _ok  "partycja wymiany z rozmiarem" SWAP_TYPE=partition SWAP_SIZE_MIB=4096
+export PROC_MEMINFO="${T}/meminfo"; echo "MemTotal: 16079872 kB" > "${PROC_MEMINFO}"    # 15703 MiB
+_bad "hibernacja: coś innego niż tak i nie" "HIBERNATION='1'" HIBERNATION=1
+_bad "hibernacja z zram" "requires a swap file or a swap partition, SWAP_TYPE is 'zram'" HIBERNATION=yes
+_bad "hibernacja bez wymiany" "SWAP_TYPE is 'none'" HIBERNATION=yes SWAP_TYPE=none
+_bad "hibernacja z wymianą mniejszą od pamięci" "SWAP_SIZE_MIB is 8192, the memory 15703 MiB" HIBERNATION=yes SWAP_TYPE=file SWAP_SIZE_MIB=8192
+_ok  "hibernacja z wymianą jak pamięć" HIBERNATION=yes SWAP_TYPE=partition SWAP_SIZE_MIB=16384
+_ok  "mała wymiana bez hibernacji" HIBERNATION=no SWAP_TYPE=file SWAP_SIZE_MIB=2048
 for t in partition file; do
     _bad "wymiana (${t}) z rozmiarem w bajtach zamiast w MiB" "a number of MiB" SWAP_TYPE=${t} SWAP_SIZE_MIB=4294967296
 done

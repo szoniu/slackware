@@ -213,6 +213,18 @@ Poza etapem, w ekranie Wi-Fi (PR 9). Obie usterki są też w kodzie, z którego 
 | Kontrola menu po aktualizacji patrzyła tylko na ostatni plik z linii `initrd` | brakujący mikrokod zatrzymuje GRUB-a, a kontrola mówi „w porządku” | `test_snapshots` | nie dotyczy |
 | `blockdev` i `fsfreeze` nie były wśród wymaganych narzędzi live ISO | bez nich `--resume` niczego nie widzi, a xfs po odciętym prądzie ginie z oczu | `test_livetools` | niesprawdzone |
 
+### Znalezione przy hibernacji (#13)
+
+| Usterka | Skutek | Test | W void |
+|---|---|---|---|
+| Start z `noresume` (każda migawka z menu) nie patrzy na zapisany obraz, a znak obrazu zdejmuje dopiero `swapon` pod koniec `rc.S` | prąd odcięty pomiędzy: następny zwykły start wstaje ze starej pamięci: na btrfs znika wszystko, co zapisano pomiędzy, na ext4 system plików jest uszkodzony | `test_hibernation`, `hibernacja.sh obcy` i `bez_haka` | niesprawdzone |
+| Hak tylko w initrd systemów z hibernacją, a migawka startuje ze swoim, starszym | migawka sprzed włączenia hibernacji zostawia stary obraz (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
+| Odmowa w fazie wymiany kończyła się przed założeniem blokady | hibernacja wybrana, nieustawiona i mimo to proponowana przez Plasmę (znalezione w przeglądzie) | `test_hibernation` | nie dotyczy |
+| Po `slackpkg-snapshot rollback`, a przed restartem menu jest już z migawki, a Plasma dalej proponuje hibernację | komputer zapisuje pamięć i startuje od zera (znalezione w przeglądzie) | `test_snapshots`, `hibernacja.sh cofniecie` | nie dotyczy |
+| Po aktualizacji jądra, a przed restartem następny start odrzuca zapisaną pamięć | niezapisana praca przepada, a Plasma może zahibernować sama (zmierzone; pytanie postawił przegląd) | `test_hibernation`, `hibernacja.sh jadro` i `zmiany` | niesprawdzone |
+| Własny moduł dracuta leżałby w katalogu, który Slackware przeniósł między dracutem 112 a 113 | initrd po zwykłej aktualizacji bez naszego haka | `test_hibernation`, `hibernacja.sh jadro` | nie dotyczy |
+| Narzędzie uruchomione po instalacji przyjmowało jawną partycję wymiany obok zaszyfrowanego systemu | pamięć razem z kluczem do dysku zapisana jawnie | `test_hibernation` | nie dotyczy |
+
 ### Zasady na przyszłość z tej samej listy
 
 - Weryfikacja podpisu nigdy nie idzie przez `try` z opcją „pomiń” (gentoo#9).
@@ -339,10 +351,11 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
 - **Zrobione:** projekt i plan, etapy 0 (#1), 1 (#2) i 2 (#3) 28.12.2026, etap 3 (#4) i etap 4 (#5) 29.12.2026, etapy 5 i 6 (#6, #7) tego samego dnia jedną próbą, bez budowania w instalatorze. Etap 7 (#8) 29-30.12.2026: wszystkie próby i czego nie obejmują w [`przed-sprzetem.md`](przed-sprzetem.md).
 - **Repo:** kod na [GitHubie](https://github.com/szoniu/slackware), zadania w [Forgejo](https://git.szoniu.pl/szoniu/slackware/issues).
 - **Wi-Fi:** hasło i zajęta karta na live ISO Voida poprawione w PR 9; prawdziwe połączenie WPA2 i WPA2+WPA3 sprawdzone w etapie 7 na live ISO Fedory z wirtualnym nadajnikiem (`wifi.sh`). Z live ISO bez NetworkManagera i z prawdziwą kartą dalej nie.
-- **Następna sesja zaczyna od:** decyzji Macieja o bramce przed sprzętem (#8). Po zgodzie: wybór komputera, dane z listy w [`przed-sprzetem.md`](przed-sprzetem.md) i próba GRUB-a z pendrive'a, zanim cokolwiek ruszy jego dysk.
-- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`) zrobione w etapie 7, #12 (zegar) w PR 10, #13 (hibernacja) otwarte: dziś jest wyłączona, bo bez `resume=` gubi pracę. #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
+- **Następna sesja zaczyna od:** decyzji Macieja o bramce przed sprzętem (#8). Po zgodzie: wybór komputera, dane z listy w [`przed-sprzetem.md`](przed-sprzetem.md) i próba GRUB-a z pendrive'a, zanim cokolwiek ruszy jego dysk. PR 13 zmienia kolejność faz w każdej instalacji; co po tym powtórzono, a czego nie, jest w sekcji „Runda po zmianie kolejności faz” tamże.
+- **Zadania poza etapami:** #11 (montowania przez `/dev/disk/by-*`) zrobione w etapie 7, #12 (zegar) w PR 10, #13 (hibernacja) w PR 13: do wyboru w kreatorze, domyślnie „nie”, projekt i próby w [`hibernacja.md`](hibernacja.md). #9 (kolor tła) dotyczy już tylko Plasmy i jest zrobione: w mango i niri tapetę daje wizard.
 - **Drzewa pakietów:** pełna kopia `-current` z 28.12.2026 (5,4 GB) w `~/vm/slackware/drzewo` na obu maszynach testowych. Na drugiej (Void) także pełny stan z 19.10.2026 w `starsze-pelne` i krótkie listy obu stanów.
 - **Zmiany w częściach wspólnych** (dla sesji super instalatora i `void`):
+  - Z #13: hak, który porzuca obraz pamięci, gdy start go nie wznowił, dotyczy każdego systemu z hibernacją i dracutem. Wymiana przed initrd i GRUB-em: tylko tam, gdzie initrd potrzebuje jej położenia.
   - Z etapu 7 (lista dla `void`: void#56; `multiboot` część już ma): `mount_untouched` i podgląd cudzych dysków bez zapisu, `_keep_mounts_here`, `_real_devices` (#11), wznowienie z siecią Wi-Fi z dysku (`WIFI_ON_TARGET`, `offer_network`), `pmf=1` i sieć ukryta, `release_other_target` przed partycjonowaniem, `_assert_root_is_mounted`, brak wpisu EFI jako uwaga, `stay_awake`, zapasowe pytania bez `gum`. Tylko Slackware: konta i opcje `tar` przy `installpkg`, `_pkg_lost_files`, `zz-cmdline.conf`.
   - Próby z etapu 7 (`fazy.sh`, `dwa-dyski.sh`, `klopoty.sh`, `czlowiek.sh`, `wifi.sh`, `VM_LIVE=fedora`) zależą od instalatora tylko przez jego haki, nazwy faz i okien.
   - Z PR 9: `tui/wifi_config.sh`, `_wifi_psk`, `_wifi_passphrase_ok` i `_wifi_stop_supplicants`, do przeniesienia do każdego instalatora z tym ekranem.
@@ -354,7 +367,7 @@ Podjęte 28 i 29.12.2026 bez pytania, każdą cofa jeden commit. Do potwierdzeni
   - `lib/desktop.sh`: `_xkb_for_keymap` (mapa konsoli na układ XKB z wariantem) i `_desktop_admin` (polkit pyta o hasło kogoś z `wheel`) nie zależą od Slackware.
   - `tests/e2e/`: `VM_GPU=3d`, zrzuty i kolor piksela przez VNC (`ekran.py`), próby pulpitu klawiszami i myszą (`pulpit.sh`).
   - Z etapu 3: `zz-luks.conf` dla dracuta, plik wymiany na `@swap`, odrzucanie układu btrfs z dwukropkiem na końcu, `grub-install` przez skrypt w systemie, `install_system_file`.
-- **Niesprawdzone:** start na prawdziwym sprzęcie; Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; xfs z pełnym zestawem (z krótką listą tak); live ISO inne niż Void i Fedora; `--resume` ze złym hasłem i dwa rzadsze warianty LUKS na obecnym kodzie (dowód z etapu 2).
+- **Niesprawdzone:** start na prawdziwym sprzęcie; hibernacja na prawdziwym laptopie (klapa, bateria, karta graficzna po wznowieniu); Wi-Fi, parowanie Bluetooth, bateria i usypianie (nie ma ich w maszynie); dwa monitory od pierwszego logowania; xfs z pełnym zestawem (z krótką listą tak); live ISO inne niż Void i Fedora; `--resume` ze złym hasłem i dwa rzadsze warianty LUKS na obecnym kodzie (dowód z etapu 2).
 - **Znane ograniczenia:**
   - Monitor podłączony po pierwszym logowaniu dostaje obraz Breeze, nie kolor ([`pulpit.md`](pulpit.md)).
   - Gdy przerwane instalacje są na dwóch dyskach, `--resume` bierze pierwszą z `lsblk`, a jawną przed zaszyfrowaną. Przed startem pokazuje dysk, nazwę hosta i użytkownika, ale nie daje wyboru.

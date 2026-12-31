@@ -510,9 +510,13 @@ assert_eq "drugie menu się nie udaje: system i tak wstanie" "0 /@/boot/vmlinuz-
 assert_contains "…a polecenie o tym mówi" "does not list all snapshots" "${WY}"
 sed -i '/!= @ \]\] || exit 1/d' "${ATRAPY}/chroot"
 
+ZAKAZ="run/elogind/sleep.conf.d/zz-restart-first.conf"
+assert_eq "do restartu bez hibernacji: menu jest już z migawki i może nie wiedzieć, skąd wstać" "[Sleep] AllowHibernation=no AllowSuspendThenHibernate=no AllowHybridSleep=no" \
+    "$(grep -v '^#' "${S}/${ZAKAZ}" 2>/dev/null | paste -sd' ' -)"
 _dysk; export CHROOT_ODMAWIA=1; _snap --yes rollback "${M}"; unset CHROOT_ODMAWIA
 assert_eq "kopii nie da się przygotować: @ bez zmian, kopia usunięta" "1 vmlinuz-7.3.11 upgrade 0" "${KOD} $(_wersja "${S}.dysk/@") $(_kopie) $(_montowania)"
 _dysk; export ZAMIANA_ODMAWIA=1; _snap --yes rollback "${M}"; unset ZAMIANA_ODMAWIA
+assert_false "nieudane cofnięcie niczego nie zakazuje" test -e "${S}/${ZAKAZ}"
 assert_eq "zamiana się nie udaje: @ bez zmian, kopia usunięta" "1 vmlinuz-7.3.11 upgrade 0" "${KOD} $(_wersja "${S}.dysk/@") $(_kopie) $(_montowania)"
 _dysk; export MOUNT_ODMAWIA="proc"; _snap --yes rollback "${M}"; unset MOUNT_ODMAWIA
 assert_eq "nieudane montowanie: to samo" "1 vmlinuz-7.3.11 upgrade 0" "${KOD} $(_wersja "${S}.dysk/@") $(_kopie) $(_montowania)"
@@ -551,6 +555,8 @@ assert_eq "najnowsze na górze; bez initrd nie ma wpisu" \
     "$(sed -n "s/.*menuentry '\([^']*\)'.*/\1/p" <<< "${menu}" | paste -sd'|' -)"
 assert_eq "ostatnie rootflags wskazuje migawkę, bo liczy się ostatnie" "rootflags=subvol=@snapshots/2026-01-01_013059-upgrade" \
     "$(grep -E 'linux.*013059.*root=' <<< "${menu}" | grep -oE 'rootflags=[^ ]+' | tail -1)"
+assert_eq "każdy wpis z noresume: sesja sprzed zmian na dysku nie wstanie z migawki" "3 3" \
+    "$(grep -cE '^[[:space:]]*linux' <<< "${menu}") $(grep -cE '^[[:space:]]*linux.* noresume ' <<< "${menu}")"
 assert_contains "initrd z migawki" "initrd	/@snapshots/2026-01-01_013059-upgrade/boot/initrd-7.2.11.img" "${menu}"
 if command -v grub-script-check >/dev/null; then
     sed '$d' <<< "${menu}" > "${T}/menu.cfg"

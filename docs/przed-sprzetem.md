@@ -43,7 +43,7 @@ Dowód z etapów 0-6 to przebieg z 28-29.12.2026 na live ISO Voida (`void-live-x
 | Aktualizacja, start z migawki, cofnięcie | maszyna, pełny zestaw z Plasmą, etap 4 | **tak**, jądro 7.2.11 -> 7.3.11 i z powrotem, pełny zestaw z trzema sesjami, każdy plik jak przed aktualizacją |
 | Aktualizacja i cofnięcie, gdy są też mango i niri | aktualizacja tak (etap 5), cofnięcie nie | **tak**, logowanie do wszystkich trzech sesji przed aktualizacją, po niej (z przebudową hyprgraphics i quickshella) i po cofnięciu |
 | Zegar sprzętowy i `ntpd` (#12) | nie było | **tak**, zimny start z zegarem o godzinę do przodu, poprawiony po ok. 14 s |
-| Komputer nie gubi pracy przez hibernację | nie było | bez blokady **gubi**: zapisuje pamięć, wyłącza się i wstaje od zera. Po blokadzie system odpowiada, że hibernować nie umie, a Plasma tego nie proponuje. Sama hibernacja to #13 |
+| Komputer nie gubi pracy przez hibernację | nie było | bez blokady **gubi**: zapisuje pamięć, wyłącza się i wstaje od zera. Po blokadzie system odpowiada, że hibernować nie umie, a Plasma tego nie proponuje. Od #13 hibernację można wybrać: [`hibernacja.md`](hibernacja.md) |
 | Drukowanie i SSH włączane tak, jak mówi README | SSH w każdej próbie; CUPS nie | **tak** (`obietnice.sh`) |
 | Aktualizacja bez migawek, zwykłym `slackpkg` | `slackpkg update` tak, `upgrade-all` nie | **tak**, na ext4, jądro 7.2.11 -> 7.3.11, zimny start. `upgrade-all` trzeba uruchomić dwa razy (za pierwszym `slackpkg` wymienia sam siebie), a po aktualizacji zostają 32 pliki `.new` do przejrzenia; README mówi o obu |
 
@@ -112,6 +112,25 @@ Przegląd całej różnicy i drugie spojrzenie znalazły jeszcze kilka usterek (
 | `--resume` na pustym dysku, live ISO Voida i Fedory | bez fałszywego „nie dało się obejrzeć” (Void na f07cbea) |
 
 Z wcześniejszych commitów, nie powtórzone na 6cf0453: odcięcia w środku faz (c520a2d), kreator klawiszami z prawdziwego serwera (c6ab5cc), mango i niri z aktualizacją i cofnięciem (b6974b7), ext4 z pełnym zestawem (893fc2d), Wi-Fi (d0acb61, ad0a3a1), brak sieci, pełny dysk, mało pamięci i Secure Boot (f33be97), podmienione pakiety i stara lista (c520a2d).
+
+### Runda po zmianie kolejności faz (#13)
+
+Hibernacja przesunęła fazę wymiany przed initrd i GRUB-a, a każdy system, także bez hibernacji, dostał hak w initrd, polecenie i zakaz w elogind. Przebiegi z 6cf0453 nie są więc dowodem dla tego kodu i najważniejsze poszły od nowa 30.12.2026. Po 9c711aa zmieniały się tylko próby i dokumentacja.
+
+| Próba | Commit | Wynik |
+|---|---|---|
+| Krótka lista bez hibernacji, LUKS i migawki, wzorzec do porównań | 9c711aa | zielony |
+| Prąd odcięty zaraz po zapisaniu każdego z 16 punktów, bez hibernacji | 9c711aa | zielony, pliki i właściciele jak we wzorcu |
+| Prąd odcięty po każdej z 16 faz, bez hibernacji | 9c711aa | zielony, tak samo |
+| Prąd odcięty w trakcie 16 faz, bez hibernacji | 9c711aa | zielony, tak samo. `services` i `desktop` trwają ułamek sekundy: nie wiadomo, czy cięcie trafiło w środek, czy tuż za |
+| Prąd odcięty po fazie i w trakcie, z hibernacją | 9c711aa | oba zielone, pliki i właściciele jak we wzorcu z hibernacją |
+| Pełny zestaw bez hibernacji, LUKS i migawki, zimny start | 98cf658 | zielony; 685 391 plików zgodnych z pakietami, 0 pustych |
+| Pulpit na tej instalacji, z wyłączeniem z menu | 98cf658 | zielony; ekran logowania ma „Hibernację” wyszarzoną, menu Plasmy jej nie pokazuje |
+| Krótka lista w innych układach: LUKS z samym zram (d3f0b1d), ext4 z partycją wymiany (d3f0b1d), btrfs bez LUKS i ext4 z LUKS (da7299d), xfs (d3f0b1d) | w nawiasach | zielone; na xfs dwa błędy zgłosiła sama próba, bo szukała pliku wymiany w miejscu z btrfs. Poprawiona, na xfs nie powtórzona |
+
+Na tej kolejności faz nie powtórzone: live ISO Fedory, dwa dyski, prawdziwy serwer pakietów, przerwana aktualizacja, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
+
+W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii.
 
 ## Czego maszyna wirtualna nie sprawdzi
 
