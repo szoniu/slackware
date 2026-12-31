@@ -279,7 +279,7 @@ Każdy etap to osobny PR. Zielony znaczy: test po **zimnym starcie zainstalowane
   - `dracut` wybiera `zstd`, a gdy go nie ma, `gzip -9` (ok. 40 s). Program `strings` z `binutils` jest potrzebny `geninitrd` do odczytu wersji jądra.
   - `hostonly_cmdline=yes` (ustawienie Slackware) zapisuje w initrd `root=UUID=…` i `rootflags=…,subvolid=256,subvol=/@`. Przy LUKS trzeba sprawdzić, co trafi tam obok `rd.luks.*` z GRUB-a, a **etap 3** ma sprawdzić, czy przy starcie z migawki te wartości nie wygrają z `rootflags` z menu (niesprawdzone).
   - Klawiatura w initrd: `dracut` sam bierze mapę z `/etc/rc.d/rc.keymap` (`etc/vconsole.conf` w initrd ma `KEYMAP="pl"`), więc hasło do LUKS w initrd powinno iść na wybranym układzie. Układ przy pytaniu GRUB-a jest niesprawdzony (zwykle US), a hasło ustawia się na układzie live ISO.
-  - `geninitrd` na końcu sam woła `update-grub`, jeszcze przed fazą `bootloader`, i kasuje osierocone initrd oraz moduły.
+  - `geninitrd` kasuje osierocone initrd oraz moduły, a na końcu sam woła `update-grub`. Od #14 to jest wyłączone i menu pisze nasz hak ([`aktualizacja.md`](aktualizacja.md)).
   - GRUB czyta jądro z btrfs ze skompresowanego `@` (`/@/boot/…`) i sam dodaje `rootflags=subvol=@`. W menu są dwa wpisy tego samego jądra: dowiązanie `vmlinuz-generic` i plik z wersją.
   - Po `grub-install` sprawdzaj wpis EFI po identyfikatorze partycji, nie po nazwie (lista usterek wyżej).
   - Bramka przepuści LUKS, gdy powstanie `resume_open_luks` (część `luks` w `PLANNED_FUNCTIONS`), czyli `--resume` dla zamkniętego kontenera.

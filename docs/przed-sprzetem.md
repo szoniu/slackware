@@ -150,7 +150,21 @@ Próba `dwa-dyski.sh` na nowej kolejności faz pokazała usterkę, której wcze�
 
 Na tej kolejności faz nie powtórzone: live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
 
-W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii.
+W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii. Nie jest to `ssh` gospodarza: 31.12.2026 linia padła przy 2 z 21 odcięć, a nakładka zapisująca jego sygnały nie zapisała żadnego.
+
+### Menu GRUB-a po nowym initrd (#14, 31.12.2026)
+
+`geninitrd` pisał menu przez `update-grub`, czyli w miejscu. Teraz pisze je nasz hak, obok i jednym krokiem ([`aktualizacja.md`](aktualizacja.md), „Dlaczego tak”). Hak wgrywa faza `initrd`, więc zmiana dotyczy każdej instalacji.
+
+| Próba | Commit | Wynik |
+|---|---|---|
+| Wymiana samego jądra przez `upgradepkg`, LUKS, btrfs, hibernacja (`aktualizacja.sh menu`) | bd77671 | zielony: w menu nowe jądro i migawka ze starym, plik podmieniony, nie przepisany. Bez haka ta sama próba widzi zapis w miejscu |
+| Zapis menu się nie udaje | bd77671 | zielony: stare menu co do bajtu, `geninitrd` o tym mówi, komputer wstaje na nowym jądrze |
+| Aktualizacja z hibernacją, start z migawki, cofnięcie, ponowna aktualizacja, hibernacja po wymianie jądra | bd77671 | zielony, po cofnięciu żaden plik się nie różni |
+| Zwykły `slackpkg upgrade-all`, pełny zestaw, ext4 bez LUKS i migawek | bd77671 | zielony: 7.2.11 -> 7.3.11, plik menu podmieniony, w menu tylko nowe jądro, komputer z niego wstał |
+| Prąd odcięty w fazach od `swap` do `finalize`: przed, po i w trakcie (21 odcięć) | bd77671 | trzy łańcuchy zielone, pliki i właściciele jak we wzorcu |
+
+Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie aktualizacji. Za tym stoi pomiar samego zapisu na btrfs, a na ext4 nie był powtórzony. Próba pulpitu (`pulpit.sh`) na tym kodzie też nie szła.
 
 ## Czego maszyna wirtualna nie sprawdzi
 

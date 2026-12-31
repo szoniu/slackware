@@ -291,7 +291,7 @@ on() {
     # resume=, see no_resume, and "no menu" is the one failure that is noticed at once
     build_menu || { rm -f "${GRUB_CONF}" "${HOOK}"; no_resume; die "the GRUB menu could not be written - hibernation is off"; }
     geninitrd > /dev/null 2>&1
-    # Again: geninitrd ends with update-grub, which writes the menu in place
+    # Again: without 15-grub-menu.sh geninitrd runs update-grub, which writes it in place
     build_menu || die "the GRUB menu could not be written after the initrd - run update-grub before the restart"
     check
 }
@@ -330,9 +330,11 @@ off() {
     say "Hibernation is off"
 }
 
-# build_menu - in one piece: a menu cut short does not start anything
+# build_menu - in one piece, and on the disk before it takes the place of the old one: a
+# menu cut short, or still empty after a power cut, does not start anything
 build_menu() {
-    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && sync -f "${GRUB_CFG}"
+    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && \
+        sync -f "${GRUB_CFG}.next" && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && sync -f "${GRUB_CFG}"
 }
 
 main() {
