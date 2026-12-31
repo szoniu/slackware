@@ -273,11 +273,12 @@ cut_power() {
 # Zatrzymana maszyna ma na dysku wszystko, co gość wysłał, a w kopii nie ma tego, co trzymał w pamięci.
 # QEMU przy "stop" zapisuje też własne tablice qcow2, więc plik da się skopiować w biegu.
 copy_running() {
-    local z cel; z=$(disk_name "$1"); cel=$(disk_name "$2")
+    local z cel kod=0; z=$(disk_name "$1"); cel=$(disk_name "$2")
     is_running || die "maszyna nie działa"
     python3 "${HERE}/qmp.py" cmd '{"execute": "stop"}' > /dev/null
-    cp --reflink=auto "${VM_DIR}/${z}.qcow2" "${VM_DIR}/${cel}.qcow2" && cp "${VM_DIR}/${z}.vars.fd" "${VM_DIR}/${cel}.vars.fd" || die "kopia się nie udała"
+    cp --reflink=auto "${VM_DIR}/${z}.qcow2" "${VM_DIR}/${cel}.qcow2" && cp "${VM_DIR}/${z}.vars.fd" "${VM_DIR}/${cel}.vars.fd" || kod=1
     python3 "${HERE}/qmp.py" cmd '{"execute": "cont"}' > /dev/null
+    [[ ${kod} -eq 0 ]] || die "kopia się nie udała"
 }
 
 image() {
