@@ -11,7 +11,8 @@
 #   aktualizacja.sh initrd <dysk>     zepsuty most: uszkodzony initrd nowego jądra, ratunek z menu
 #   aktualizacja.sh zwykla <dysk>     bez migawek, trzema poleceniami slackpkg z README; dysk po "instalacja.sh calosc"
 #                                     ze starszego drzewa (MIRROR_URL=https://10.0.2.2:8443/starsze-pelne)
-#   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa
+#   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa,
+#                                     z menu, które hak initrd zapisał już po uszkodzeniu
 #   aktualizacja.sh menu <dysk>       nowe jądro zwykłym slackpkg: menu podmienione, a nie przepisane, z nowym jądrem
 #                                     i migawkami; nieudany zapis zostawia stare i komputer z niego wstaje
 #   aktualizacja.sh bez_wpisu <dysk>  firmware bez wpisów startowych i takie, które je gubi: nowy GRUB trafia
@@ -252,8 +253,13 @@ zwykla() {
 zapas() {
     od_nowa "$1"
     vm ssh 'cd /boot/efi/EFI && cmp Slackware/grubx64.efi BOOT/BOOTX64.EFI && head -c 100000 BOOT/BOOTX64.EFI > Slackware/grubx64.efi && mv /boot/grub/x86_64-efi /boot/grub/schowane && sync'
+    # Menu zapisane już przy uszkodzonym GRUB-ie, naszym hakiem; znacznik w wierszu jądra powie, z którego wstał
+    vm ssh 'echo "GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT proba.zapas=1\"" >> /etc/default/grub'; _trzymaj
+    vm ssh 'geninitrd > /root/geninitrd.log 2>&1; grep -E "WARNING|ERROR" /root/geninitrd.log; sync'
+    ok "menu przy uszkodzonym GRUB-ie przepisane w miejscu" "nie, nowy plik" "$(_przepisane)"
     zimny "$1"
     ok "uszkodzony program GRUB-a, brak modułów: startuje kopia" "100000" "$(vm ssh 'stat -c %s /boot/efi/EFI/Slackware/grubx64.efi')"
+    ok "…z menu zapisanego po uszkodzeniu" "proba.zapas=1" "$(vm ssh 'grep -o "proba.zapas=1" /proc/cmdline')"
     local kopia; kopia=$(vm ssh 'sha256sum < /boot/efi/EFI/BOOT/BOOTX64.EFI')
     vm ssh '/boot/grub/grub-install-slackware.sh >/dev/null 2>&1; echo "naprawa: kod $?"; sync'
     zimny "$1"
@@ -317,5 +323,5 @@ bez_wpisu() {
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
     stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas|menu|bez_wpisu) "${cmd}" "$@" ;;
-    *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    *) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -148,7 +148,7 @@ Próba `dwa-dyski.sh` na nowej kolejności faz pokazała usterkę, której wcze�
 | Aktualizacja 7.2.11 -> 7.3.11 z hibernacją, prąd odcięty w dziesięciu chwilach, zaraz po zapisie na dysk | fc764e7 | zielony. W dziewięciu system wstaje sam, w jednej z migawki; sesja z hibernacji wraca zawsze, gdy elogind ją proponuje; po cofnięciu każdy plik jak przed aktualizacją ([`aktualizacja.md`](aktualizacja.md), „Prąd odcięty w trakcie aktualizacji”) |
 | Aktualizacja bez hibernacji, start z migawki, cofnięcie, ponowna aktualizacja | fc764e7 | zielony; w nowym initrd nie ma modułu `resume` |
 
-Na tej kolejności faz nie powtórzone: live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
+Czego na tej kolejności faz wtedy nie powtórzono (live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri), jest niżej w „Powtórka na końcowym kodzie”.
 
 W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii. Nie jest to `ssh` gospodarza: 31.12.2026 linia padła przy 2 z 21 odcięć, a nakładka zapisująca jego sygnały nie zapisała żadnego.
 
@@ -164,7 +164,38 @@ W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak 
 | Zwykły `slackpkg upgrade-all`, pełny zestaw, ext4 bez LUKS i migawek | bd77671 | zielony: 7.2.11 -> 7.3.11, plik menu podmieniony, w menu tylko nowe jądro, komputer z niego wstał |
 | Prąd odcięty w fazach od `swap` do `finalize`: przed, po i w trakcie (21 odcięć) | bd77671 | trzy łańcuchy zielone, pliki i właściciele jak we wzorcu |
 
-Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie aktualizacji. Za tym stoi pomiar samego zapisu na btrfs, a na ext4 nie był powtórzony. Próba pulpitu (`pulpit.sh`) na tym kodzie też nie szła.
+Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie aktualizacji. Za tym stoi pomiar samego zapisu na btrfs, a na ext4 nie był powtórzony. Próba pulpitu (`pulpit.sh`) szła dopiero w powtórce niżej.
+
+### Powtórka na końcowym kodzie (31.12.2026)
+
+Próby, których nikt nie powtórzył po zmianie kolejności faz (#13) i menu GRUB-a (#14). Wszystkie na b15db9f, bez zmian w instalatorze. Instalacje mają LUKS2 z Argon2id i migawki. Próby aktualizacji zaczynają od stanu `-current` z 19.10.2026.
+
+| Próba | Wynik |
+|---|---|
+| Krótka lista bez przeszkód, wzorzec do porównań | zielony, lista różnic względem pakietów co do wiersza jak na 9c711aa |
+| Sieć znika w połowie pobierania i nie wraca | zielony: koniec po 3 min 18 s z nazwą kroku, `--resume` po powrocie sieci, pliki i właściciele jak we wzorcu |
+| Sieć znika na 15 s | zielony: instalacja idzie dalej sama, pliki jak we wzorcu |
+| Pełny dysk w trakcie instalowania pakietów | zielony: staje z nazwą pakietu, `--resume` po zwolnieniu miejsca, pliki jak we wzorcu |
+| Live ISO Fedory 45, krótka lista | zielony, te same pliki i właściciele co z Voida |
+| Uszkodzony program GRUB-a i brak jego modułów (`aktualizacja.sh zapas`) | zielony: startuje kopia z `EFI/BOOT`. Nowy krok próby: `geninitrd` pisze menu już po uszkodzeniu, plik jest podmieniony, a kopia startuje z tego menu |
+| Kreator klawiszami i pełny zestaw z `mirrors.slackware.com` (przekierował na lustro w Polsce, lista z 30.12.2026), z hibernacją i plikiem wymiany | zielony: 1917 pakietów, instalacja ok. 17 min, zimny start i kontrola bez błędów. Jeden przebieg |
+| Pulpit na tej instalacji | zielony: logowanie, dźwięk, sieć, polkit, blokada, wyłączenie z menu |
+| Hibernacja z niezapisanym tekstem na tej instalacji (`pulpit.sh praca`) | zielony: ten sam proces edytora, tekst wraca i daje się zapisać |
+| mango i niri na tej instalacji, wizard z dotfiles 915a6ccb | zielony: 41 pakietów w 39 min, zimny start, logowanie w SDDM do obu, pasek, terminal ze skrótu, menu, program X11, dźwięk; zrzuty obejrzane |
+| Włączony Secure Boot, live ISO Fedory | zielony: odmowa, dysk nietknięty |
+| Lista pakietów sprzed 72 dni bez zgody; podmieniona lista sum; podmieniony pakiet | zielone: trzy odmowy, nic nie zainstalowane, przy obu listach dysk nietknięty |
+| 1,5 GB pamięci, instalacja i start | zielony, pliki jak we wzorcu |
+| Wi-Fi w kreatorze: WPA2 oraz WPA2 i WPA3 naraz (live ISO Fedory, wirtualny nadajnik) | zielone: złe hasło odrzucone, dobre łączy, profil dla instalowanego systemu też |
+| Aktualizacja: uszkodzony initrd nowego jądra, Ctrl+C w trakcie, zerwane SSH w trakcie | zielone, trzy próby: start z migawki i cofnięcie oddają te same pliki, a po zerwanym SSH aktualizacja dobiega końca sama |
+| Firmware bez wpisów startowych i takie, które je gubi (`aktualizacja.sh bez_wpisu`) | zielony |
+| Zegar maszyny o godzinę do przodu, zimny start pełnego zestawu | zielony: `ntpd` poprawił czas w niecałe dwie minuty |
+| Drukowanie i zwykły `slackpkg` według README (`obietnice.sh`) | zielony |
+
+Dwa błędy zgłosiły same próby, nie instalator. `czlowiek.sh koniec` kończył się na jednym chwilowym błędzie SSH; instalacja szła dalej i próba dołączyła do niej z powrotem. `pulpit.sh wylacz` nie trafiał w „Wyłącz”: gdy jest hibernacja, Plasma zwija przyciski menu pod „Posiedzenie”. Po poprawce wyłączenie powtórzone na tej samej sesji.
+
+**Czy przed prawdziwym komputerem trzeba jeszcze coś sprawdzić w maszynie: w instalatorze nie.** Z prób sprzed #13 niepowtórzone zostały: aktualizacja i cofnięcie systemu z mango i niri (b6974b7) oraz preset i osobne `--configure` z `--install` (c6ab5cc, c520a2d). Żadna nie decyduje o tym, czy pierwsza instalacja się uda. Luki przyjęte 30.12.2026 są w [`plan.md`](plan.md), „Handoff”.
+
+Brakuje natomiast pendrive'a do próby GRUB-a (niżej, punkt 5): w repo nie ma na niego skryptu ani przepisu. Można go zbudować i przećwiczyć w maszynie.
 
 ## Czego maszyna wirtualna nie sprawdzi
 
@@ -187,7 +218,7 @@ Z live ISO na tym komputerze, bez zapisu na dysk:
 2. **Wpisy startowe:** `efibootmgr -v`, przed i po próbie dodania wpisu z pendrive'a.
 3. **Dyski:** `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,ROTA,DISC-GRAN,PHY-SEC,LOG-SEC,FSTYPE,LABEL`. Co na nich jest i czy jest kopia. Dysk jest kasowany w całości.
 4. **Karty:** `lspci -nnk` i `lsusb`, osobno sieć, grafika, dźwięk. Do tego `dmesg | grep -iE 'firmware|error|failed'` z live ISO z nowym jądrem.
-5. **Pamięć:** `free -h`, a przy GRUB-ie próba z pendrive'a: mały kontener LUKS2 z Argon2id 256 MB, otwarcie z menu GRUB-a na tym firmware.
+5. **Pamięć:** `free -h` (przy hibernacji plik albo partycja wymiany dostaje co najmniej tyle miejsca na dysku), a przy GRUB-ie próba z pendrive'a: mały kontener LUKS2 z Argon2id 256 MB, otwarcie z menu GRUB-a na tym firmware.
 6. **Zasilanie:** `cat /sys/power/state /sys/power/mem_sleep`, `upower -d`, czy klapa i przycisk zgłaszają zdarzenia (`acpi_listen`).
 7. **Zegar:** czy był tam Windows (`hwclock -r` a prawdziwa godzina).
 8. **Wi-Fi:** czy karta widzi sieć domową, w tym 5 i 6 GHz, i czy sieć wymaga WPA3. Kreator zna WPA2 i sieci otwarte. Sieć WPA2 z obowiązkową ochroną ramek (PMF) też się nie połączy.
