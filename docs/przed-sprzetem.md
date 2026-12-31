@@ -148,7 +148,7 @@ Próba `dwa-dyski.sh` na nowej kolejności faz pokazała usterkę, której wcze�
 | Aktualizacja 7.2.11 -> 7.3.11 z hibernacją, prąd odcięty w dziesięciu chwilach, zaraz po zapisie na dysk | fc764e7 | zielony. W dziewięciu system wstaje sam, w jednej z migawki; sesja z hibernacji wraca zawsze, gdy elogind ją proponuje; po cofnięciu każdy plik jak przed aktualizacją ([`aktualizacja.md`](aktualizacja.md), „Prąd odcięty w trakcie aktualizacji”) |
 | Aktualizacja bez hibernacji, start z migawki, cofnięcie, ponowna aktualizacja | fc764e7 | zielony; w nowym initrd nie ma modułu `resume` |
 
-Na tej kolejności faz nie powtórzone: live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
+Czego na tej kolejności faz wtedy nie powtórzono (live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri), jest niżej w „Powtórka na końcowym kodzie”.
 
 W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii. Nie jest to `ssh` gospodarza: 31.12.2026 linia padła przy 2 z 21 odcięć, a nakładka zapisująca jego sygnały nie zapisała żadnego.
 
@@ -165,6 +165,23 @@ W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak 
 | Prąd odcięty w fazach od `swap` do `finalize`: przed, po i w trakcie (21 odcięć) | bd77671 | trzy łańcuchy zielone, pliki i właściciele jak we wzorcu |
 
 Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie aktualizacji. Za tym stoi pomiar samego zapisu na btrfs, a na ext4 nie był powtórzony. Próba pulpitu (`pulpit.sh`) na tym kodzie też nie szła.
+
+### Powtórka na końcowym kodzie (31.12.2026)
+
+Próby, których nikt nie powtórzył po zmianie kolejności faz (#13) i menu GRUB-a (#14). Wszystkie na b15db9f, bez zmian w instalatorze. LUKS2 z Argon2id i migawki w każdej.
+
+| Próba | Wynik |
+|---|---|
+| Krótka lista bez przeszkód, wzorzec do porównań | zielony, lista różnic względem pakietów co do wiersza jak na 9c711aa |
+| Sieć znika w połowie pobierania i nie wraca | zielony: koniec po 3 min 18 s z nazwą kroku, `--resume` po powrocie sieci, pliki i właściciele jak we wzorcu |
+| Sieć znika na 15 s | zielony: instalacja idzie dalej sama, pliki jak we wzorcu |
+| Pełny dysk w trakcie instalowania pakietów | zielony: staje z nazwą pakietu, `--resume` po zwolnieniu miejsca, pliki jak we wzorcu |
+| Live ISO Fedory 45, krótka lista | zielony, te same pliki i właściciele co z Voida |
+| Uszkodzony program GRUB-a i brak jego modułów (`aktualizacja.sh zapas`) | zielony: startuje kopia z `EFI/BOOT`. Nowy krok próby: `geninitrd` pisze menu już po uszkodzeniu, plik jest podmieniony, a kopia startuje z tego menu |
+| Kreator klawiszami i pełny zestaw z `mirrors.slackware.com` (przekierował na lustro w Polsce, lista z 30.12.2026), z hibernacją i plikiem wymiany | zielony: 1917 pakietów, instalacja ok. 17 min, zimny start i kontrola bez błędów. Jeden przebieg |
+| Pulpit na tej instalacji | zielony: logowanie, dźwięk, sieć, polkit, blokada, wyłączenie z menu |
+
+Dwa błędy zgłosiły same próby, nie instalator. `czlowiek.sh koniec` kończył się na jednym chwilowym błędzie SSH; instalacja szła dalej i próba dołączyła do niej z powrotem. `pulpit.sh wylacz` nie trafiał w „Wyłącz”: gdy jest hibernacja, Plasma zwija przyciski menu pod „Posiedzenie”. Po poprawce wyłączenie powtórzone na tej samej sesji.
 
 ## Czego maszyna wirtualna nie sprawdzi
 
