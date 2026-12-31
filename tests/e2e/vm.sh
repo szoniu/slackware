@@ -13,6 +13,7 @@
 #   vm.sh stan | stop        czy działa | wyłącz
 #   vm.sh odetnij            odcięcie zasilania: gość nie dopisze już niczego na dysk
 #   vm.sh kopia <dysk> <kopia>  dysk działającej maszyny taki, jaki zostałby po odcięciu zasilania w tej chwili
+#   vm.sh z_obrazu <plik.img> <dysk> <GB>  dysk maszyny z gotowego obrazu, powiększony (pendrive.sh)
 #   vm.sh obraz              raz, na gospodarzu bez systemd: obraz Dockera z QEMU
 #
 # Obok QEMU działa serwer.py: maszyna widzi go jako https://10.0.2.2:$HTTPS_PORT
@@ -281,6 +282,17 @@ copy_running() {
     [[ ${kod} -eq 0 ]] || die "kopia się nie udała"
 }
 
+# Obraz jest poza $VM_DIR, a kontener widzi tylko ten katalog
+from_image() {
+    local cel kod=0; cel=$(disk_name "${2:-}"); [[ -f "${1:-}" ]] || die "nie ma pliku ${1:-}"
+    if is_running; then die "maszyna działa, a to nadpisuje jej dysk"; fi
+    cp --reflink=auto "$1" "${VM_DIR}/${cel}.raw"
+    { w_obrazie qemu-img convert -f raw -O qcow2 "${VM_DIR}/${cel}.raw" "${VM_DIR}/${cel}.qcow2" &&
+        w_obrazie qemu-img resize -q "${VM_DIR}/${cel}.qcow2" "${3:?rozmiar w GB}G"; } || kod=1
+    rm "${VM_DIR}/${cel}.raw"
+    [[ ${kod} -eq 0 ]] || die "z obrazu nie powstał dysk"
+}
+
 image() {
     [[ ${DOCKER} -eq 1 ]] || die "tu jest systemd, wystarczy QEMU z pakietu"
     docker build -q -t "${IMAGE}" -f "${HERE}/Containerfile" "${HERE}"
@@ -335,5 +347,6 @@ case "${cmd}" in
     stop)  stop ;;
     odetnij) cut_power ;;
     kopia) copy_running "$@" ;;
-    *)     sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    z_obrazu) from_image "$@" ;;
+    *)     sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
