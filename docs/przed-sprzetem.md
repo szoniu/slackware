@@ -139,8 +139,9 @@ Próba `dwa-dyski.sh` na nowej kolejności faz pokazała usterkę, której wcze�
 | Dwa dyski bez hibernacji, na końcu start obok zahibernowanego systemu | 610c1ba | zielony |
 | Dwa dyski z hibernacją, potem `hibernation-setup on` i `off` w działającym systemie | 610c1ba | zielony: sesja wraca w obu kolejnościach i po ponownym `on`, po `off` initrd nie szuka sesji, a cudza zostaje |
 | Krótka lista bez hibernacji, prąd odcięty zaraz po punkcie każdej z 16 faz i po każdej fazie | 610c1ba | dwa łańcuchy zielone, pliki i właściciele jak we wzorcu |
+| Pełny zestaw bez hibernacji, LUKS i migawki, zimny start, pulpit z wyłączeniem z menu | 610c1ba | zielony; 685 391 plików zgodnych z pakietami, 0 pustych; w initrd nie ma modułu `resume`, a hibernacja jest wyszarzona przy logowaniu i nie ma jej w menu Plasmy |
 
-Na tej kolejności faz nie powtórzone: live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri. Pełny zestaw nie był powtarzany po poprawce.
+Na tej kolejności faz nie powtórzone: live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
 
 W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii.
 
