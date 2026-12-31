@@ -41,7 +41,7 @@ Budowa innych kompozytorów po instalacji, poza instalatorem, na tej samej maszy
 
 ## Szyfrowanie dysku
 
-Zaszyfrowane jest wszystko poza partycją EFI, także `/boot`. Hasło podajesz raz, w GRUB-ie. Pomiary i przepis na wypadek, gdy GRUB nie otwiera dysku: [`docs/luks.md`](docs/luks.md).
+Zaszyfrowane jest wszystko poza partycją EFI, także `/boot`. Hasło podajesz raz, w GRUB-ie. Pomiary, próba z pendrive'a przed instalacją i przepis na wypadek, gdy GRUB nie otwiera dysku (przy braku pamięci też pisze `Invalid passphrase`): [`docs/luks.md`](docs/luks.md).
 
 - **GRUB czyta klawiaturę jako US.** Układ polski daje te same znaki, ale na przykład na niemieckim `y` i `z` są zamienione. Hasło może mieć tylko znaki ASCII.
 - Zgubionego hasła nie da się odzyskać.

@@ -195,13 +195,13 @@ Dwa błędy zgłosiły same próby, nie instalator. `czlowiek.sh koniec` kończy
 
 **Czy przed prawdziwym komputerem trzeba jeszcze coś sprawdzić w maszynie: w instalatorze nie.** Z prób sprzed #13 niepowtórzone zostały: aktualizacja i cofnięcie systemu z mango i niri (b6974b7) oraz preset i osobne `--configure` z `--install` (c6ab5cc, c520a2d). Żadna nie decyduje o tym, czy pierwsza instalacja się uda. Luki przyjęte 30.12.2026 są w [`plan.md`](plan.md), „Handoff”.
 
-Brakuje natomiast pendrive'a do próby GRUB-a (niżej, punkt 5): w repo nie ma na niego skryptu ani przepisu. Można go zbudować i przećwiczyć w maszynie.
+Pendrive do próby GRUB-a (niżej, punkt 5) buduje `tests/e2e/pendrive.sh`; w maszynie przeszedł dobre hasło, literówkę, wariant ratunkowy i za mało pamięci.
 
 ## Czego maszyna wirtualna nie sprawdzi
 
 | Rzecz | Dlaczego nie tutaj | Co się stanie, gdy zawiedzie |
 |---|---|---|
-| Pamięć dla GRUB-a na Argon2id | firmware laptopa dzieli pamięć inaczej niż OVMF | GRUB nie otworzy dysku mimo dobrego hasła; ratunek bez reinstalacji: PBKDF2 z live ISO ([`luks.md`](luks.md)) |
+| Pamięć dla GRUB-a na Argon2id | firmware laptopa dzieli pamięć inaczej niż OVMF | GRUB nie otworzy dysku mimo dobrego hasła i napisze `Invalid passphrase`; ratunek bez reinstalacji: PBKDF2 z live ISO ([`luks.md`](luks.md)) |
 | Karta Wi-Fi i jej firmware | w maszynie działa tylko wirtualny nadajnik | instalacja po kablu albo telefonie USB; system bez sieci do czasu dogrania firmware |
 | Bateria, usypianie, wybudzanie, klapa | maszyna ich nie ma | praca do rozładowania, zawieszenie po wybudzeniu |
 | Prawdziwa karta graficzna, jasność, dwa monitory | sprawdzone tylko virtio z 3D, zwykły VGA i brak sterownika | w najgorszym razie logowanie tekstowe zamiast czarnego ekranu |
@@ -218,7 +218,7 @@ Z live ISO na tym komputerze, bez zapisu na dysk:
 2. **Wpisy startowe:** `efibootmgr -v`, przed i po próbie dodania wpisu z pendrive'a.
 3. **Dyski:** `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,ROTA,DISC-GRAN,PHY-SEC,LOG-SEC,FSTYPE,LABEL`. Co na nich jest i czy jest kopia. Dysk jest kasowany w całości.
 4. **Karty:** `lspci -nnk` i `lsusb`, osobno sieć, grafika, dźwięk. Do tego `dmesg | grep -iE 'firmware|error|failed'` z live ISO z nowym jądrem.
-5. **Pamięć:** `free -h` (przy hibernacji plik albo partycja wymiany dostaje co najmniej tyle miejsca na dysku), a przy GRUB-ie próba z pendrive'a: mały kontener LUKS2 z Argon2id 256 MB, otwarcie z menu GRUB-a na tym firmware.
+5. **Pamięć:** `free -h` (przy hibernacji plik albo partycja wymiany dostaje co najmniej tyle miejsca na dysku), a przy GRUB-ie próba z pendrive'a na tym firmware ([`luks.md`](luks.md), „Próba na prawdziwym komputerze”).
 6. **Zasilanie:** `cat /sys/power/state /sys/power/mem_sleep`, `upower -d`, czy klapa i przycisk zgłaszają zdarzenia (`acpi_listen`).
 7. **Zegar:** czy był tam Windows (`hwclock -r` a prawdziwa godzina).
 8. **Wi-Fi:** czy karta widzi sieć domową, w tym 5 i 6 GHz, i czy sieć wymaga WPA3. Kreator zna WPA2 i sieci otwarte. Sieć WPA2 z obowiązkową ochroną ramek (PMF) też się nie połączy.

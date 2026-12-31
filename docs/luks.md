@@ -25,11 +25,39 @@ Dlatego instalator podaje stałe parametry: **256 MB, 4 iteracje, 4 wątki**. To
 | 1 GB | 11,2 s | 10,6 s | 10,9 s | niesprawdzone |
 | 256 MB | 2,6-4,2 s | niesprawdzone | 3,7 s | 3,6 s |
 
-**Na prawdziwym komputerze to jest niesprawdzone.** Firmware laptopa dzieli pamięć na kawałki inaczej niż maszyna wirtualna. Przed pierwszą instalacją na sprzęcie potrzebna jest próba z pendrive'a (`plan.md`, etap 7).
+**Na prawdziwym komputerze to jest niesprawdzone.** Firmware laptopa dzieli pamięć na kawałki inaczej niż maszyna wirtualna. Przed pierwszą instalacją na sprzęcie potrzebna jest próba z pendrive'a (niżej).
+
+## Próba na prawdziwym komputerze
+
+`tests/e2e/pendrive.sh` buduje obraz pendrive'a: GRUB z podpisanego pakietu Slackware, te same moduły co po instalacji i pusty kontener z parametrami instalatora (moduły i parametry skrypt czyta z plików instalatora). Nie potrzebuje roota i zapisuje tylko do nowego pliku. Próba niczego nie zmienia na dysku komputera.
+
+1. **Obraz**, na dowolnym Linuksie z `mtools` i `cryptsetup`:
+
+   ```bash
+   tests/e2e/pendrive.sh obraz pendrive.img
+   ```
+
+2. **Nagranie.** Pendrive jest kasowany w całości, więc najpierw sprawdź jego nazwę (`lsblk -o NAME,SIZE,MODEL,TRAN`, kolumna `TRAN` to `usb`):
+
+   ```bash
+   sudo dd if=pendrive.img of=/dev/sdX bs=4M conv=fsync
+   ```
+
+3. **Start** z pendrive'a przez menu startowe firmware'u, z wyłączonym Secure Bootem (ten GRUB nie jest podpisany, tak samo jak ten z instalacji). Wpisz hasło z ekranu (`slackware`), policz sekundy do odpowiedzi i zrób zdjęcie.
+
+| Na ekranie | Co to znaczy |
+|---|---|
+| `PASS` | firmware daje GRUB-owi 256 MB, domyślny wariant zadziała |
+| `Invalid passphrase`, potem `PASS` | literówka; pamięci wystarcza |
+| `FAIL` | pamięci brakuje. Sprawdź w menu „Rescue variant”; gdy jest `RESCUE PASS`, instaluj z `LUKS_VARIANT='luks2-pbkdf2'` w pliku konfiguracji |
+
+W maszynie (`pendrive.sh proba`, 31.12.2026, GRUB 2.16-5): z 5 GB i z 512 MB `PASS`, z 256 MB `FAIL`, a PBKDF2 otwiera się także wtedy. Pendrive był tam dyskiem SATA; startu z USB maszyna nie sprawdza.
 
 ## Gdy GRUB nie otwiera dysku mimo dobrego hasła
 
-Najpierw sprawdź układ klawiatury (niżej). Jeśli hasło na pewno jest dobre, a GRUB zgłasza błąd pamięci, zmień sposób liczenia hasła na PBKDF2, który pamięci nie potrzebuje. Z live ISO, bez reinstalacji:
+**Przy braku pamięci GRUB 2.16 pisze `Invalid passphrase`, tak samo jak przy złym haśle** (zmierzone 31.12.2026, maszyna z 256 MB). O pamięci nie wspomina.
+
+Najpierw sprawdź układ klawiatury (niżej). Jeśli hasło na pewno jest dobre, zmień sposób liczenia hasła na PBKDF2, który pamięci nie potrzebuje. Z live ISO, bez reinstalacji:
 
 ```bash
 cryptsetup luksConvertKey --key-slot 0 --pbkdf pbkdf2 /dev/sdXN

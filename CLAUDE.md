@@ -50,6 +50,7 @@ Kroki należące do wybieralnej części systemu są w `PLANNED_FUNCTIONS` jako 
 - Hasło otwarte przy wznowieniu nie jest hasłem nowego kontenera: przed nową instalacją `luks_forget_passphrase`. Nowe przechodzi `luks_passphrase_problem`, bo GRUB zna tylko ASCII i układ US.
 - Przed `checkpoint_clear` i nowym partycjonowaniem `release_other_target`: pod celem może wisieć przerwana instalacja z innego dysku.
 - `grub-install` czyta tylko `/etc/default/grub`, `grub.d` jest dla `grub-mkconfig`.
+- GRUB przy braku pamięci na Argon2id mówi `Invalid passphrase`, jak przy złym haśle (zmierzone, `pendrive.sh proba`).
 - Weryfikacja podpisu pakietów nie idzie przez `try`, bo jego menu ma „pomiń ten krok”: zła kończy się `die`. Krok niezbędny, który może paść niewinnie (sieć), idzie przez `try_must`.
 - Weryfikacja liczy to, co sprawdzone, a nie to, co padło. Pusty wynik nigdy nie znaczy „gotowe”.
 - Postęp instalacji pakietów mówi dziennik `packages/installed`, nie baza `pkgtools`: `installpkg` wpisuje pakiet przed rozpakowaniem i ukrywa błędy `tar`.
@@ -152,6 +153,12 @@ VM_LIVE=fedora instalacja.sh calosc proba           # live ISO z systemd, dnf i 
 ```
 
 `dwa-dyski.sh` i `fazy.sh` nie ufają bazie pakietów: liczą sumę dysku i każdego pliku. Zrzuty obejrzyj: to, że SDDM wybiera X11 zamiast Waylanda, było widać tylko na nich.
+
+Pendrive do próby GRUB-a na prawdziwym komputerze (obraz w pliku, bez roota; instrukcja w `docs/luks.md`):
+
+```bash
+pendrive.sh obraz pendrive.img && pendrive.sh proba pendrive.img
+```
 
 Hibernacja, zwykły VGA (z kartą 3D jądro odmawia), dysk z `SWAP_TYPE=file SWAP_SIZE_MIB=5120 HIBERNATION=yes`:
 
