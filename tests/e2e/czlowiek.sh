@@ -18,7 +18,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VM_DIR="${VM_DIR:-${HOME}/vm/slackware}"
 cmd="${1:-}"; OUT="${2:-}"
-[[ "${cmd}" =~ ^(kreator|osobno|preset|koniec)$ && -n "${OUT}" ]] || { sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+[[ "${cmd}" =~ ^(kreator|osobno|preset|koniec)$ && -n "${OUT}" ]] || { sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 shift 2
 mkdir -p "${OUT}"
 source "${HERE}/okna.sh"
@@ -136,10 +136,14 @@ case "${cmd}" in
         ekran haslo1 "LUKS Passphrase" "t:${HASLO}"
         ekran haslo2 "Confirm Passphrase" "t:${HASLO}" ;;
     koniec)
-        t0=${SECONDS}
+        t0=${SECONDS}; cicho=0
         while [[ $(( SECONDS - t0 )) -lt ${1:-5400} ]]; do
-            # Chwilowy błąd SSH to nie koniec instalacji
-            t=$(tekst) || { sleep 5; continue; }
+            # Chwilowy błąd SSH to nie koniec instalacji, trwały już tak
+            if t=$(tekst); then cicho=0; else
+                cicho=$(( cicho + 1 ))
+                if [[ ${cicho} -ge 20 ]]; then vm shot "${OUT}/blad.png" || true; echo "BŁĄD: maszyna nie odpowiada (blad.png)" >&2; exit 1; fi
+                sleep 5; continue
+            fi
             if [[ "${t}" == *"Installation Complete"* || "${t}" == *"Installation Incomplete"* ]]; then break; fi
             # Ostatnie pytanie przed dyskiem: live ISO bez curl, xz albo gpg
             if [[ "${t}" == *"Missing Tools"* ]]; then ekran narzedzia_przed_dyskiem "Missing Tools" ret; continue; fi

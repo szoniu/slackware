@@ -255,7 +255,7 @@ zapas() {
     vm ssh 'cd /boot/efi/EFI && cmp Slackware/grubx64.efi BOOT/BOOTX64.EFI && head -c 100000 BOOT/BOOTX64.EFI > Slackware/grubx64.efi && mv /boot/grub/x86_64-efi /boot/grub/schowane && sync'
     # Menu zapisane już przy uszkodzonym GRUB-ie, naszym hakiem; znacznik w wierszu jądra powie, z którego wstał
     vm ssh 'echo "GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT proba.zapas=1\"" >> /etc/default/grub'; _trzymaj
-    vm ssh 'geninitrd > /root/geninitrd.log 2>&1; grep -E "WARNING|ERROR" /root/geninitrd.log; sync' || true
+    vm ssh 'geninitrd > /root/geninitrd.log 2>&1; grep -E "WARNING|ERROR" /root/geninitrd.log; sync'
     ok "menu przy uszkodzonym GRUB-ie przepisane w miejscu" "nie, nowy plik" "$(_przepisane)"
     zimny "$1"
     ok "uszkodzony program GRUB-a, brak modułów: startuje kopia" "100000" "$(vm ssh 'stat -c %s /boot/efi/EFI/Slackware/grubx64.efi')"

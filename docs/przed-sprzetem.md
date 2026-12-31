@@ -164,7 +164,7 @@ W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak 
 | Zwykły `slackpkg upgrade-all`, pełny zestaw, ext4 bez LUKS i migawek | bd77671 | zielony: 7.2.11 -> 7.3.11, plik menu podmieniony, w menu tylko nowe jądro, komputer z niego wstał |
 | Prąd odcięty w fazach od `swap` do `finalize`: przed, po i w trakcie (21 odcięć) | bd77671 | trzy łańcuchy zielone, pliki i właściciele jak we wzorcu |
 
-Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie aktualizacji. Za tym stoi pomiar samego zapisu na btrfs, a na ext4 nie był powtórzony. Próba pulpitu (`pulpit.sh`) na tym kodzie też nie szła.
+Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie aktualizacji. Za tym stoi pomiar samego zapisu na btrfs, a na ext4 nie był powtórzony. Próba pulpitu (`pulpit.sh`) szła dopiero w powtórce niżej.
 
 ### Powtórka na końcowym kodzie (31.12.2026)
 
