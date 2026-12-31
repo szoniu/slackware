@@ -32,6 +32,26 @@ Migawka jest zwykłym systemem do zapisu. Zmiany zrobione po starcie z niej zost
 
 Po cofnięciu, a przed restartem, drugie `rollback` bez nazwy odmawia: odwróciłoby pierwsze.
 
+## Prąd odcięty w trakcie aktualizacji
+
+Zmierzone 31.12.2026 na fc764e7 (`tests/e2e/przerwana.sh`), krótka lista pakietów, LUKS, btrfs i hibernacja: jedna aktualizacja 7.2.11 → 7.3.11, w dziesięciu chwilach kopia dysku i start z niej. `slackpkg` wymienia jądro na końcu, a `upgradepkg` kasuje stare, zanim skrypt nowego zmieni dowiązania i zbuduje initrd.
+
+| Chwila | Co jest na dysku | Co wstaje |
+|---|---|---|
+| Pierwsze pakiety; program GRUB-a zapisany od nowa; 40 pakietów | stare jądro z initrd | zwykły wpis, 7.2.11 |
+| Starego jądra już nie ma, dowiązania jeszcze na nie wskazują | nowe jądro, stary initrd | **tylko migawka**, 7.2.11: zwykły wpis nie ma czego wczytać i wraca do menu |
+| Dowiązania zmienione; dracut w trakcie | nowe jądro, stary initrd | zwykły wpis, 7.3.11 |
+| Nowy initrd; budowany drugi raz; nowe menu | nowe jądro z initrd | zwykły wpis, 7.3.11 |
+| Koniec, bez restartu | wszystko nowe | zwykły wpis, 7.3.11 |
+
+Po każdej chwili poza ostatnią system jest mieszanką dwóch stanów, także gdy wstał sam. Ponowna aktualizacja odmawia i odsyła do `rollback`, a po cofnięciu każdy plik jest jak przed aktualizacją. Po ostatniej aktualizacja jest po prostu skończona.
+
+**Hibernacja po takim starcie:** gdy elogind ją proponuje, sesja wraca, bo zapisuje ją i wczytuje to samo jądro. System z migawki jej nie proponuje. Wymuszona wprost w jądrze skończyła się tam startem od zera, z całym dyskiem. Po cofnięciu działa jak przedtem.
+
+**Co widać bez wymuszonego zapisu:** btrfs zapisuje partiami, do 30 s. Ta sama próba bez `sync` tuż przed kopią cofnęła się w pięciu chwilach od skasowania starego jądra do drugiego initrd o całą partię i wstała na starym jądrze, jakby jądra nikt nie ruszał. Tabela pokazuje więc gorszy przypadek: prąd gaśnie zaraz po zapisie.
+
+**Czego ta próba nie pokazuje:** wymiany na inną wersję GRUB-a, bo oba pakiety (2.16-4 i 2.16-5) mają te same moduły. Uszkodzony program GRUB-a i brak modułów sprawdza `aktualizacja.sh zapas`. Nie odcina też prądu w trakcie `rollback` ani nie udaje dysku, który gubi własną pamięć podręczną.
+
 ## Dlaczego tak
 
 - **Migawka do zapisu, nie tylko do odczytu.** `rc.S` musi przemontować root do zapisu, inaczej zatrzymuje start.

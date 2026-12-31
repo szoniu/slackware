@@ -127,6 +127,7 @@ vm.sh starsze                                       # raz: pakiety krótkiej lis
 aktualizacja.sh stary proba LUKS_ENABLED=yes        # instalacja i wzorcowa kopia dysku
 aktualizacja.sh calosc proba                        # w przód, start z migawki, cofnięcie, w przód
 aktualizacja.sh awaria proba && aktualizacja.sh initrd proba && aktualizacja.sh zapas proba
+przerwana.sh calosc proba                           # prąd odcięty w dziesięciu chwilach, hibernacja i cofnięcie po każdej
 ```
 
 Gospodarz bez systemd (Void): raz `vm.sh obraz`, dalej tak samo, w kontenerze Dockera z tym samym limitem.

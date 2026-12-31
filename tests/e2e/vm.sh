@@ -12,6 +12,7 @@
 #   vm.sh shot <plik.png>    zrzut ekranu; vm.sh ekran kolor X,Y — piksel (ekran.py); vm.sh qmp … — klawisze (qmp.py)
 #   vm.sh stan | stop        czy działa | wyłącz
 #   vm.sh odetnij            odcięcie zasilania: gość nie dopisze już niczego na dysk
+#   vm.sh kopia <dysk> <kopia>  dysk działającej maszyny taki, jaki zostałby po odcięciu zasilania w tej chwili
 #   vm.sh obraz              raz, na gospodarzu bez systemd: obraz Dockera z QEMU
 #
 # Obok QEMU działa serwer.py: maszyna widzi go jako https://10.0.2.2:$HTTPS_PORT
@@ -269,6 +270,17 @@ cut_power() {
     echo "zasilanie odcięte"
 }
 
+# Zatrzymana maszyna ma na dysku wszystko, co gość wysłał, a w kopii nie ma tego, co trzymał w pamięci.
+# QEMU przy "stop" zapisuje też własne tablice qcow2, więc plik da się skopiować w biegu.
+copy_running() {
+    local z cel kod=0; z=$(disk_name "$1"); cel=$(disk_name "$2")
+    is_running || die "maszyna nie działa"
+    python3 "${HERE}/qmp.py" cmd '{"execute": "stop"}' > /dev/null
+    cp --reflink=auto "${VM_DIR}/${z}.qcow2" "${VM_DIR}/${cel}.qcow2" && cp "${VM_DIR}/${z}.vars.fd" "${VM_DIR}/${cel}.vars.fd" || kod=1
+    python3 "${HERE}/qmp.py" cmd '{"execute": "cont"}' > /dev/null
+    [[ ${kod} -eq 0 ]] || die "kopia się nie udała"
+}
+
 image() {
     [[ ${DOCKER} -eq 1 ]] || die "tu jest systemd, wystarczy QEMU z pakietu"
     docker build -q -t "${IMAGE}" -f "${HERE}/Containerfile" "${HERE}"
@@ -322,5 +334,6 @@ case "${cmd}" in
     stan)  if is_running; then echo "działa"; else echo "nie działa"; exit 1; fi ;;
     stop)  stop ;;
     odetnij) cut_power ;;
-    *)     sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    kopia) copy_running "$@" ;;
+    *)     sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
