@@ -303,7 +303,7 @@ jadro() {
 # Znak zapisuje działający system, nie live ISO: initrd z dracutem na live ISO sam takie sesje kasuje
 cudza_sesja() {
     export VM_DRUGI="${VM_DRUGI:-obcy}"; zimny "$1"
-    local p='p=$(lsblk -dnrpo NAME,SERIAL | awk "\$2 == \"OBCY-DYSK\" { print \$1 }")6; ' przed
+    local p='p=$(lsblk -dnrpo NAME,SERIAL | awk "\$2 == \"OBCY-DYSK\" { print \$1 }")6; [ -b $p ] || { echo "nie ma partycji $p"; exit 1; }; ' przed
     przed=$(vm ssh "${p}"'printf "SWAPSPACE2S1SUSPEND\\0" | dd of=$p bs=1 seek=4076 conv=notrunc,fsync status=none; blkid -p -s TYPE -o value $p; sha256sum < $p' | paste -sd' ' -)
     [[ "${przed}" == swsuspend* ]] || die "znak zapisanej sesji się nie zapisał: ${przed}"
     vm ssh sync; wylacz; zimny "$1"

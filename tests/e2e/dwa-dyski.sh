@@ -84,7 +84,6 @@ if grep -q '^HIBERNATION=yes' "${VM_DIR}/konf.txt"; then
     done
     hib caly "${dysk}"
 fi
-echo "== Zahibernowany system na obcym dysku"; hib cudza_sesja "${dysk}"
 
 inst live "${dysk}" >/dev/null 2>&1 || { vm stop >/dev/null; inst live "${dysk}" >/dev/null; }
 bez_zmian "po startach zainstalowanego systemu$(if grep -q '^HIBERNATION=yes' "${VM_DIR}/konf.txt"; then echo ' i dwóch hibernacjach'; fi)"
@@ -92,5 +91,7 @@ g sam_noload
 vm ssh 'mkdir -p /k; mount -o ro "$(lsblk -dnpro NAME,SERIAL | awk "\$2 == \"OBCY-DYSK\" { print \$1 }")2" /k && umount /k'
 [[ "$(g suma_obcego)" != "${SUMA}" ]] || die "próba kontrolna: zwykłe montowanie do odczytu niczego nie zmieniło, więc ten test niczego nie dowodzi"
 echo "  OK   próba kontrolna: samo 'mount -o ro' zmienia obcy ext4"
+# Na końcu, bo sama zapisuje znak na tamtym dysku
+echo "== Zahibernowany system na obcym dysku"; hib cudza_sesja "${dysk}"
 vm stop >/dev/null
 echo "DWA DYSKI OK"

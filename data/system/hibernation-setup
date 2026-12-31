@@ -162,17 +162,24 @@ menu_problem() {
     fi
 }
 
+# first_initrd - the initrd of that entry; with the microcode it is not the only file there
+first_initrd() {
+    first_entry | awk -v boot="${R}/boot/" '$1 == "initrd" { for (i = 2; i <= NF; i++) if ($i ~ /\/initrd-/) name = $i }
+        END { sub(/.*\//, "", name); if (name != "") print boot name }'
+}
+# The part of the module of dracut that looks for a saved session
+SEARCH='[^ ]*dracut/hooks/cmdline/[0-9]+-parse-resume\.sh'
+
 # initrd_problem - does the initrd look for the image, and before it mounts anything?
 #
 # The order is what protects the filesystem, and it belongs to dracut: read from the
 # initrd itself and not taken for granted, since each version of dracut may change it.
 initrd_problem() {
-    local image name list init hook parse drop library resume dirs
-    name=$(first_entry | awk '$1 == "initrd" { for (i = 2; i <= NF; i++) if ($i ~ /\/initrd-/) name = $i } END { sub(/.*\//, "", name); print name }')
-    image="${R}/boot/${name}"
-    if [[ -z "${name}" || ! -s "${image}" ]] || ! list=$(lsinitrd "${image}" 2>/dev/null); then echo "the initrd cannot be read"; return; fi
+    local image list init hook parse drop library resume dirs
+    image=$(first_initrd)
+    if [[ ! -s "${image}" ]] || ! list=$(lsinitrd "${image}" 2>/dev/null); then echo "the initrd cannot be read"; return; fi
 
-    parse=$(grep -oE '[^ ]*dracut/hooks/cmdline/[0-9]+-parse-resume\.sh' <<< "${list}" | head -n 1)
+    parse=$(grep -oE "${SEARCH}" <<< "${list}" | head -n 1)
     drop=$(grep -oE "[^ ]*${DROP#/}\$" <<< "${list}" | head -n 1)
     if [[ -z "${parse}" ]] || ! grep -qE '[^ ]*lib/dracut/resume\.sh' <<< "${list}"; then echo "the initrd does not look for a saved session"; return; fi
     # The file alone does nothing: the library of the initrd has to look into its
@@ -279,7 +286,11 @@ on() {
     say "Hibernation: ${SWAP#"${R}"}, ${PLACE}"
     # The installer builds both itself, later
     if [[ "${1:-}" == --no-build ]]; then return 0; fi
-    build
+    say "Building the GRUB menu and the initrd ..."
+    # The menu first. An initrd that looks for a saved session must not start without a
+    # resume=, see no_resume, and "no menu" is the one failure that is noticed at once
+    build_menu || { rm -f "${GRUB_CONF}" "${HOOK}"; no_resume; die "the GRUB menu could not be written - hibernation is off"; }
+    geninitrd > /dev/null 2>&1
     check
 }
 
@@ -294,20 +305,26 @@ no_resume() {
 }
 
 off() {
+    local list
     refuse "it is not set up"
-    if [[ ! -e "${GRUB_CONF}" && ! -e "${HOOK}" ]] && grep -qxF "${NO_RESUME}" "${DRACUT_CONF}" 2>/dev/null; then return 0; fi
     rm -f "${GRUB_CONF}" "${HOOK}"
     no_resume
-    if [[ "${1:-}" != --no-build ]]; then build; fi
+    if [[ "${1:-}" != --no-build ]]; then
+        say "Building the initrd and the GRUB menu ..."
+        # The other way round than in "on", for the same reason
+        geninitrd > /dev/null 2>&1
+        # Its status proves nothing, and after a failure the old one is still there
+        if ! list=$(lsinitrd "$(first_initrd)" 2>/dev/null) || grep -qE "${SEARCH}" <<< "${list}"; then
+            die "the initrd could not be built again, it still looks for saved sessions, also for those of other systems - run geninitrd to see why, then hibernation-setup off"
+        fi
+        build_menu || die "the GRUB menu could not be written, it still has the resume= of before - hibernation is off"
+    fi
     say "Hibernation is off"
 }
 
-build() {
-    say "Building the initrd and the GRUB menu ..."
-    geninitrd > /dev/null 2>&1
-    # In one piece: a menu cut short does not start anything
-    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && \
-        sync -f "${GRUB_CFG}" || die "the GRUB menu could not be written, hibernation stays off"
+# build_menu - in one piece: a menu cut short does not start anything
+build_menu() {
+    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && sync -f "${GRUB_CFG}"
 }
 
 main() {
