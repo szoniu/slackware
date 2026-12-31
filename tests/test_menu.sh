@@ -28,6 +28,7 @@ if [[ "${AUTO_UPDATE_GRUB}" == true ]]; then grub-mkconfig -o "${S}/boot/grub/gr
 _haki post-install
 ATRAPA
 _atrapa sync <<< 'echo "sync ${*##*/}" >> "${S}.log"'
+_atrapa mv <<< 'echo "mv ${*##*/}" >> "${S}.log"; [[ -z "${MV_PADA:-}" ]] || exit 1; exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"'
 
 USTAWIENIA='# Run update-grub after generating the initrd?\nAUTO_UPDATE_GRUB=true\nGENERATOR=mkinitrd\n'
 _system() {
@@ -55,9 +56,16 @@ _system; G
 assert_eq "nowe menu jest na miejscu" "0 menu z vmlinuz-7.3.11" "${KOD} $(_menu)"
 assert_eq "…a stary plik nietknięty: podmieniony, nie przepisany" "stare menu" "$(cat "${S}.stare")"
 assert_eq "najpierw initrd, menu raz i obok, na dysku przed podmianą i po niej" \
-    "initrd|menu grub.cfg.next|sync -f grub.cfg.next|sync -f grub.cfg" "$(paste -sd'|' "${S}.log")"
+    "initrd|menu grub.cfg.geninitrd|sync -f grub.cfg.geninitrd|mv -f grub.cfg.geninitrd grub.cfg|sync -f grub.cfg" "$(paste -sd'|' "${S}.log")"
 assert_eq "nic po sobie nie zostawia" "grub.cfg" "$(_reszta)"
 assert_eq "menu czyta tylko root, jak po grub-mkconfig" "rw-------" "$(file_mode "${S}/boot/grub/grub.cfg")"
+# Zwykły slackpkg nie zna blokady slackpkg-snapshot, więc oba mogą pisać menu naraz
+for n in slackpkg-snapshot hibernation-setup; do
+    assert_not_contains "${n} pisze pod inną nazwą, więc jeden drugiemu nie opróżni pliku" ".geninitrd" "$(grep 'grub-mkconfig -o' "${DATA_DIR}/system/${n}")"
+done
+_system; echo "cudze, w trakcie" > "${S}/boot/grub/grub.cfg.next"; G; MENU=pada G
+assert_eq "cudzy plik obok zostaje nietknięty, także po nieudanym zapisie" "cudze, w trakcie" "$(cat "${S}/boot/grub/grub.cfg.next")"
+_system; G
 G; assert_eq "drugi raz tak samo" "0 menu z vmlinuz-7.3.11 grub.cfg" "${KOD} $(_menu) $(_reszta)"
 
 echo "=== Nieudany zapis zostawia stare menu ==="
@@ -67,7 +75,7 @@ for jak in pada puste; do
     assert_contains "…i mówi o tym, z radą" "the old one stays" "${WY}"
 done
 MENU=pada G; assert_contains "powód od grub-mkconfig widać" "Syntax errors are detected" "${WY}"
-_system; _atrapa mv <<< 'exit 1'; G; rm "${ATRAPY}/mv"
+_system; MV_PADA=1 G
 assert_eq "podmiana się nie udała: stare menu, bez resztek" "0 stare menu grub.cfg" "${KOD} $(_menu) $(_reszta)"
 _system; rm -r "${S}/boot/grub"; G
 assert_eq "bez GRUB-a nic nie robi" "0 initrd" "${KOD} $(paste -sd'|' "${S}.log")"
@@ -79,9 +87,15 @@ assert_eq "przyjęty plik .new z pakietu: od razu znów wyłączone, menu tylko 
 rm "${S}/etc/geninitrd.d/post-install/15-grub-menu.sh"; printf "${USTAWIENIA}" > "${S}/etc/default/geninitrd"; G
 assert_eq "właściciel usunął hak: ustawienie zostaje jego, menu pisze update-grub" "true menu z vmlinuz-7.3.11" "$(_auto) $(_menu)"
 
+_system; G; chmod 644 "${S}/etc/geninitrd.d/post-install/15-grub-menu.sh"; G
+assert_contains "hak wyłączony, a ustawienie zostało: nikt nie pisze menu i geninitrd to mówi" "nobody writes the GRUB menu" "${WY}"
+sed -i 's/^AUTO_UPDATE_GRUB=.*/AUTO_UPDATE_GRUB=true/' "${S}/etc/default/geninitrd"; G
+assert_not_contains "…a z update-grub już nie" "nobody writes" "${WY}"
+
 echo "=== Instalator ==="
 _system; rm -r "${S}/etc/geninitrd.d"; ( GENINITRD="${ATRAPY}/geninitrd"; echo stary > "${S}/boot/initrd-7.3.11.img"
-    _atrapa dracut <<< ''; sed -i 's#^echo "initrd" .*#&; echo i > "${S}/boot/initrd-7.3.11.img"#' "${ATRAPY}/geninitrd"; initrd_build ) > "${T}/wy" 2>&1 || cat "${T}/wy"
+    _atrapa dracut <<< ''; sed -i 's#^echo "initrd" .*#&; echo i > "${S}/boot/initrd-7.3.11.img"#' "${ATRAPY}/geninitrd"; initrd_build ) > "${T}/wy" 2>&1 && WYNIK=ok || WYNIK="$(tail -3 "${T}/wy")"
+assert_eq "faza initrd się udaje" "ok" "${WYNIK}"
 assert_eq "faza initrd wgrywa oba skrypty" "post-install/15-grub-menu.sh pre-install/10-slackware-installer.sh" "$( cd "${S}/etc/geninitrd.d" && find . -type f -perm -u+x | sed 's#^\./##' | sort | paste -sd' ' - )"
 assert_eq "…i ustawienie, także generator" "false dracut" "$(_auto) $(sed -n 's/^GENERATOR=//p' "${S}/etc/default/geninitrd")"
 hak=$(sed -n 's#^HOOK=.*/post-install/\([0-9]*-[a-z-]*\.sh\)"#\1#p' "${DATA_DIR}/system/hibernation-setup")

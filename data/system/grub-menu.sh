@@ -14,13 +14,16 @@
 # Before 20-hibernation.sh, which looks at the finished menu.
 R="${SLACKPKG_SNAPSHOT_ROOT:-}"
 CFG="$R/boot/grub/grub.cfg"
+# A name of its own: slackpkg-snapshot and hibernation-setup write grub.cfg.next, and
+# plain slackpkg, which runs this, does not know their lock
+NEW="$CFG.geninitrd"
 [ -d "${CFG%/*}" ] || exit 0
 
 echo "Writing the GRUB menu (please wait)..."
-if out=$(grub-mkconfig -o "$CFG.next" 2>&1) && [ -s "$CFG.next" ] && sync -f "$CFG.next" && mv -f "$CFG.next" "$CFG"; then
+if out=$(grub-mkconfig -o "$NEW" 2>&1) && [ -s "$NEW" ] && sync -f "$NEW" && mv -f "$NEW" "$CFG"; then
     sync -f "$CFG"
 else
-    rm -f "$CFG.next" "$CFG.next.new"
+    rm -f "$NEW" "$NEW.new"
     printf '%s\n' "$out" >&2
     echo "WARNING: the new GRUB menu could not be written, the old one stays. Correct it, then run update-grub" >&2
 fi

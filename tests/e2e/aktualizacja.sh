@@ -277,7 +277,7 @@ menu() {
     nowe=$(vm ssh 'readlink /boot/vmlinuz-generic | sed s/vmlinuz-//'); [[ "${nowe}" != "${stare}" ]] || die "jądro się nie zmieniło"
     ok "nowe jądro w systemie, stare w migawce" "migawka ${stare} system ${nowe}" "$(vm ssh "${wpisy}")"
     ok "menu przepisane w miejscu" "nie, nowy plik" "$(_przepisane)"
-    ok "bez resztek" "/boot/grub/grub.cfg" "$(vm ssh 'ls /boot/grub/grub.cfg* | paste -sd" " -')"
+    ok "bez resztek, czyta tylko root" "600 root /boot/grub/grub.cfg" "$(vm ssh 'stat -c "%a %U %n" /boot/grub/grub.cfg* | paste -sd" " -')"
     ok "update-grub nie rusza samo" "false" "$(vm ssh 'sed -n s/^AUTO_UPDATE_GRUB=//p /etc/default/geninitrd')"
     vm ssh sync; zimny "$1"; ok "wstaje nowe jądro" "${nowe}" "$(vm ssh 'uname -r')"
 

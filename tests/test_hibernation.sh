@@ -42,6 +42,8 @@ omit_dracutmodules=""; for f in "${S}"/etc/dracut.conf.d/*.conf; do [[ ! -f "$f"
 p="${S}.initrd/var/lib/dracut/hooks/cmdline/10-parse-resume.sh"
 if [[ "${omit_dracutmodules}" == *" resume "* && -e "${p}" ]]; then mv "${p}" "${S}.parse-resume"; elif [[ "${omit_dracutmodules}" != *" resume "* && -e "${S}.parse-resume" ]]; then mv "${S}.parse-resume" "${p}"; fi
 ATRAPA
+_atrapa sync <<< 'echo "sync ${*##*/}" >> "${S}.sync"'
+_atrapa mv <<< 'case "$*" in *grub.cfg) echo "mv ${*##*/}" >> "${S}.sync" ;; esac; exec /usr/bin/env -i PATH=/usr/bin:/bin mv "$@"'
 _atrapa uname <<< 'if [[ "$*" == -r ]]; then echo "${DZIALA:-7.3.11}"; else exec /usr/bin/uname "$@"; fi'
 # Od początku: prawdziwy swapon nie może dostać /swap/swapfile z tej maszyny
 _atrapa swapon <<< '[[ -n "${WLACZA:-}" && "$*" == /swap/swapfile ]] && cat "${S}/proc/pelne" > "${S}/proc/swaps"'
@@ -112,6 +114,7 @@ assert_eq "initrd dostaje moduł resume dracuta i nasz hak, a ustawienia innych 
     " crypt  resume | /etc/crypttab  /etc/dracut/hooks/pre-mount/11-drop-image.sh dd " \
     "$( add_dracutmodules=" crypt " install_items=" /etc/crypttab "; for f in "${S}"/etc/dracut.conf.d/*.conf; do . "${f}"; done; echo "${add_dracutmodules}|${install_items}" )"
 assert_eq "najpierw menu, potem initrd; każdy następny initrd sprawdza to samo. Na końcu znów menu" "menu geninitrd hak menu" "$(paste -sd' ' "${S}.log")"
+assert_eq "każde menu jest na dysku, zanim zajmie miejsce starego" "sync -f grub.cfg.next mv -f grub.cfg.next grub.cfg sync -f grub.cfg" "$(tail -3 "${S}.sync" | paste -sd' ' -)"
 assert_eq "…bo geninitrd pisze je w miejscu, a zostać ma to podmienione w całości" "0" "$(grep -c 'w miejscu' "${S}/boot/grub/grub.cfg")"
 _system; FS=ext4 H on
 assert_contains "plik na ext4: początek pierwszego kawałka" "resume_offset=34816" "${WY}"

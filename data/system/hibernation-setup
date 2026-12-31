@@ -330,9 +330,11 @@ off() {
     say "Hibernation is off"
 }
 
-# build_menu - in one piece: a menu cut short does not start anything
+# build_menu - in one piece, and on the disk before it takes the place of the old one: a
+# menu cut short, or still empty after a power cut, does not start anything
 build_menu() {
-    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && sync -f "${GRUB_CFG}"
+    grub-mkconfig -o "${GRUB_CFG}.next" > /dev/null 2>&1 && [[ -s "${GRUB_CFG}.next" ]] && \
+        sync -f "${GRUB_CFG}.next" && mv -f "${GRUB_CFG}.next" "${GRUB_CFG}" && sync -f "${GRUB_CFG}"
 }
 
 main() {
