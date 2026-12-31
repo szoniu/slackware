@@ -34,7 +34,7 @@ Po cofnięciu, a przed restartem, drugie `rollback` bez nazwy odmawia: odwróci�
 
 ## Prąd odcięty w trakcie aktualizacji
 
-Zmierzone 31.12.2026 (`tests/e2e/przerwana.sh`), krótka lista pakietów, LUKS, btrfs i hibernacja: jedna aktualizacja 7.2.11 → 7.3.11, w dziesięciu chwilach kopia dysku i start z niej. `slackpkg` wymienia jądro na końcu, a `upgradepkg` kasuje stare, zanim skrypt nowego zmieni dowiązania i zbuduje initrd.
+Zmierzone 31.12.2026 na fc764e7 (`tests/e2e/przerwana.sh`), krótka lista pakietów, LUKS, btrfs i hibernacja: jedna aktualizacja 7.2.11 → 7.3.11, w dziesięciu chwilach kopia dysku i start z niej. `slackpkg` wymienia jądro na końcu, a `upgradepkg` kasuje stare, zanim skrypt nowego zmieni dowiązania i zbuduje initrd.
 
 | Chwila | Co jest na dysku | Co wstaje |
 |---|---|---|
