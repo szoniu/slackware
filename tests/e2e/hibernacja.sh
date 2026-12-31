@@ -21,6 +21,8 @@
 #   hibernacja.sh zmiany <dysk>          co wolno zmienić między ostatnim startem a hibernacją: initrd, GRUB, jądro
 #   hibernacja.sh jadro <dysk>           aktualizacja z nowym jądrem: do restartu bez hibernacji, potem działa.
 #                                        Obie: dysk z "aktualizacja.sh stary" i HIBERNATION=yes
+#   hibernacja.sh cudza_sesja <dysk>     na drugim dysku (VM_DRUGI, z dwa-dyski.sh) leży zapisana sesja innego
+#                                        systemu: nasz start jej nie wczytuje i nie kasuje. Hibernacja włączona albo nie
 #   hibernacja.sh dysk <dysk>            sam odczyt: btrfs check albo e2fsck z live ISO
 #   hibernacja.sh caly <dysk>            to samo po zwykłym wyłączeniu działającej maszyny; pada, gdy coś jest nie tak
 set -euo pipefail
@@ -70,7 +72,7 @@ wylacz() {
 dysk() {
     vm stop >/dev/null 2>&1; vm live "$1" >/dev/null 2>&1; vm wpusc >/dev/null
     sed -n 's/^HASLO_LUKS="\(.*\)" .*/\1/p' "${HERE}/instalacja.sh" | tr -d '\n' | vm ssh 'umask 077; cat > /root/.haslo'
-    local wy; wy=$(vm ssh 'p=/dev/sda2; for k in /dev/sda?; do t=$(blkid -s TYPE -o value $k); case $t in crypto_LUKS|btrfs|ext4|xfs) p=$k ;; esac; done
+    local wy; wy=$(vm ssh 'd=$(lsblk -dnrpo NAME,SERIAL | awk "\$2 == \"SLACKWARE-TEST\" { print \$1 }"); p=${d}2; for k in ${d}?; do t=$(blkid -s TYPE -o value $k); case $t in crypto_LUKS|btrfs|ext4|xfs) p=$k ;; esac; done
         if [ "$(blkid -s TYPE -o value $p)" = crypto_LUKS ]; then cryptsetup open --key-file /root/.haslo $p proba || exit 9; p=/dev/mapper/proba; fi
         case $(blkid -s TYPE -o value $p) in
             btrfs) btrfs check --readonly $p > /root/check.log 2>&1; k=$?; mkdir -p /m; mount -o ro $p /m 2>>/root/check.log && btrfs scrub start -Br /m >> /root/check.log 2>&1; s=$?; umount /m; echo "btrfs check: $k, scrub: $s" ;;
@@ -298,8 +300,18 @@ jadro() {
     caly "$1"; echo "JĄDRO OK: $(vm ssh 'uname -r' 2>/dev/null || true)"
 }
 
+# Znak zapisuje działający system, nie live ISO: initrd z dracutem na live ISO sam takie sesje kasuje
+cudza_sesja() {
+    export VM_DRUGI="${VM_DRUGI:-obcy}"; zimny "$1"
+    local p='p=$(lsblk -dnrpo NAME,SERIAL | awk "\$2 == \"OBCY-DYSK\" { print \$1 }")6; [ -b $p ] || { echo "nie ma partycji $p"; exit 1; }; ' przed
+    przed=$(vm ssh "${p}"'printf "SWAPSPACE2S1SUSPEND\\0" | dd of=$p bs=1 seek=4076 conv=notrunc,fsync status=none; blkid -p -s TYPE -o value $p; sha256sum < $p' | paste -sd' ' -)
+    [[ "${przed}" == swsuspend* ]] || die "znak zapisanej sesji się nie zapisał: ${przed}"
+    vm ssh sync; wylacz; zimny "$1"
+    ok "cudza zapisana sesja nietknięta po naszym starcie" "${przed}" "$(vm ssh "${p}"'blkid -p -s TYPE -o value $p; sha256sum < $p' | paste -sd' ' -)"
+}
+
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|wraca|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|dysk|caly) "${cmd}" "$@" ;;
-    *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+    wzor|od_nowa|praca|zywa|zahibernuj|wraca|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|cudza_sesja|dysk|caly) "${cmd}" "$@" ;;
+    *) sed -n '2,27p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

@@ -113,14 +113,15 @@ kto_trzyma() {
 punkt() { cel ro,subvol=@; if [[ -e "/mnt/var/lib/slackware-installer/checkpoints/$1" ]]; then echo zapisany; else echo brak; fi; bez_celu; }
 
 # Komputer z innymi systemami, wyłączony nagle: EFI z Windows, trzy Linuksy z otwartym
-# dziennikiem i zamknięty kontener z innym hasłem
+# dziennikiem, zamknięty kontener z innym hasłem i wymiana
 obcy_dysk() {
     local d p n; d=$(dysk_o_numerze OBCY-DYSK); [[ -b "${d}" ]] || exit 1
     command -v mkfs.xfs >/dev/null || xbps-install -Sy xfsprogs >/dev/null 2>&1
-    printf 'label: gpt\nsize=200M, type=uefi\nsize=1G\nsize=1G\nsize=1G\nsize=200M\n' | sfdisk -q "${d}" || exit 1
+    printf 'label: gpt\nsize=200M, type=uefi\nsize=1G\nsize=1G\nsize=1G\nsize=200M\nsize=300M, type=swap\n' | sfdisk -q "${d}" || exit 1
     udevadm settle
     mkfs.vfat "${d}1" >/dev/null; mkfs.ext4 -q "${d}2"; mkfs.xfs -q "${d}3"; mkfs.btrfs -q "${d}4"
     printf 'inne haslo' | cryptsetup luksFormat --batch-mode --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file - "${d}5"
+    mkswap "${d}6" > /dev/null
     for n in 1 2 3 4; do
         p="/obcy/${n}"; mkdir -p "${p}"; mount "${d}${n}" "${p}" || exit 1
         if [[ ${n} -eq 4 ]]; then btrfs -q subvolume create "${p}/@"; p+="/@"; fi
@@ -140,7 +141,7 @@ obcy_dysk() {
 }
 stan_obcego() {
     local d; d=$(dysk_o_numerze OBCY-DYSK)
-    echo "  obcy: $(for p in 2 3 4; do blkid -s TYPE -o value "${d}${p}"; done | paste -sd' ' -); ext4: $(dumpe2fs -h "${d}2" 2>/dev/null | grep -oE 'needs_recovery|orphan_present|First orphan inode.*' | tr -s ' ' | paste -sd', ' -)"
+    echo "  obcy: $(for p in 2 3 4 6; do blkid -s TYPE -o value "${d}${p}"; done | paste -sd' ' -); ext4: $(dumpe2fs -h "${d}2" 2>/dev/null | grep -oE 'needs_recovery|orphan_present|First orphan inode.*' | tr -s ' ' | paste -sd', ' -)"
 }
 # Czy bez --setro na urządzeniu wystarczyłoby samo noload? Na kopii partycji w pamięci.
 sam_noload() {

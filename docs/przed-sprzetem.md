@@ -128,7 +128,20 @@ Hibernacja przesunęła fazę wymiany przed initrd i GRUB-a, a każdy system, ta
 | Pulpit na tej instalacji, z wyłączeniem z menu | 98cf658 | zielony; ekran logowania ma „Hibernację” wyszarzoną, menu Plasmy jej nie pokazuje |
 | Krótka lista w innych układach: LUKS z samym zram (d3f0b1d), ext4 z partycją wymiany (d3f0b1d), btrfs bez LUKS i ext4 z LUKS (da7299d), xfs (d3f0b1d) | w nawiasach | zielone; na xfs dwa błędy zgłosiła sama próba, bo szukała pliku wymiany w miejscu z btrfs. Poprawiona, na xfs nie powtórzona |
 
-Na tej kolejności faz nie powtórzone: live ISO Fedory, dwa dyski, prawdziwy serwer pakietów, przerwana aktualizacja, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
+### Dwa dyski po #13 (31.12.2026)
+
+Próba `dwa-dyski.sh` na nowej kolejności faz pokazała usterkę, której wcześniej nikt nie szukał: bez hibernacji initrd wznawiał z każdej partycji z zapisaną sesją, więc start Slackware kasował sesję zahibernowanego systemu z drugiego dysku ([`hibernacja.md`](hibernacja.md), „Cudza zapisana sesja”). Poprawka zmienia initrd każdego systemu bez hibernacji.
+
+| Próba | Commit | Wynik |
+|---|---|---|
+| Dwa dyski z hibernacją, przed poprawką: instalacja przerwana, zamienione nazwy, hibernacja w obu kolejnościach | e0e1da9 | zielony. /, partycja EFI, wymiana i miejsce wznowienia na naszym dysku, start naszym wpisem, obcy dysk co do bajtu bez zmian |
+| Start obok zahibernowanego systemu na drugim dysku, hibernacja wyłączona | e0e1da9 | **usterka:** znak zapisanej sesji skasowany |
+| Dwa dyski bez hibernacji, na końcu start obok zahibernowanego systemu | 610c1ba | zielony |
+| Dwa dyski z hibernacją, potem `hibernation-setup on` i `off` w działającym systemie | 610c1ba | zielony: sesja wraca w obu kolejnościach i po ponownym `on`, po `off` initrd nie szuka sesji, a cudza zostaje |
+| Krótka lista bez hibernacji, prąd odcięty zaraz po punkcie każdej z 16 faz i po każdej fazie | 610c1ba | dwa łańcuchy zielone, pliki i właściciele jak we wzorcu |
+| Pełny zestaw bez hibernacji, LUKS i migawki, zimny start, pulpit z wyłączeniem z menu | 610c1ba | zielony; 685 391 plików zgodnych z pakietami, 0 pustych; w initrd nie ma modułu `resume`, a hibernacja jest wyszarzona przy logowaniu i nie ma jej w menu Plasmy |
+
+Na tej kolejności faz nie powtórzone: live ISO Fedory, prawdziwy serwer pakietów, uszkodzony GRUB, brak sieci, pełny dysk, mango i niri.
 
 W chwili odcięcia prądu log prób miewa linię `stack smashing detected`, tak samo przed tą zmianą. Nie ustaliłem, który program ją wypisuje; pliki po każdym łańcuchu są takie jak po instalacji bez awarii.
 
