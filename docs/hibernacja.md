@@ -12,6 +12,8 @@ Komputer zapisuje pamięć w wymianie na dysku i wyłącza się całkiem. Nastę
 
 **Czego nie robić z zahibernowanym komputerem:** nie montuj jego dysku z innego systemu ani z live ISO. Zapisana pamięć wie, jak dysk wyglądał w chwili hibernacji, i po wznowieniu zapisałaby na nim stary stan. Dotyczy to także montowania „tylko do odczytu”, bo btrfs i ext4 odtwarzają przy nim dziennik, czyli zapisują. Najpierw włącz komputer zwyczajnie i wyłącz go.
 
+**Inny system na tym samym komputerze**, na drugim dysku albo partycji: przed uruchomieniem live ISO wyłącz go zwyczajnie, nie przez hibernację. Live ISO zbudowane dracutem (Void 02.2025, sprawdzone) samo sięga po każdą zapisaną sesję w jawnej wymianie i ją kasuje, jeszcze zanim ruszy instalator. Zainstalowane Slackware cudzych sesji nie rusza.
+
 **Start z migawki** (GRUB, „Snapshots of the system”) porzuca zapisaną sesję: niezapisana praca z niej przepada, dysk zostaje cały.
 
 **Nieudane wznowienie** kończy się zwykłym startem. Zapisana sesja przepada, bo jądro kasuje jej znak, zanim zacznie ją wczytywać. Drugiej próby z tego samego obrazu nie ma i być nie może.
@@ -72,6 +74,12 @@ Punkt 3 jest po to, żeby obraz nie przeżył startu, który go nie wznowił. Ta
 `hibernation-setup check` czyta tę kolejność z gotowego initrd, nie z założeń: `parse-resume.sh` ma przenosić wznowienie do `pre-mount` przed nasz hak, biblioteka dracuta ma czytać nasz katalog po swoim, `init` ma wykonać `pre-mount` przed `mount`, a `dd`, którym hak pisze, ma być w środku. Uruchamia się po każdym `geninitrd` (`/etc/geninitrd.d/post-install/20-hibernation.sh`), więc także po aktualizacji jądra i dracuta.
 
 Nasz hak leży w `/etc/dracut/hooks`, miejscu przewidzianym na lokalne zmiany (`dracut.modules(7)`), a nie we własnym module dracuta: katalog modułów Slackware przeniósł między dracutem 112 a 113 z `/usr/lib64` do `/usr/lib`, więc moduł znikłby przy zwykłej aktualizacji. Hak jest w initrd każdego systemu, także bez hibernacji (`/etc/dracut.conf.d/zz-drop-image.conf`): migawka startuje ze swoim initrd, więc zrobiona przed włączeniem hibernacji też musi umieć porzucić obraz.
+
+## Cudza zapisana sesja
+
+Moduł `resume` dracuta (112 i 113) dostaje się do każdego initrd, gdy tylko jądro umie hibernować. Z `resume=` patrzy na jedno wskazane miejsce. **Bez `resume=` zakłada regułę udev, która wznawia z każdej partycji ze znakiem `S1SUSPEND`**, także na innym dysku. Należy ona wtedy do innego systemu: jego jądro nie jest nasze, więc wznowienie się nie uda, ale znak jest już zdjęty i niezapisana praca w tamtym systemie przepada.
+
+Dlatego system bez hibernacji ma w `/etc/dracut.conf.d/zz-hibernation.conf` linię `omit_dracutmodules+=" resume "`, a z hibernacją `add_dracutmodules+=" resume "`. Plik jest zawsze, pisze go `hibernation-setup`. W systemie zainstalowanym wcześniej wystarczy wgrać nowe polecenie i uruchomić `hibernation-setup off`; z włączoną hibernacją nie trzeba nic.
 
 ## Kiedy zostaje wyłączona
 

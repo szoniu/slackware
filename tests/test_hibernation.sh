@@ -234,10 +234,21 @@ for o in 0x3 abc -1 08 003 "3x"; do
     assert_eq "resume_offset=${o}: ani zapisu, ani przerwanego startu" "dalej" "$(cmp -s "${T}/przed" "${T}/dysk" && tail -1 <<< "${out}")"
 done
 
+echo "=== Cudza zapisana sesja na innym dysku ==="
+# Bez resume= moduł dracuta wznawia z każdej partycji ze znakiem S1SUSPEND, a jądro ten znak wtedy
+# kasuje (31.12.2026, próba hibernacja.sh cudza_sesja). Moduł ma być w initrd tylko razem z resume=
+_moduly() { ( add_dracutmodules="" omit_dracutmodules=""; for f in "${S}"/etc/dracut.conf.d/*.conf; do . "${f}"; done; echo "dodane:${add_dracutmodules}pominięte:${omit_dracutmodules}" ); }
+_system; H off --no-build; assert_eq "bez hibernacji: initrd bez modułu resume" "0 dodane:pominięte: resume " "${KOD} $(_moduly)"
+H on; assert_eq "włączona: moduł jest i nic go nie wycina" "0 dodane: resume pominięte:" "${KOD} $(_moduly)"
+: > "${S}.log"; H off; assert_eq "wyłączona z powrotem: znów bez modułu, w nowym initrd" "0 dodane:pominięte: resume  geninitrd menu" "${KOD} $(_moduly) $(paste -sd' ' "${S}.log")"
+: > "${S}.log"; H off; assert_eq "…a drugi raz nie ma czego budować" "0 " "${KOD} $(cat "${S}.log")"
+rm "${S}/etc/dracut.conf.d/zz-hibernation.conf"; H off
+assert_eq "system sprzed tej zmiany: samo off wystarcza" "0 dodane:pominięte: resume  geninitrd menu" "${KOD} $(_moduly) $(paste -sd' ' "${S}.log")"
+
 echo "=== Wyłączenie ==="
 _system; H on; H off
 assert_true "hak w initrd zostaje, bo migawki dalej z niego startują" test -s "${S}/etc/dracut.conf.d/zz-drop-image.conf"
-assert_eq "znikają ustawienia, wraca blokada" "0  ${BLOKADA}" "${KOD} $(_zmiany) $(_odmowa)"
+assert_eq "znikają ustawienia, wraca blokada" "0 etc/dracut.conf.d/zz-hibernation.conf ${BLOKADA}" "${KOD} $(_zmiany) $(_odmowa)"
 assert_not_contains "…i menu bez resume" " resume=UUID=${UUID_BTRFS}" "$(cat "${S}/boot/grub/grub.cfg")"
 for a in "" "on teraz" "--no-build" "check --no-build" "rm"; do _system; H ${a}; assert_eq "'${a}': pomoc i nic więcej" "2 " "${KOD} $(_odmowa)$(_zmiany)"; done
 
@@ -266,7 +277,7 @@ assert_eq "wznowienie po starszej wersji instalatora, bez narzędzia: faza końc
 _system; rm "${S}/usr/local/sbin/hibernation-setup"; ( HIBERNATION=yes hibernation_finish ) >/dev/null 2>&1
 assert_eq "…tak samo, gdy hibernacja była wybrana: blokada i uwaga" "${BLOKADA} The desktop does not offer hibernation. Hibernation is not set up (hibernation-setup on)" "$(_odmowa) $(cut -f2 "${SKIPPED_LOG}")"
 HIBERNATION=no; _system; rm -r "${S}/etc/dracut"; hibernation_configure >/dev/null 2>&1; hibernation_finish >/dev/null 2>&1
-assert_eq "bez zgody: blokada, bo Plasma proponuje ją sama" "${BLOKADA} " "$(_odmowa) $(_zmiany)"
+assert_eq "bez zgody: blokada, bo Plasma proponuje ją sama" "${BLOKADA} etc/dracut.conf.d/zz-hibernation.conf dodane:pominięte: resume " "$(_odmowa) $(_zmiany) $(_moduly)"
 assert_eq "…i bez uwagi w podsumowaniu: nikt jej nie chciał" "" "$(cat "${SKIPPED_LOG}")"
 assert_true "…ale narzędzie jest, na później" test -x "${S}/usr/local/sbin/hibernation-setup"
 assert_eq "…a initrd każdego systemu ma hak: migawki sprzed włączenia hibernacji startują ze swoim" "/etc/dracut/hooks/pre-mount/11-drop-image.sh dd" \

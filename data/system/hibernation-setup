@@ -13,6 +13,7 @@ set -uo pipefail
 
 R="${HIBERNATION_ROOT:-}"        # only for tests
 GRUB_CONF="${R}/etc/default/grub.d/zz-hibernation.cfg"
+# On or off, never without: see no_resume
 DRACUT_CONF="${R}/etc/dracut.conf.d/zz-hibernation.conf"
 # In the initrd of every system of the installer, hibernation or not: a snapshot starts
 # with its own initrd, and it may be older than the day hibernation was set up
@@ -282,10 +283,21 @@ on() {
     check
 }
 
+# no_resume - without a resume= the module of dracut (112 and 113) resumes from any
+# partition that holds a saved session. That is another system, on another disk: a kernel
+# that is not its own takes the mark off, and the unsaved work there is gone.
+NO_RESUME='omit_dracutmodules+=" resume "'
+no_resume() {
+    mkdir -p "${DRACUT_CONF%/*}" && \
+        printf '%s\n' "# Written by hibernation-setup: leave the saved sessions of other systems alone" "${NO_RESUME}" > "${DRACUT_CONF}" || \
+        die "${DRACUT_CONF} cannot be written"
+}
+
 off() {
     refuse "it is not set up"
-    if [[ ! -e "${GRUB_CONF}" && ! -e "${DRACUT_CONF}" && ! -e "${HOOK}" ]]; then return 0; fi
-    rm -f "${GRUB_CONF}" "${DRACUT_CONF}" "${HOOK}"
+    if [[ ! -e "${GRUB_CONF}" && ! -e "${HOOK}" ]] && grep -qxF "${NO_RESUME}" "${DRACUT_CONF}" 2>/dev/null; then return 0; fi
+    rm -f "${GRUB_CONF}" "${HOOK}"
+    no_resume
     if [[ "${1:-}" != --no-build ]]; then build; fi
     say "Hibernation is off"
 }
