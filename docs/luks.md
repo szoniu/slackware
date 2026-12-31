@@ -31,27 +31,32 @@ Dlatego instalator podaje stałe parametry: **256 MB, 4 iteracje, 4 wątki**. To
 
 `tests/e2e/pendrive.sh` buduje obraz pendrive'a: GRUB z podpisanego pakietu Slackware, te same moduły co po instalacji i pusty kontener z parametrami instalatora (moduły i parametry skrypt czyta z plików instalatora). Nie potrzebuje roota i zapisuje tylko do nowego pliku. Próba niczego nie zmienia na dysku komputera.
 
-1. **Obraz**, na dowolnym Linuksie z `mtools` i `cryptsetup`:
+1. **Obraz**, na Linuksie x86_64 z `glibc`. Potrzebne `cryptsetup`, `sfdisk`, `mkfs.vfat`, `mtools`, `gpg`, `tar`, `xz` i `curl`:
 
    ```bash
    tests/e2e/pendrive.sh obraz pendrive.img
    ```
 
-2. **Nagranie.** Pendrive jest kasowany w całości, więc najpierw sprawdź jego nazwę (`lsblk -o NAME,SIZE,MODEL,TRAN`, kolumna `TRAN` to `usb`):
+2. **Nagranie.** To, co jest na pendrivie, przepada. Zła litera kasuje inny dysk, więc sprawdź rozmiar i model, a nie samą nazwę (zewnętrzny dysk też ma `TRAN` równe `usb`), i odmontuj partycje, które pulpit zamontował sam (`umount /dev/sdX1`):
 
    ```bash
+   lsblk -o NAME,SIZE,MODEL,TRAN,MOUNTPOINTS
    sudo dd if=pendrive.img of=/dev/sdX bs=4M conv=fsync
    ```
 
-3. **Start** z pendrive'a przez menu startowe firmware'u, z wyłączonym Secure Bootem (ten GRUB nie jest podpisany, tak samo jak ten z instalacji). Wpisz hasło z ekranu (`slackware`), policz sekundy do odpowiedzi i zrób zdjęcie.
+3. **Start** z pendrive'a przez menu startowe firmware'u, z wyłączonym Secure Bootem (ten GRUB nie jest podpisany, tak samo jak ten z instalacji). Wpisz hasło z ekranu (`slackware`, klawiatura US), policz sekundy do odpowiedzi i zrób zdjęcie.
+
+Liczy się pierwsze otwarcie, przed menu, bo zainstalowany system innego nie ma. Drugie podaje hasło samo i mówi, czy winna mogła być literówka.
 
 | Na ekranie | Co to znaczy |
 |---|---|
 | `PASS` | firmware daje GRUB-owi 256 MB, domyślny wariant zadziała |
-| `Invalid passphrase`, potem `PASS` | literówka; pamięci wystarcza |
-| `FAIL` | pamięci brakuje. Sprawdź w menu „Rescue variant”; gdy jest `RESCUE PASS`, instaluj z `LUKS_VARIANT='luks2-pbkdf2'` w pliku konfiguracji |
+| `NOT PROVEN` | pierwsze otwarcie się nie udało, drugie tak: literówka albo pamięć na granicy. Uruchom jeszcze raz; gdy przy pewnym haśle wychodzi to samo, traktuj jak `FAIL` |
+| `FAIL` | najpewniej brakuje pamięci. W menu wybierz „Rescue variant” |
+| `RESCUE PASS` po `FAIL` | instaluj z `LUKS_VARIANT='luks2-pbkdf2'` w pliku konfiguracji |
+| `RESCUE FAIL` | źle nagrany pendrive albo kłopot z jego odczytem; o pamięci to nic nie mówi |
 
-W maszynie (`pendrive.sh proba`, 31.12.2026, GRUB 2.16-5): z 5 GB i z 512 MB `PASS`, z 256 MB `FAIL`, a PBKDF2 otwiera się także wtedy. Pendrive był tam dyskiem SATA; startu z USB maszyna nie sprawdza.
+W maszynie (`pendrive.sh proba`, 31.12.2026, GRUB 2.16-5): z 5 GB i z 512 MB `PASS`, po literówce `NOT PROVEN`, z 256 MB `FAIL`, a PBKDF2 otwiera się także wtedy. Pendrive był tam dyskiem SATA o rozmiarze 4 GB; startu z USB maszyna nie sprawdza.
 
 ## Gdy GRUB nie otwiera dysku mimo dobrego hasła
 
