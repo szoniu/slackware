@@ -168,7 +168,7 @@ Nie sprawdzone: odcięcie prądu dokładnie wtedy, gdy hak pisze menu w trakcie 
 
 ### Powtórka na końcowym kodzie (31.12.2026)
 
-Próby, których nikt nie powtórzył po zmianie kolejności faz (#13) i menu GRUB-a (#14). Wszystkie na b15db9f, bez zmian w instalatorze. LUKS2 z Argon2id i migawki w każdej próbie, która dochodzi do instalacji, poza trzema odmowami przy złej liście i złym pakiecie. Próby aktualizacji zaczynają od stanu `-current` z 19.10.2026.
+Próby, których nikt nie powtórzył po zmianie kolejności faz (#13) i menu GRUB-a (#14). Wszystkie na b15db9f, bez zmian w instalatorze. Instalacje mają LUKS2 z Argon2id i migawki. Próby aktualizacji zaczynają od stanu `-current` z 19.10.2026.
 
 | Próba | Wynik |
 |---|---|
