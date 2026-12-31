@@ -36,6 +36,7 @@ Po cofnięciu, a przed restartem, drugie `rollback` bez nazwy odmawia: odwróci�
 
 - **Migawka do zapisu, nie tylko do odczytu.** `rc.S` musi przemontować root do zapisu, inaczej zatrzymuje start.
 - **Wpis w menu przed ruszeniem pakietów.** Gdy migawka nie trafi do `grub.cfg`, aktualizacja się nie zaczyna.
+- **Menu po każdym nowym initrd pisze nasz hak**, `/etc/geninitrd.d/post-install/15-grub-menu.sh`, a nie `update-grub`. Ten opróżnia `grub.cfg` i dopiero pisze go od nowa, a w tym samym pliku są migawki, więc prąd odcięty pomiędzy zostawiłby komputer bez żadnego wpisu. Zmierzone 31.12.2026 na btrfs, przy zapisie w kółko: w miejscu 378 z 708 zatwierdzonych stanów dysku bez pełnego menu, obok i przez `mv` 0 z 606. Hak pisze menu obok, zapisuje na dysk i podmienia jednym krokiem, a gdy się nie uda, zostaje stare. `AUTO_UPDATE_GRUB=false` w `/etc/default/geninitrd` pilnuje `10-slackware-installer.sh`. Kto woli `update-grub`, usuwa hak i ustawia `true`. Uruchomione ręcznie `update-grub` dalej pisze w miejscu.
 - **`rootflags` na końcu wiersza jądra.** Initrd ma w sobie `subvol=/@`, ale dracut bierze ostatnią wartość, a ta z menu jest po niej. Sprawdzone startem.
 - **Cofnięcie jednym krokiem.** `mv --exchange` zamienia miejscami `@` i przygotowaną kopię migawki, więc w żadnej chwili nie ma dysku bez `@`. Menu i moduły GRUB-a są w kopii gotowe wcześniej.
 - **Program GRUB-a na partycji EFI zostaje przy cofnięciu.** Jego moduły przechodzą do cofniętego systemu, bo tamten może mieć starsze.
@@ -64,6 +65,17 @@ Zapis programu na partycji EFI i modułów w `/boot/grub` to dwa różne systemy
 `slackpkg` nie zadaje pytań o nowe wersje plików konfiguracyjnych; polecenie wypisuje je na końcu. Dwa z nich zawierają ustawienie, bez którego system przestaje działać jak trzeba (`GENERATOR=dracut`, `GRUB_ENABLE_CRYPTODISK=y`, [`luks.md`](luks.md)). Pilnuje ich `/etc/geninitrd.d/pre-install/10-slackware-installer.sh`: `geninitrd` woła go przed każdym initrd, także przy zwykłym `slackpkg upgrade-all`. Kto woli inny generator initrd, usuwa ten plik; polecenie to przyjmuje i zawartości cudzego initrd nie ocenia.
 
 Pełny zestaw ma jeszcze zmieniony `/etc/ntp.conf`. Po przyjęciu jego wersji `.new` system działa, ale zegar przestaje brać czas z sieci, bez żadnego komunikatu. Zostaw swój plik albo odkomentuj w nowym cztery linie `server N.pool.ntp.org` i zakomentuj obie linie z `127.127.1.0`.
+
+## System zainstalowany wcześniej
+
+Hak menu dodaje się z katalogu repo, jako root:
+
+```bash
+install -m 755 data/system/keep-settings.sh /etc/geninitrd.d/pre-install/10-slackware-installer.sh
+mkdir -p /etc/geninitrd.d/post-install
+install -m 755 data/system/grub-menu.sh /etc/geninitrd.d/post-install/15-grub-menu.sh
+geninitrd
+```
 
 ## Plik wymiany
 

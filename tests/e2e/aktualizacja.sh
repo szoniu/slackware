@@ -12,6 +12,8 @@
 #   aktualizacja.sh zwykla <dysk>     bez migawek, trzema poleceniami slackpkg z README; dysk po "instalacja.sh calosc"
 #                                     ze starszego drzewa (MIRROR_URL=https://10.0.2.2:8443/starsze-pelne)
 #   aktualizacja.sh zapas <dysk>      zepsuty program GRUB-a i brak jego modułów: startuje kopia zapasowa
+#   aktualizacja.sh menu <dysk>       nowe jądro zwykłym slackpkg: menu podmienione, a nie przepisane, z nowym jądrem
+#                                     i migawkami; nieudany zapis zostawia stare i komputer z niego wstaje
 #   aktualizacja.sh bez_wpisu <dysk>  firmware bez wpisów startowych i takie, które je gubi: nowy GRUB trafia
 #                                     do EFI/BOOT, skąd ta maszyna naprawdę startuje
 # oraz osobne kroki: przygotuj, aktualizuj, zimny, z_migawki, cofnij, kontrola (opis przy funkcjach)
@@ -55,7 +57,8 @@ od_nowa() {
     # Skrypty z tego drzewa, nie z dnia, w którym powstał wzór
     tar -C "${HERE}/../../data/system" -cf - . | vm ssh 'd=$(mktemp -d) && tar -C "$d" -xf - &&
         install -m 755 "$d/slackpkg-snapshot" /usr/local/sbin/ && install -m 755 "$d/43_slackpkg-snapshot" /etc/grub.d/ &&
-        install -m 755 "$d/grub-install-slackware.sh" /boot/grub/ && install -m 755 "$d/keep-settings.sh" /etc/geninitrd.d/pre-install/10-slackware-installer.sh && rm -r "$d" && sync'
+        install -m 755 "$d/grub-install-slackware.sh" /boot/grub/ && install -m 755 "$d/keep-settings.sh" /etc/geninitrd.d/pre-install/10-slackware-installer.sh &&
+        mkdir -p /etc/geninitrd.d/post-install && install -m 755 "$d/grub-menu.sh" /etc/geninitrd.d/post-install/15-grub-menu.sh && rm -r "$d" && sync'
 }
 
 # zimny <dysk> — start domyślnego wpisu
@@ -259,6 +262,39 @@ zapas() {
     ok "zapis o programie zgadza się z plikiem" "tak" "$(vm ssh '[ "$(cut -d" " -f1 /boot/grub/x86_64-efi/slackware-loader)" = "$(sha256sum < /boot/efi/EFI/Slackware/grubx64.efi | cut -d" " -f1)" ] && echo tak')"
 }
 
+# Drugie dowiązanie do pliku z menu: kto pisze w miejscu, zmienia także je. _trzymaj, potem _przepisane
+_trzymaj() { vm ssh 'cd /boot/grub && ln -f grub.cfg trzymany && md5sum < trzymany > /run/suma && sync'; }
+_przepisane() { vm ssh 'cd /boot/grub; if [ "$(md5sum < trzymany)" = "$(cat /run/suma)" ]; then echo -n nie; else echo -n tak; fi; [ grub.cfg -ef trzymany ] && echo ", ten sam plik" || echo ", nowy plik"'; }
+menu() {
+    od_nowa "$1"; przygotuj
+    local stare nowe; stare=$(cat "${VM_DIR}/jadro-przed.txt")
+    # Wpisy systemu i migawek: "etykieta jądro", jądro z nazwy pliku albo z dowiązania w tym samym katalogu
+    local wpisy='awk "/^submenu .Snapshots/ { m = 1 } \$1 == \"linux\" { print (m ? \"migawka\" : \"system\"), \$2 }" /boot/grub/grub.cfg | sed "s#/@/boot/vmlinuz-generic#$(readlink /boot/vmlinuz-generic)#; s#/.*/##; s/vmlinuz-//" | sort -u | paste -sd" " -'
+    vm ssh 'slackpkg-snapshot create | tail -1'
+    ok "menu przed wymianą" "migawka ${stare} system ${stare}" "$(vm ssh "${wpisy}")"
+    _trzymaj
+    vm ssh 'slackpkg update > /dev/null 2>&1; slackpkg -batch=on -default_answer=y upgrade kernel-generic 2>&1 | grep -iE "upgraded|GRUB menu"'
+    nowe=$(vm ssh 'readlink /boot/vmlinuz-generic | sed s/vmlinuz-//'); [[ "${nowe}" != "${stare}" ]] || die "jądro się nie zmieniło"
+    ok "nowe jądro w systemie, stare w migawce" "migawka ${stare} system ${nowe}" "$(vm ssh "${wpisy}")"
+    ok "menu przepisane w miejscu" "nie, nowy plik" "$(_przepisane)"
+    ok "bez resztek" "/boot/grub/grub.cfg" "$(vm ssh 'ls /boot/grub/grub.cfg* | paste -sd" " -')"
+    ok "update-grub nie rusza samo" "false" "$(vm ssh 'sed -n s/^AUTO_UPDATE_GRUB=//p /etc/default/geninitrd')"
+    vm ssh sync; zimny "$1"; ok "wstaje nowe jądro" "${nowe}" "$(vm ssh 'uname -r')"
+
+    echo "== Zapis się nie udaje"
+    vm ssh 'printf "#!/bin/sh\nexit 1\n" > /etc/grub.d/99_zepsuj; chmod 755 /etc/grub.d/99_zepsuj; md5sum < /boot/grub/grub.cfg > /run/menu'; _trzymaj
+    ok "geninitrd o tym mówi" "the old one stays" "$(vm ssh 'geninitrd 2>&1' | grep -oE 'the old one stays')"
+    ok "stare menu co do bajtu, bez resztek" "tak /boot/grub/grub.cfg" "$(vm ssh '[ "$(md5sum < /boot/grub/grub.cfg)" = "$(cat /run/menu)" ] && echo tak; ls /boot/grub/grub.cfg*' | paste -sd' ' -)"
+    ok "a initrd jest nowy" "tak" "$(vm ssh '[ /boot/initrd-generic.img -nt /run/menu ] && echo tak')"
+    vm ssh 'rm /etc/grub.d/99_zepsuj; sync'; zimny "$1"; ok "komputer z niego wstaje" "${nowe}" "$(vm ssh 'uname -r')"
+
+    echo "== Próba kontrolna: bez haka, jak w samym Slackware"
+    vm ssh 'chmod 644 /etc/geninitrd.d/post-install/15-grub-menu.sh; sed -i "s/^AUTO_UPDATE_GRUB=.*/AUTO_UPDATE_GRUB=true/" /etc/default/geninitrd; echo "# inne" >> /boot/grub/grub.cfg'; _trzymaj
+    vm ssh 'geninitrd > /dev/null 2>&1' || true
+    ok "update-grub przepisuje w miejscu, więc ta próba potrafi to wykryć" "tak, ten sam plik" "$(_przepisane)"
+    echo "MENU OK"
+}
+
 bez_wpisu() {
     od_nowa "$1"
     local skad='efibootmgr -v | grep "^Boot$(efibootmgr | sed -n "s/^BootCurrent: //p")" | grep -ci "EFI.Slackware.grubx64"'
@@ -280,6 +316,6 @@ bez_wpisu() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas|bez_wpisu) "${cmd}" "$@" ;;
+    stary|od_nowa|zimny|z_migawki|przygotuj|aktualizuj|cofnij|kontrola|plasma|calosc|awaria|przerwanie|rozlaczenie|initrd|zwykla|zapas|menu|bez_wpisu) "${cmd}" "$@" ;;
     *) sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

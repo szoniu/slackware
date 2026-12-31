@@ -291,7 +291,7 @@ on() {
     # resume=, see no_resume, and "no menu" is the one failure that is noticed at once
     build_menu || { rm -f "${GRUB_CONF}" "${HOOK}"; no_resume; die "the GRUB menu could not be written - hibernation is off"; }
     geninitrd > /dev/null 2>&1
-    # Again: geninitrd ends with update-grub, which writes the menu in place
+    # Again: without 15-grub-menu.sh geninitrd runs update-grub, which writes it in place
     build_menu || die "the GRUB menu could not be written after the initrd - run update-grub before the restart"
     check
 }

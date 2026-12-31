@@ -15,15 +15,21 @@ _set_initrd_generator() {
     if ! grep -q '^GENERATOR=dracut$' "${conf}"; then echo 'GENERATOR=dracut' >> "${conf}"; fi
 }
 
+# _initrd_hooks — What geninitrd runs before and after every initrd, also on the finished
+# system: the same settings again, should the file ever be replaced, and the GRUB menu,
+# which update-grub would write in place (#14)
+_initrd_hooks() {
+    install_system_file keep-settings.sh /etc/geninitrd.d/pre-install/10-slackware-installer.sh
+    install_system_file grub-menu.sh /etc/geninitrd.d/post-install/15-grub-menu.sh
+}
+
 # initrd_build — Phase
 initrd_build() {
     local root="${SYS_ROOT:-}" conf kernel version
     conf="${root}/etc/default/geninitrd"
     [[ -f "${conf}" ]] || die "${conf} is missing - the mkinitrd package is not installed"
 
-    # Sets the same again before every initrd, should the file ever be replaced
-    install_system_file keep-settings.sh /etc/geninitrd.d/pre-install/10-slackware-installer.sh
-
+    _initrd_hooks
     _set_initrd_generator
 
     kernel=$(readlink -f "${root}/boot/vmlinuz-generic") || kernel=""
@@ -55,8 +61,8 @@ initrd_build() {
 
 # _initrd_generate <version> — Run geninitrd and look at what came out
 #
-# geninitrd ends with update-grub and returns ITS status: a dracut that failed
-# looks like success. An initrd that cannot mount the root is a system that does
+# The status of geninitrd is the one of its last step, not of dracut: a dracut that
+# failed looks like success. An initrd that cannot mount the root is a system that does
 # not start, so the file is opened and checked.
 _initrd_generate() {
     local image="${SYS_ROOT:-}/boot/initrd-$1.img" list

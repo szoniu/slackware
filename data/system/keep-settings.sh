@@ -19,6 +19,10 @@ keep() {
 }
 
 keep "$R/etc/default/geninitrd" GENERATOR dracut || exit 1
+# The menu is written by our own hook, in one step. geninitrd reads the file again after this
+if [ -x "$R/etc/geninitrd.d/post-install/15-grub-menu.sh" ]; then
+    keep "$R/etc/default/geninitrd" AUTO_UPDATE_GRUB false || exit 1
+fi
 # grub-install reads this file and never the drop-ins next to it
 if grep -qs '^GRUB_ENABLE_CRYPTODISK=y' "$R/etc/default/grub.d/slackware-installer.cfg"; then
     keep "$R/etc/default/grub" GRUB_ENABLE_CRYPTODISK y || exit 1
