@@ -300,6 +300,6 @@ jadro() {
 
 cmd="${1:-}"; [[ $# -eq 0 ]] || shift
 case "${cmd}" in
-    wzor|od_nowa|wraca|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|dysk|caly) "${cmd}" "$@" ;;
+    wzor|od_nowa|praca|zywa|zahibernuj|wraca|kolejnosc|kontrolna|cofniecie|migawka|obcy|bez_haka|prad|mala|zle_miejsce|zmiany|jadro|dysk|caly) "${cmd}" "$@" ;;
     *) sed -n '2,25p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
