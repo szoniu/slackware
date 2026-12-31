@@ -291,6 +291,8 @@ on() {
     # resume=, see no_resume, and "no menu" is the one failure that is noticed at once
     build_menu || { rm -f "${GRUB_CONF}" "${HOOK}"; no_resume; die "the GRUB menu could not be written - hibernation is off"; }
     geninitrd > /dev/null 2>&1
+    # Again: geninitrd ends with update-grub, which writes the menu in place
+    build_menu || die "the GRUB menu could not be written after the initrd - run update-grub before the restart"
     check
 }
 
@@ -307,16 +309,22 @@ no_resume() {
 off() {
     local list
     refuse "it is not set up"
-    rm -f "${GRUB_CONF}" "${HOOK}"
+    # Its check would find fault with an initrd that is meant to be so
+    rm -f "${HOOK}"
     no_resume
     if [[ "${1:-}" != --no-build ]]; then
         say "Building the initrd and the GRUB menu ..."
-        # The other way round than in "on", for the same reason
+        # The other way round than in "on": until the new initrd is there, the resume= in the
+        # settings keeps the old one with its own session. geninitrd writes the menu as well,
+        # and it does so after a failure, too.
         geninitrd > /dev/null 2>&1
         # Its status proves nothing, and after a failure the old one is still there
         if ! list=$(lsinitrd "$(first_initrd)" 2>/dev/null) || grep -qE "${SEARCH}" <<< "${list}"; then
-            die "the initrd could not be built again, it still looks for saved sessions, also for those of other systems - run geninitrd to see why, then hibernation-setup off"
+            die "the initrd could not be built again and still looks for saved sessions - run geninitrd to see why, then repeat hibernation-setup off. The desktop does not offer hibernation"
         fi
+    fi
+    rm -f "${GRUB_CONF}"
+    if [[ "${1:-}" != --no-build ]]; then
         build_menu || die "the GRUB menu could not be written, it still has the resume= of before - hibernation is off"
     fi
     say "Hibernation is off"

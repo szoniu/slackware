@@ -34,7 +34,8 @@ printf 'Filesystem type is: ef53\nFile size of %s is 5368709120 (1310720 blocks 
 printf ' ext:     logical_offset:        physical_offset: length:   expected: flags:\n'
 printf '   0:        0..   32767:      34816..     67583:  32768:\n   1:    32768..   65535:     100352..    133119:  32768:      67584:\n'
 ATRAPA
-_atrapa geninitrd <<< 'echo geninitrd >> "${S}.log"; [[ -z "${ZLY_INITRD:-}" ]] || exit 0; _z_konfiguracji; if [[ -x "${S}/etc/geninitrd.d/post-install/20-hibernation.sh" ]]; then echo hak >> "${S}.log"; fi'
+# Jak setup.01.mkinitrd i geninitrd: po dracucie, także nieudanym, update-grub pisze menu w miejscu, potem haki
+_atrapa geninitrd <<< 'echo geninitrd >> "${S}.log"; if [[ -z "${ZLY_INITRD:-}" ]]; then _z_konfiguracji; fi; if [[ -s "${S}/boot/grub/grub.cfg" ]]; then _menu "${S}/boot/grub/grub.cfg"; echo "w miejscu" >> "${S}/boot/grub/grub.cfg"; fi; if [[ -x "${S}/etc/geninitrd.d/post-install/20-hibernation.sh" ]]; then echo hak >> "${S}.log"; fi'
 # Moduł resume jest w initrd, chyba że konfiguracja go wycina: tak robi dracut
 _atrapa _z_konfiguracji <<'ATRAPA'
 omit_dracutmodules=""; for f in "${S}"/etc/dracut.conf.d/*.conf; do [[ ! -f "$f" ]] || . "$f"; done
@@ -45,10 +46,10 @@ _atrapa uname <<< 'if [[ "$*" == -r ]]; then echo "${DZIALA:-7.3.11}"; else exec
 # Od początku: prawdziwy swapon nie może dostać /swap/swapfile z tej maszyny
 _atrapa swapon <<< '[[ -n "${WLACZA:-}" && "$*" == /swap/swapfile ]] && cat "${S}/proc/pelne" > "${S}/proc/swaps"'
 # Menu z prawdziwego ustawienia, tak jak grub-mkconfig: pliki .cfg czyta powłoka
-_atrapa grub-mkconfig <<'ATRAPA'
-echo menu >> "${S}.log"; [[ -z "${ZLE_MENU:-}" ]] || exit 1
+_atrapa grub-mkconfig <<< 'echo menu >> "${S}.log"; [[ -z "${ZLE_MENU:-}" ]] || exit 1; _menu "$2"'
+_atrapa _menu <<'ATRAPA'
 for f in "${S}"/etc/default/grub.d/*.cfg; do . "$f"; done
-printf "### BEGIN /etc/grub.d/10_linux ###\nmenuentry 'x' {\n\tlinux\t/@/boot/vmlinuz-generic root=UUID=1 ro rootflags=subvol=@ %s ${DOPISEK:-}\n\tinitrd\t/@/boot/intel-ucode.img /@/boot/initrd-generic.img\n}\nmenuentry 'y' {\n\tlinux\t/@/boot/vmlinuz-generic resume=UUID=inny\n}\n" "${GRUB_CMDLINE_LINUX}" > "$2"
+printf "### BEGIN /etc/grub.d/10_linux ###\nmenuentry 'x' {\n\tlinux\t/@/boot/vmlinuz-generic root=UUID=1 ro rootflags=subvol=@ %s ${DOPISEK:-}\n\tinitrd\t/@/boot/intel-ucode.img /@/boot/initrd-generic.img\n}\nmenuentry 'y' {\n\tlinux\t/@/boot/vmlinuz-generic resume=UUID=inny\n}\n" "${GRUB_CMDLINE_LINUX}" > "$1"
 ATRAPA
 # initrd to tutaj katalog z plikami, a nie archiwum
 _atrapa lsinitrd <<'ATRAPA'
@@ -110,7 +111,8 @@ assert_eq "…a bez nich nie ma spacji na początku" "resume=UUID=${UUID_BTRFS} 
 assert_eq "initrd dostaje moduł resume dracuta i nasz hak, a ustawienia innych plików zostają" \
     " crypt  resume | /etc/crypttab  /etc/dracut/hooks/pre-mount/11-drop-image.sh dd " \
     "$( add_dracutmodules=" crypt " install_items=" /etc/crypttab "; for f in "${S}"/etc/dracut.conf.d/*.conf; do . "${f}"; done; echo "${add_dracutmodules}|${install_items}" )"
-assert_eq "najpierw menu, potem initrd; każdy następny initrd sprawdza to samo" "menu geninitrd hak" "$(paste -sd' ' "${S}.log")"
+assert_eq "najpierw menu, potem initrd; każdy następny initrd sprawdza to samo. Na końcu znów menu" "menu geninitrd hak menu" "$(paste -sd' ' "${S}.log")"
+assert_eq "…bo geninitrd pisze je w miejscu, a zostać ma to podmienione w całości" "0" "$(grep -c 'w miejscu' "${S}/boot/grub/grub.cfg")"
 _system; FS=ext4 H on
 assert_contains "plik na ext4: początek pierwszego kawałka" "resume_offset=34816" "${WY}"
 _system partycja; H on
@@ -249,14 +251,19 @@ H on; assert_eq "włączona: moduł jest i nic go nie wycina" "0 dodane: resume 
 : > "${S}.log"; H off; assert_eq "wyłączona z powrotem: znów bez modułu, w nowym initrd" "0 dodane:pominięte: resume  geninitrd menu" "${KOD} $(_moduly) $(paste -sd' ' "${S}.log")"
 rm "${S}/etc/dracut.conf.d/zz-hibernation.conf"; : > "${S}.log"; H off
 assert_eq "system sprzed tej zmiany: samo off wystarcza" "0 dodane:pominięte: resume  geninitrd menu" "${KOD} $(_moduly) $(paste -sd' ' "${S}.log")"
-_szuka() { if [[ -e "${S}.initrd/var/lib/dracut/hooks/cmdline/10-parse-resume.sh" ]]; then echo szuka; else echo "nie szuka"; fi; }
+# szuka bez resume= w menu: każdej zapisanej sesji, także cudzej
+_szuka() { if [[ ! -e "${S}.initrd/var/lib/dracut/hooks/cmdline/10-parse-resume.sh" ]]; then echo "nie szuka"; elif grep "vmlinuz-generic root=.* resume=" "${S}/boot/grub/grub.cfg" >/dev/null; then echo "szuka swojej"; else echo "SZUKA CUDZYCH"; fi; }
 _system; H on; H off --no-build; H off; assert_eq "off po off --no-build: initrd zbudowany" "0 nie szuka" "${KOD} $(_szuka)"
 _system; H on; ZLY_INITRD=1 H off
-assert_eq "initrd się nie zbudował: off mówi o tym, a nie że gotowe" "1 szuka" "${KOD} $(_szuka)"
+assert_eq "initrd się nie zbudował: off mówi o tym, a menu z resume= trzyma stary initrd przy swojej sesji" "1 szuka swojej" "${KOD} $(_szuka)"
+assert_eq "…i blokada zostaje" "${BLOKADA}" "$(_odmowa)"
 assert_contains "…i co to znaczy" "still looks for saved sessions" "${WY}"
 H off; assert_eq "…a powtórzone naprawia" "0 nie szuka" "${KOD} $(_szuka)"
 _system; H off; ZLE_MENU=1 H on
 assert_eq "on, a menu się nie zapisało: initrd nie zaczyna szukać cudzych sesji, także następny" "1 nie szuka dodane:pominięte: resume " "${KOD} $(_szuka) $(_moduly)"
+_system; H on; ZLY_INITRD=1 H off; ZLE_MENU=1 H off
+assert_eq "initrd już dobry, a menu się nie zapisało: też kod 1" "1 nie szuka" "${KOD} $(_szuka)"
+_system; H on; H off; assert_not_contains "powód blokady po off: nieustawiona, a nie zepsuta" "saved session" "$(cat "${S}/etc/elogind/sleep.conf.d/10-no-hibernation.conf")"
 _system; H off; echo 'omit_dracutmodules=""' >> "${S}/etc/dracut.conf.d/zz-hibernation.conf"; H off
 assert_eq "plik zmieniony ręcznie: off pisze go od nowa" "0 dodane:pominięte: resume " "${KOD} $(_moduly)"
 
