@@ -77,9 +77,9 @@ Nasz hak leży w `/etc/dracut/hooks`, miejscu przewidzianym na lokalne zmiany (`
 
 ## Cudza zapisana sesja
 
-Moduł `resume` dracuta (112 i 113) dostaje się do każdego initrd, gdy tylko jądro umie hibernować. Z `resume=` patrzy na jedno wskazane miejsce. **Bez `resume=` zakłada regułę udev, która wznawia z każdej partycji ze znakiem `S1SUSPEND`**, także na innym dysku. Należy ona wtedy do innego systemu: jego jądro nie jest nasze, więc wznowienie się nie uda, ale znak jest już zdjęty i niezapisana praca w tamtym systemie przepada.
+Moduł `resume` dracuta (112 i 113) dostaje się do każdego initrd, gdy tylko jądro umie hibernować. Z `resume=` patrzy na jedno wskazane miejsce. **Bez `resume=` zakłada regułę udev, która wznawia z każdej partycji ze znakiem `S1SUSPEND`**, także na innym dysku. Należy ona wtedy do innego systemu. Jądro zdejmuje znak, zanim sprawdzi, czy obraz jest jego, więc niezapisana praca w tamtym systemie przepada (zmierzone 31.12.2026, `hibernacja.sh cudza_sesja`).
 
-Dlatego system bez hibernacji ma w `/etc/dracut.conf.d/zz-hibernation.conf` linię `omit_dracutmodules+=" resume "`, a z hibernacją `add_dracutmodules+=" resume "`. Plik jest zawsze, pisze go `hibernation-setup`. W systemie zainstalowanym wcześniej wystarczy wgrać nowe polecenie i uruchomić `hibernation-setup off`; z włączoną hibernacją nie trzeba nic.
+Dlatego system bez hibernacji ma w `/etc/dracut.conf.d/zz-hibernation.conf` linię `omit_dracutmodules+=" resume "`, a z hibernacją `add_dracutmodules+=" resume "`. Plik jest zawsze, pisze go `hibernation-setup`. Kolejność też ma znaczenie: `on` zapisuje menu z `resume=` przed budową initrd, a `off` kasuje `resume=` dopiero, gdy zobaczy initrd bez modułu. W systemie zainstalowanym wcześniej wystarczy wgrać nowe polecenie i uruchomić `hibernation-setup off`; z włączoną hibernacją nie trzeba nic.
 
 ## Kiedy zostaje wyłączona
 
@@ -129,6 +129,7 @@ Commit przy każdej próbie jest tym, na którym szła. Tabela podaje ostatni pr
 | Prąd odcięty w trakcie zapisu pamięci: przy 47% i 76% obrazu (LUKS, btrfs), 35% i 80% (partycja, ext4) | start od zera, dysk cały, wymiana działa. Po zapisaniu całości sesja wraca mimo odcięcia | 98cf658 |
 | Nowe jądro bez restartu, hibernacja, start | przed poprawką **sesja przepadała**, dysk cały; teraz elogind odmawia do restartu, a potem działa | da7299d, 3e60945 |
 | Zmiana bez restartu, każda osobno | nowy initrd i nowy GRUB: sesja wraca; nowe jądro: przepada | 113be5e |
+| Zapisana sesja innego systemu na drugim dysku, start Slackware | bez poprawki, hibernacja wyłączona: **znak skasowany, tamta sesja przepada**. Z poprawką partycja co do bajtu bez zmian, z hibernacją włączoną i wyłączoną | 610c1ba |
 | Cofnięcie do migawki, przed restartem i po nim | do restartu elogind odmawia, potem hibernacja działa | 9eb1529 |
 
 **Próba kontrolna.** Po samym odcięciu prądu, bez hibernacji, `btrfs check` zgłasza `csum missing in log`. To niedokończony dziennik, a nie uszkodzenie: znika po zwykłym starcie. Dlatego dysk jest sprawdzany po zwykłym wyłączeniu. Na ext4 `e2fsck` nie zgłasza po samym odcięciu nic, więc uszkodzenie bez haka pochodzi ze starej sesji.
